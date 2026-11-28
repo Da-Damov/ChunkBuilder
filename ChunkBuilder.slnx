@@ -1,11 +1,7 @@
-﻿<Solution>
+<Solution>
   <Project Path="ChunkBuilder.Android/ChunkBuilder.Android.csproj">
     <Deploy />
   </Project>
-  <Project Path="ChunkBuilder.Browser/ChunkBuilder.Browser.csproj" />
   <Project Path="ChunkBuilder.Desktop/ChunkBuilder.Desktop.csproj" />
-  <Project Path="ChunkBuilder.iOS/ChunkBuilder.iOS.csproj">
-    <Deploy />
-  </Project>
   <Project Path="ChunkBuilder/ChunkBuilder.csproj" />
 </Solution>
