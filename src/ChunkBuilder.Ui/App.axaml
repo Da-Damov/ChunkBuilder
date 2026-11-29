@@ -28,6 +28,7 @@
         <FontFamily x:Key="MonoFontFamily">DejaVu Sans Mono, monospace</FontFamily>
 
         <converters:EnumToBoolConverter x:Key="EnumToBool" />
+        <converters:CollisionPolicyLabelConverter x:Key="CollisionPolicyLabel" />
         <converters:ActiveBackgroundConverter x:Key="ActiveBackgroundConverter" />
         <converters:ActiveForegroundConverter x:Key="ActiveForegroundConverter" />
         <converters:ActiveTextBrushConverter x:Key="ActiveTextBrushConverter" />

@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Windows.Input;
 using Avalonia.Threading;
 using ChunkBuilder.Models;
@@ -16,11 +15,8 @@ public sealed class SettingsViewModel : ViewModelBase
 
     private string backupDirectory = string.Empty;
     private int backupLimit = 20;
-    private string defaultLighting = "SUN";
     private string defaultChunkConflict = "replace";
     private string defaultChestConflict = "skip";
-    private int bufferChunks = 5;
-    private bool killLayerEnabled;
     private string language = "ru";
     private bool dragDropEnabled = true;
 
@@ -37,7 +33,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }, row => row is not null);
         PickBackupDirectoryCommand = new RelayCommand(() => BackupDirectoryPickRequested?.Invoke());
 
-        DefaultLights = Enum.GetValues<AirLightMode>().ToList();
         DefaultCollisions = Enum.GetValues<CollisionPolicy>().ToList();
 
         Refresh();
@@ -57,7 +52,6 @@ public sealed class SettingsViewModel : ViewModelBase
     public ICommand OpenWorldCommand { get; }
     public ICommand PickBackupDirectoryCommand { get; }
 
-    public IReadOnlyList<AirLightMode> DefaultLights { get; }
     public IReadOnlyList<CollisionPolicy> DefaultCollisions { get; }
 
     public bool IsAndroid => OperatingSystem.IsAndroid();
@@ -86,17 +80,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    public AirLightMode DefaultLight
-    {
-        get => ToLightMode(defaultLighting);
-        set
-        {
-            string stored = FromLightMode(value);
-            if (SetProperty(ref defaultLighting, stored))
-                Apply(s => s.DefaultLighting = stored);
-        }
-    }
-
     public CollisionPolicy DefaultCollision
     {
         get => defaultChunkConflict == "skip" ? CollisionPolicy.Skip : CollisionPolicy.Overwrite;
@@ -116,26 +99,6 @@ public sealed class SettingsViewModel : ViewModelBase
             string stored = value == CollisionPolicy.Overwrite ? "replace" : "skip";
             if (SetProperty(ref defaultChestConflict, stored))
                 Apply(s => s.DefaultChestConflict = stored);
-        }
-    }
-
-    public int BufferChunks
-    {
-        get => bufferChunks;
-        set
-        {
-            if (SetProperty(ref bufferChunks, Math.Clamp(value, 0, 32)))
-                Apply(s => s.BufferChunks = bufferChunks);
-        }
-    }
-
-    public bool KillLayerEnabled
-    {
-        get => killLayerEnabled;
-        set
-        {
-            if (SetProperty(ref killLayerEnabled, value))
-                Apply(s => s.KillLayerEnabled = value);
         }
     }
 
@@ -168,14 +131,10 @@ public sealed class SettingsViewModel : ViewModelBase
         suppressEvents = true;
         BackupDirectory = current.BackupRoot ?? string.Empty;
         BackupLimit = current.BackupLimitPerWorld;
-        defaultLighting = current.DefaultLighting;
-        OnPropertyChanged(nameof(DefaultLight));
         defaultChunkConflict = current.DefaultChunkConflict;
         OnPropertyChanged(nameof(DefaultCollision));
         defaultChestConflict = current.DefaultChestConflict;
         OnPropertyChanged(nameof(DefaultChestCollision));
-        BufferChunks = current.BufferChunks;
-        KillLayerEnabled = current.KillLayerEnabled;
         Language = current.Language;
         suppressEvents = false;
         RefreshRecents();
@@ -243,17 +202,4 @@ public sealed class SettingsViewModel : ViewModelBase
             row.IsPinned = !row.IsPinned;
     }
 
-    private static AirLightMode ToLightMode(string stored) => stored switch
-    {
-        "REGULAR" => AirLightMode.Keep,
-        "HELL" => AirLightMode.Night,
-        _ => AirLightMode.Recalculate
-    };
-
-    private static string FromLightMode(AirLightMode mode) => mode switch
-    {
-        AirLightMode.Keep => "REGULAR",
-        AirLightMode.Night => "HELL",
-        _ => "SUN"
-    };
 }

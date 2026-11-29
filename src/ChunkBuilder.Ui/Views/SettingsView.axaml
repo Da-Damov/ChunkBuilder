@@ -44,10 +44,6 @@
             <Border Grid.Row="1" Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Настройки" />
-                    <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="34">
-                        <CheckBox Classes="switch" IsChecked="{Binding KillLayerEnabled}" />
-                        <TextBlock Text="Защитный слой внизу при создании мира" VerticalAlignment="Center" />
-                    </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="34"
                                 IsVisible="{Binding IsDesktop}">
                         <CheckBox Classes="switch" IsChecked="{Binding DragDropEnabled}" />
@@ -60,26 +56,21 @@
                             <Button Grid.Column="1" Content="Обзор…" Command="{Binding PickBackupDirectoryCommand}" />
                         </Grid>
                     </StackPanel>
-                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                        <StackPanel Grid.Column="0" Spacing="6">
-                            <TextBlock Classes="field-label" Text="Лимит бэкапов на мир" />
-                            <NumericUpDown Minimum="1" Maximum="100" Value="{Binding BackupLimit, Mode=TwoWay}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="6">
-                            <TextBlock Classes="field-label" Text="Буферные чанки" />
-                            <NumericUpDown Minimum="0" Maximum="32" Value="{Binding BufferChunks, Mode=TwoWay}" />
-                        </StackPanel>
-                    </Grid>
-                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                        <StackPanel Grid.Column="0" Spacing="6">
-                            <TextBlock Classes="field-label" Text="Свет по умолчанию" />
-                            <ComboBox ItemsSource="{Binding DefaultLights}" SelectedItem="{Binding DefaultLight, Mode=TwoWay}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="6">
-                            <TextBlock Classes="field-label" Text="Конфликт чанков" />
-                            <ComboBox ItemsSource="{Binding DefaultCollisions}" SelectedItem="{Binding DefaultCollision, Mode=TwoWay}" />
-                        </StackPanel>
-                    </Grid>
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Лимит бэкапов на мир" />
+                        <NumericUpDown Minimum="1" Maximum="100" Value="{Binding BackupLimit, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Конфликт чанков" />
+                        <ComboBox ItemsSource="{Binding DefaultCollisions}"
+                                  SelectedItem="{Binding DefaultCollision, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Converter={StaticResource CollisionPolicyLabel}}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
