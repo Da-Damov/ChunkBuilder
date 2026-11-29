@@ -5,24 +5,31 @@
              x:DataType="vm:ImportViewModel">
 
     <ScrollViewer Classes="page">
-        <StackPanel Spacing="10" MaxWidth="1180" HorizontalAlignment="Center">
+        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,Auto"
+              MaxWidth="1180" HorizontalAlignment="Stretch">
 
             <!-- Центральный чанк -->
-            <Border Classes="card">
+            <Border Grid.Row="0" Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Разместить (центральный чанк)" />
                     <StackPanel Spacing="6">
                         <TextBlock Classes="field-label" Text="Целевой мир" />
                         <Border Classes="rowline" IsVisible="{Binding HasWorld}">
-                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                                 <TextBlock Grid.Column="0" Text="📁" FontSize="17" />
                                 <TextBlock Grid.Column="1" Classes="mono" Text="{Binding WorldPath}"
                                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <Button Grid.Column="2" Content="Выбрать папку…" Padding="12,0"
+                                        Command="{Binding ((vm:MainWindowViewModel)DataContext).OpenWorldPickerCommand, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType={x:Type Window}, AncestorLevel=1}}" />
                             </Grid>
                         </Border>
                         <Border Classes="callout err" IsVisible="{Binding !HasWorld}">
-                            <TextBlock TextWrapping="Wrap"
-                                       Text="⚠️ Мир не выбран. Откройте раздел «Миры» и выберите папку мира." />
+                            <StackPanel Spacing="8">
+                                <TextBlock TextWrapping="Wrap"
+                                           Text="⚠️ Мир не выбран. Выберите папку мира." />
+                                <Button Content="Выбрать папку…" Padding="12,0" HorizontalAlignment="Left"
+                                        Command="{Binding ((vm:MainWindowViewModel)DataContext).OpenWorldPickerCommand, RelativeSource={RelativeSource Mode=FindAncestor, AncestorType={x:Type Window}, AncestorLevel=1}}" />
+                            </StackPanel>
                         </Border>
                     </StackPanel>
                     <TextBlock Classes="sub" TextWrapping="Wrap"
@@ -45,14 +52,14 @@
             </Border>
 
             <!-- Выбранный файл -->
-            <Border Classes="card" IsVisible="{Binding HasFile}">
+            <Border Grid.Row="1" Classes="card" IsVisible="{Binding HasFile}">
                 <Border Classes="callout ok">
                     <TextBlock TextWrapping="Wrap" Text="{Binding FileInfoText}" />
                 </Border>
             </Border>
 
             <!-- Файл импорта -->
-            <Border Classes="card">
+            <Border Grid.Row="2" Classes="card">
                 <StackPanel Spacing="10">
                     <TextBlock Classes="h2" Text="Файл импорта" />
                     <Border Name="DropZone" Classes="dropzone" HorizontalAlignment="Stretch">
@@ -68,7 +75,7 @@
             </Border>
 
             <!-- Запуск -->
-            <Border Classes="card">
+            <Border Grid.Row="3" Classes="card">
                 <StackPanel Spacing="8">
                     <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
                             Command="{Binding StartCommand}" />
@@ -76,6 +83,6 @@
                 </StackPanel>
             </Border>
 
-        </StackPanel>
+        </Grid>
     </ScrollViewer>
 </UserControl>

@@ -7,10 +7,11 @@
              x:DataType="vm:WorldPickerViewModel">
 
     <ScrollViewer Classes="page">
-        <StackPanel Spacing="10" MaxWidth="1180" HorizontalAlignment="Center" Margin="0">
+        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+              MaxWidth="1180" HorizontalAlignment="Stretch">
 
             <!-- Мир -->
-            <Border Classes="card">
+            <Border Grid.Row="0" Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Мир" IsVisible="{Binding HasWorld}" />
                     <Border Classes="rowline" IsVisible="{Binding HasWorld}">
@@ -33,7 +34,7 @@
             </Border>
 
             <!-- Действие -->
-            <Border Classes="card">
+            <Border Grid.Row="1" Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Действие" />
                     <Border Classes="segwrap">
@@ -60,7 +61,7 @@
             </Border>
 
             <!-- Диапазон чанков -->
-            <Border Classes="card">
+            <Border Grid.Row="2" Classes="card">
                 <StackPanel Spacing="8">
                     <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
                         <TextBlock Grid.Column="0" Classes="h2" Text="Диапазон чанков" VerticalAlignment="Center" />
@@ -73,7 +74,7 @@
             </Border>
 
             <!-- Блок (только заполнение) -->
-            <Border Classes="card"
+            <Border Grid.Row="3" Classes="card"
                     IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Fill}">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Блок" />
@@ -115,7 +116,7 @@
             </Border>
 
             <!-- Контейнеры (вырезать / экспорт / копировать) -->
-            <Border Classes="card"
+            <Border Grid.Row="4" Classes="card"
                     IsVisible="{Binding HasContainers}">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Контейнеры в диапазоне" />
@@ -143,7 +144,7 @@
             </Border>
 
             <!-- Экспорт -->
-            <Border Classes="card"
+            <Border Grid.Row="5" Classes="card"
                     IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}">
                 <StackPanel Spacing="10">
                     <StackPanel Spacing="6">
@@ -161,7 +162,7 @@
             </Border>
 
             <!-- Копирование -->
-            <Border Classes="card"
+            <Border Grid.Row="6" Classes="card"
                     IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Copy}">
                 <StackPanel Spacing="10">
                     <StackPanel Spacing="6">
@@ -180,13 +181,13 @@
             </Border>
 
             <!-- Запуск заполнения / вырезания -->
-            <Border Classes="card"
+            <Border Grid.Row="7" Classes="card"
                     IsVisible="{Binding IsFillOrCut}">
                 <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
                         IsEnabled="{Binding HasWorld}" Command="{Binding StartOperationCommand}"
                         CommandParameter="{Binding SelectedOperation}" />
             </Border>
 
-        </StackPanel>
+        </Grid>
     </ScrollViewer>
 </UserControl>

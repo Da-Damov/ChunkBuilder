@@ -11,23 +11,25 @@
             <Border Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="eyebrow" Text="Тип операции" />
-                    <StackPanel Orientation="Horizontal" Spacing="0">
-                        <ToggleButton Classes="seg" Width="126" Content="Заполнить"
-                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Fill}"
-                                      Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Fill}" />
-                        <ToggleButton Classes="seg" Width="126" Content="Вырезать"
-                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Cut}"
-                                      Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Cut}" />
-                        <ToggleButton Classes="seg" Width="150" Content="Экспорт .bsbuild"
-                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}"
-                                      Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Export}" />
-                        <ToggleButton Classes="seg" Width="150" Content="Импорт .bsbuild"
-                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Import}"
-                                      Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Import}" />
-                        <ToggleButton Classes="seg" Width="170" Content="Копировать мир→мир"
-                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Copy}"
-                                      Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Copy}" />
-                    </StackPanel>
+                    <Border Classes="segwrap">
+                        <UniformGrid Rows="1">
+                            <ToggleButton Classes="seg" Content="Заполнить"
+                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Fill}"
+                                          Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Fill}" />
+                            <ToggleButton Classes="seg" Content="Вырезать"
+                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Cut}"
+                                          Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Cut}" />
+                            <ToggleButton Classes="seg" Content="Экспорт .bsbuild"
+                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}"
+                                          Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Export}" />
+                            <ToggleButton Classes="seg" Content="Импорт .bsbuild"
+                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Import}"
+                                          Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Import}" />
+                            <ToggleButton Classes="seg last" Content="Копировать мир→мир"
+                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Copy}"
+                                          Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Copy}" />
+                        </UniformGrid>
+                    </Border>
                 </StackPanel>
             </Border>
 

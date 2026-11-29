@@ -29,10 +29,9 @@
                 <ItemsControl ItemsSource="{Binding NavigationItems}" Margin="8,10">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="models:NavigationItem">
-                            <Button Classes="nav" HorizontalAlignment="Stretch" Margin="0,2"
-                                    Command="{Binding Command}" CommandParameter="{Binding}"
-                                    Background="{Binding IsActive, Converter={StaticResource ActiveBackgroundConverter}}"
-                                    Foreground="{Binding IsActive, Converter={StaticResource ActiveForegroundConverter}}">
+                            <Button Classes="nav" Classes.active="{Binding IsActive}"
+                                    HorizontalAlignment="Stretch" Margin="0,2"
+                                    Command="{Binding Command}" CommandParameter="{Binding}">
                                 <StackPanel Orientation="Horizontal" Spacing="10">
                                     <TextBlock Text="{Binding Glyph}" FontSize="15" Width="22" TextAlignment="Center" />
                                     <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />

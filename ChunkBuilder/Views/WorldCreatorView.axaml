@@ -6,10 +6,11 @@
              x:DataType="vm:WorldCreatorViewModel">
 
     <ScrollViewer Classes="page">
-        <StackPanel Spacing="10" MaxWidth="1180" HorizontalAlignment="Center">
+        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,Auto"
+              MaxWidth="1180" HorizontalAlignment="Stretch">
 
             <!-- Выбор шаблона -->
-            <Border Classes="card">
+            <Border Grid.Row="0" Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Выбор шаблона" />
                     <TextBlock Classes="sub" TextWrapping="Wrap"
@@ -29,7 +30,7 @@
             </Border>
 
             <!-- Свой мир -->
-            <Border Classes="card" IsVisible="{Binding ShowCustomForm}">
+            <Border Grid.Row="1" Classes="card" IsVisible="{Binding ShowCustomForm}">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Создание нового мира" />
 
@@ -87,7 +88,7 @@
             </Border>
 
             <!-- Из шаблона -->
-            <Border Classes="card" IsVisible="{Binding !ShowCustomForm}">
+            <Border Grid.Row="2" Classes="card" IsVisible="{Binding !ShowCustomForm}">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Создание мира из шаблона" />
                     <Border Classes="rowline">
@@ -106,10 +107,10 @@
                 </StackPanel>
             </Border>
 
-            <Border Classes="card" IsVisible="{Binding HasStatus}">
+            <Border Grid.Row="3" Classes="card" IsVisible="{Binding HasStatus}">
                 <TextBlock Classes="sub" Text="{Binding Status}" TextWrapping="Wrap" />
             </Border>
 
-        </StackPanel>
+        </Grid>
     </ScrollViewer>
 </UserControl>

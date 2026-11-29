@@ -6,10 +6,11 @@
              x:DataType="vm:BackupViewModel">
 
     <ScrollViewer Classes="page">
-        <StackPanel Spacing="10" MaxWidth="1180" HorizontalAlignment="Center">
+        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto"
+              MaxWidth="1180" HorizontalAlignment="Stretch">
 
             <!-- Бэкапы -->
-            <Border Classes="card">
+            <Border Grid.Row="0" Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Бэкапы" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
@@ -47,7 +48,7 @@
             </Border>
 
             <!-- Журнал операций -->
-            <Border Classes="card">
+            <Border Grid.Row="1" Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Журнал операций" />
                     <Grid ColumnDefinitions="1*,1.2*,1.6*,Auto" ColumnSpacing="6" Margin="6,0,6,0">
@@ -79,6 +80,6 @@
                 </StackPanel>
             </Border>
 
-        </StackPanel>
+        </Grid>
     </ScrollViewer>
 </UserControl>
