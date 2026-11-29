@@ -61,8 +61,8 @@ public sealed class ThemeService
     {
         appliedDark = dark;
         ThemeVariant variant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
-        if (Application.Current is not null)
-            Application.Current.RequestedThemeVariant = variant;
+        if (Avalonia.Application.Current is not null)
+            Avalonia.Application.Current.RequestedThemeVariant = variant;
 
         ThemePaletteBrushes.Refresh(variant);
         ThemeChanged?.Invoke();
@@ -72,7 +72,7 @@ public sealed class ThemeService
     {
         try
         {
-            PlatformColorValues? values = Application.Current?.PlatformSettings?.GetColorValues();
+            PlatformColorValues? values = Avalonia.Application.Current?.PlatformSettings?.GetColorValues();
             return values?.ThemeVariant == PlatformThemeVariant.Dark;
         }
         catch (Exception)

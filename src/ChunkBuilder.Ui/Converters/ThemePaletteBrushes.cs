@@ -31,7 +31,7 @@ internal static class ThemePaletteBrushes
     }
 
     private static Color Resolve(string key, ThemeVariant variant, Color fallback) =>
-        Application.Current is { } app &&
+        Avalonia.Application.Current is { } app &&
         app.TryGetResource(key, variant, out object? resource) &&
         resource is ISolidColorBrush brush
             ? brush.Color
