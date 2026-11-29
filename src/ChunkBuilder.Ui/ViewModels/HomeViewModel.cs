@@ -27,13 +27,14 @@ public sealed class HomeViewModel : ViewModelBase
     private string planText = "Заполните параметры — план появится здесь.";
     private string status = "Готово к работе.";
     private OperationType selectedOperation = OperationType.Fill;
-    private string exportFileName = "chunks.bsbuild";
+    private string exportFileName = string.Empty;
     private string importFileName = string.Empty;
     private string targetWorldPath = string.Empty;
     private int centerX, centerY = 64, centerZ;
     private byte[]? importBytes;
     private string importPath = string.Empty;
     private bool isBusy;
+    private CutMode selectedCutMode = CutMode.Delete;
 
     private static readonly ushort[] DesignBlockIds =
     {
@@ -139,10 +140,73 @@ public sealed class HomeViewModel : ViewModelBase
         _ => "Операция"
     };
 
-    public bool NeedsBuildFile => selectedOperation is OperationType.Import or OperationType.Cut;
+    public bool NeedsBuildFile => selectedOperation == OperationType.Import;
     public bool NeedsTargetWorld => selectedOperation == OperationType.Copy;
     public bool ShowBlock => selectedOperation == OperationType.Fill;
     public bool ShowExportFile => selectedOperation is OperationType.Export or OperationType.Cut;
+    public bool IsCut => selectedOperation == OperationType.Cut;
+    public bool IsAirCut => selectedCutMode == CutMode.Air;
+
+    public IReadOnlyList<CutMode> CutModes { get; } = new[] { CutMode.Delete, CutMode.Copy, CutMode.Air };
+
+    public CutMode SelectedCutMode
+    {
+        get => selectedCutMode;
+        set
+        {
+            if (SetProperty(ref selectedCutMode, value))
+            {
+                OnPropertyChanged(nameof(IsAirCut));
+                OnPropertyChanged(nameof(CutModeLabel));
+                OnPropertyChanged(nameof(ResolvedExportPath));
+                OnPropertyChanged(nameof(ExportDestinationHint));
+                RefreshPlan();
+            }
+        }
+    }
+
+    public string CutModeLabel => selectedCutMode switch
+    {
+        CutMode.Delete => "Удалить (по умолчанию): чанки удаляются из мира после проверки архива.",
+        CutMode.Copy => "Копировать: мир не меняется, создаётся только проверенный архив.",
+        CutMode.Air => "Заместить воздухом (legacy): после проверки архива чанки заполняются Air(1,light).",
+        _ => "Неизвестный режим вырезки."
+    };
+
+    public string ResolvedExportPath
+    {
+        get
+        {
+            if (selectedOperation is not (OperationType.Export or OperationType.Cut))
+                return string.Empty;
+            string? nameArg = string.IsNullOrWhiteSpace(exportFileName) ? null : exportFileName;
+            try
+            {
+                return WorldArtifactPaths.Resolve(services.DataPaths, null, nameArg, worldPath, selectedOperation == OperationType.Cut);
+            }
+            catch (ArgumentException ex)
+            {
+                return "Ошибка пути: " + ex.Message;
+            }
+        }
+    }
+
+    public string ExportDestinationHint
+    {
+        get
+        {
+            if (selectedOperation is not (OperationType.Export or OperationType.Cut))
+                return string.Empty;
+            string resolved = ResolvedExportPath;
+            if (resolved.StartsWith("Ошибка пути:", StringComparison.Ordinal))
+                return resolved;
+            string def = WorldArtifactPaths.Resolve(services.DataPaths, null, null, worldPath,
+                selectedOperation == OperationType.Cut);
+            return string.IsNullOrWhiteSpace(exportFileName)
+                ? $"По умолчанию: {def}"
+                : $"Архив: {resolved}";
+        }
+    }
 
     /// <summary>Drag&amp;drop скрыт на Android: SAF не даёт гарантированный локальный путь.</summary>
     public bool AllowDragDrop => !OperatingSystem.IsAndroid();
@@ -272,7 +336,15 @@ public sealed class HomeViewModel : ViewModelBase
     public string ExportFileName
     {
         get => exportFileName;
-        set => SetProperty(ref exportFileName, value);
+        set
+        {
+            if (SetProperty(ref exportFileName, value))
+            {
+                OnPropertyChanged(nameof(ResolvedExportPath));
+                OnPropertyChanged(nameof(ExportDestinationHint));
+                RefreshPlan();
+            }
+        }
     }
 
     public string ImportFileName
@@ -455,23 +527,38 @@ public sealed class HomeViewModel : ViewModelBase
                 }
                 case OperationType.Export:
                 {
+                    string outPath = SafeResolveExportPath(cut: false);
+                    if (outPath.StartsWith("Ошибка пути:", StringComparison.Ordinal))
+                    {
+                        PlanText = outPath;
+                        return;
+                    }
                     BsBuildPlan plan = BsBuildWriter.BuildPlan(worldPath, span);
                     PlanText = plan.Ok
-                        ? $"Экспорт: {plan.ChunkCount} чанков, {plan.ChestCount} сундуков, Sign: {plan.HasSign}, signs.json: {plan.HasSigns}.\n" +
+                        ? $"Экспорт: {plan.ChunkCount} чанков, {plan.ChestCount} сундуков, Sign: {plan.HasSign}, signs.json: {plan.HasSigns}.\nАрхив: {outPath}\n" +
                           PlanPreviewFormatter.FormatList("Предупреждения", plan.Warnings)
                         : "Ошибки плана:\n• " + string.Join("\n• ", plan.Errors);
                     return;
                 }
                 case OperationType.Cut:
                 {
-                    if (string.IsNullOrWhiteSpace(ExportFileName))
+                    string outPath = SafeResolveExportPath(cut: true);
+                    if (outPath.StartsWith("Ошибка пути:", StringComparison.Ordinal))
                     {
-                        PlanText = "Укажите имя .bsbuild для вырезанного фрагмента.";
+                        PlanText = outPath;
                         return;
                     }
-                    CutPlan plan = CutOperation.BuildPlan(worldPath, span, ExportFileName, EffectiveData);
+                    CutPlan plan = CutOperation.BuildPlan(worldPath, span, outPath, EffectiveData, selectedCutMode);
+                    string modeText = selectedCutMode switch
+                    {
+                        CutMode.Delete => "удаление чанков из мира",
+                        CutMode.Copy => "копирование без изменения мира",
+                        CutMode.Air => $"замена на Air(1,{EffectiveData})",
+                        _ => "неизвестный режим"
+                    };
                     PlanText = plan.Ok
-                        ? $"Вырезка: {span.Count} чанков → Air(1,{EffectiveData}), архив рядом с миром.\n" +
+                        ? $"Вырезка: {span.Count} чанков, режим: {modeText}.\nАрхив: {outPath}\n" +
+                          "Бэкап создаётся перед фазой B (кроме режима Копировать).\n" +
                           PlanPreviewFormatter.FormatList("Предупреждения", plan.Warnings)
                         : "Ошибки плана:\n• " + string.Join("\n• ", plan.Errors);
                     return;
@@ -598,21 +685,36 @@ public sealed class HomeViewModel : ViewModelBase
             }
             case OperationType.Export:
             {
+                string outPath = SafeResolveExportPath(cut: false);
+                if (outPath.StartsWith("Ошибка пути:", StringComparison.Ordinal))
+                    return PreparedOperation.Fail(selectedOperation, OperationTitle, outPath);
                 BsBuildPlan plan = BsBuildWriter.BuildPlan(worldPath, span);
                 string preview = plan.Ok
-                    ? $"Экспорт: {plan.ChunkCount} чанков, {plan.ChestCount} сундуков, Sign: {plan.HasSign}."
+                    ? $"Экспорт: {plan.ChunkCount} чанков, {plan.ChestCount} сундуков, Sign: {plan.HasSign}.\nАрхив: {outPath}"
                     : "Ошибки плана:\n• " + string.Join("\n• ", plan.Errors);
                 return new PreparedOperation(selectedOperation, OperationTitle, null, plan, null, null, null,
-                    preview, plan.Entries.Count, new List<string>(plan.Errors), new List<string>(plan.Warnings), null);
+                    preview, plan.Entries.Count, new List<string>(plan.Errors), new List<string>(plan.Warnings), null)
+                { OutPath = outPath };
             }
             case OperationType.Cut:
             {
-                CutPlan plan = CutOperation.BuildPlan(worldPath, span, ExportFileName, EffectiveData);
+                string outPath = SafeResolveExportPath(cut: true);
+                if (outPath.StartsWith("Ошибка пути:", StringComparison.Ordinal))
+                    return PreparedOperation.Fail(selectedOperation, OperationTitle, outPath);
+                CutPlan plan = CutOperation.BuildPlan(worldPath, span, outPath, EffectiveData, selectedCutMode);
+                string modeText = selectedCutMode switch
+                {
+                    CutMode.Delete => "удаление чанков",
+                    CutMode.Copy => "копирование без изменения мира",
+                    CutMode.Air => $"замена на Air(1,{EffectiveData})",
+                    _ => "неизвестный режим"
+                };
                 string preview = plan.Ok
-                    ? $"Вырезка: {span.Count} чанков → Air(1,{EffectiveData}); архив: {ExportFileName}."
+                    ? $"Вырезка: {span.Count} чанков, режим: {modeText}.\nАрхив: {outPath}."
                     : "Ошибки плана:\n• " + string.Join("\n• ", plan.Errors);
                 return new PreparedOperation(selectedOperation, OperationTitle, null, null, plan, null, null,
-                    preview, plan.Replace?.Files.Count ?? 1, new List<string>(plan.Errors), new List<string>(plan.Warnings), null);
+                    preview, plan.Replace?.Files.Count ?? 1, new List<string>(plan.Errors), new List<string>(plan.Warnings), null)
+                { OutPath = outPath, CutMode = selectedCutMode };
             }
             case OperationType.Import:
             {
@@ -657,20 +759,49 @@ public sealed class HomeViewModel : ViewModelBase
                 if (!Directory.Exists(targetWorldPath))
                     return PreparedOperation.Fail(selectedOperation, OperationTitle, "Папка мира-приёмника не найдена.");
 
+                var settings = services.Settings.GetCurrent();
+                var conflictOptions = new BsBuildConflictOptions
+                {
+                    ChunkConflict = settings.DefaultChunkConflict == "skip" ? "skip" : "replace",
+                    ChestConflict = BsBuildConflictOptions.IsValid(settings.DefaultChestConflict)
+                        ? settings.DefaultChestConflict
+                        : "skip"
+                };
+
                 // Dry-run ничего не пишет: архив строится в памяти и проверяется.
                 BsBuildCopyResult previewResult = await Task.Run(() => BsBuildCopier.Run(
                     worldPath, span, targetWorldPath, 0, 0, 0, services.DataPaths,
-                    new OperationOptions { DryRun = true, CancellationToken = ct }), ct);
-                if (!previewResult.Ok)
-                    return PreparedOperation.Fail(selectedOperation, OperationTitle,
-                        string.Join("; ", previewResult.Errors), previewResult.Warnings);
+                    new OperationOptions { DryRun = true, CancellationToken = ct }, conflictOptions), ct);
 
-                OperationPlan? plan = previewResult.Plan;
+                bool hasConflicts = previewResult.Conflicts is { } c && (c.Chunk.Count > 0 || c.Chest.Count > 0);
+                if (hasConflicts)
+                {
+                    conflictOptions = await dialogs.ConfirmCopyConflictsAsync(
+                        previewResult.Conflicts!, conflictOptions, ct);
+                }
+
+                BsBuildCopyResult finalPreview = hasConflicts
+                    ? await Task.Run(() => BsBuildCopier.Run(
+                        worldPath, span, targetWorldPath, 0, 0, 0, services.DataPaths,
+                        new OperationOptions { DryRun = true, CancellationToken = ct }, conflictOptions), ct)
+                    : previewResult;
+
+                if (!finalPreview.Ok)
+                    return PreparedOperation.Fail(selectedOperation, OperationTitle,
+                        string.Join("; ", finalPreview.Errors), finalPreview.Warnings);
+
+                OperationPlan? plan = finalPreview.Plan;
                 string preview = plan is null
                     ? "Копирование: план не построен."
-                    : PlanPreviewFormatter.Format(plan.ToDto(), previewResult.Warnings);
-                return new PreparedOperation(selectedOperation, OperationTitle, null, null, null, previewResult, null,
-                    preview, Math.Max(1, plan?.ActionableCount ?? 1), new List<string>(), new List<string>(previewResult.Warnings), null);
+                    : PlanPreviewFormatter.Format(plan.ToDto(), finalPreview.Warnings);
+                string conflictSummary = finalPreview.Conflicts is null
+                    ? string.Empty
+                    : $"\nКонфликты: чанки {finalPreview.Conflicts.Chunk.Count} ({finalPreview.Conflicts.ChunkPolicy}), " +
+                      $"сундуки {finalPreview.Conflicts.Chest.Count} ({finalPreview.Conflicts.ChestPolicy}).";
+                return new PreparedOperation(selectedOperation, OperationTitle, null, null, null, finalPreview, null,
+                    preview + conflictSummary, Math.Max(1, plan?.ActionableCount ?? 1), new List<string>(),
+                    new List<string>(finalPreview.Warnings), null)
+                { ConflictOptions = conflictOptions };
             }
             default:
                 return PreparedOperation.Fail(selectedOperation, OperationTitle, "Неизвестная операция.");
@@ -721,6 +852,7 @@ public sealed class HomeViewModel : ViewModelBase
             }
             case OperationType.Export:
             {
+                string outPath = prepared.OutPath ?? SafeResolveExportPath(cut: false);
                 BsBuildResult result;
                 if (prepared.OutputStream is not null)
                 {
@@ -729,7 +861,7 @@ public sealed class HomeViewModel : ViewModelBase
                 }
                 else
                 {
-                    result = BsBuildWriter.Write(prepared.ExportPlan!, ExportFileName,
+                    result = BsBuildWriter.Write(prepared.ExportPlan!, outPath,
                         services.DataPaths, options);
                 }
                 return new OperationReportUi(
@@ -739,30 +871,40 @@ public sealed class HomeViewModel : ViewModelBase
             }
             case OperationType.Cut:
             {
-                CutResult result = CutOperation.Run(worldPath, CurrentSpan, ExportFileName, EffectiveData,
-                    services.DataPaths, options);
+                string outPath = prepared.OutPath ?? SafeResolveExportPath(cut: true);
+                CutResult result = CutOperation.Run(worldPath, CurrentSpan, outPath, EffectiveData,
+                    prepared.CutMode, services.DataPaths, options);
                 IEnumerable<string> files = (result.Export?.Files.Select(f => f.Path)
                     ?? Enumerable.Empty<string>())
                     .Concat(result.Plan?.Replace?.Files.Select(f => f.RelativePath)
                     ?? Enumerable.Empty<string>());
+                var warnings = new List<string>(result.Warnings);
+                warnings.Add($"Архив: {result.ArchivePath}");
+                warnings.Add($"Режим: {prepared.CutMode}");
+                if (result.Verify is not null)
+                    warnings.Add(result.Verify.Ok ? "Верификация архива: OK" : "Верификация архива: ошибка");
                 return new OperationReportUi(
-                    OperationTitle, result.Status, "Вырезка в Air",
-                    files.ToList(), result.Warnings, result.Errors,
+                    OperationTitle, result.Status, "Вырезка: " + prepared.CutMode,
+                    files.ToList(), warnings, result.Errors,
                     result.BackupPath ?? string.Empty, result.OperationId ?? string.Empty);
             }
             case OperationType.Copy:
             {
-                BsBuildCopyResult result = prepared.CopyPreview ?? BsBuildCopier.Run(
-                    worldPath, CurrentSpan, targetWorldPath, 0, 0, 0, services.DataPaths, options);
-                // Preview was dry-run: execute the real copy now.
-                result = BsBuildCopier.Run(
-                    worldPath, CurrentSpan, targetWorldPath, 0, 0, 0, services.DataPaths, options);
+                BsBuildCopyResult result = BsBuildCopier.Run(
+                    worldPath, CurrentSpan, targetWorldPath, 0, 0, 0, services.DataPaths, options,
+                    prepared.ConflictOptions);
                 IEnumerable<string> files = result.Plan?.Files.Select(f => f.RelativePath)
                     ?? result.Export?.Files.Select(f => f.Path)
                     ?? Enumerable.Empty<string>();
+                var warnings = new List<string>(result.Warnings);
+                if (result.Conflicts is not null)
+                {
+                    warnings.Add($"Конфликты чанков: {result.Conflicts.Chunk.Count}, политика: {result.Conflicts.ChunkPolicy}");
+                    warnings.Add($"Конфликты сундуков: {result.Conflicts.Chest.Count}, политика: {result.Conflicts.ChestPolicy}");
+                }
                 return new OperationReportUi(
                     OperationTitle, result.Result?.Status ?? "error", "Копирование мира",
-                    files.ToList(), result.Warnings, result.Errors,
+                    files.ToList(), warnings, result.Errors,
                     result.Result?.BackupPath ?? string.Empty, result.Result?.OpId ?? result.TempArchivePath);
             }
             default:
@@ -783,6 +925,19 @@ public sealed class HomeViewModel : ViewModelBase
         ProgressChanged?.Invoke(percent, p.DoneFiles, total);
     }
 
+    private string SafeResolveExportPath(bool cut)
+    {
+        string? nameArg = string.IsNullOrWhiteSpace(exportFileName) ? null : exportFileName;
+        try
+        {
+            return WorldArtifactPaths.Resolve(services.DataPaths, null, nameArg, worldPath, cut);
+        }
+        catch (ArgumentException ex)
+        {
+            return "Ошибка пути: " + ex.Message;
+        }
+    }
+
     private sealed record PreparedOperation(
         OperationType Type,
         string Title,
@@ -799,6 +954,9 @@ public sealed class HomeViewModel : ViewModelBase
     {
         /// <summary>Android SAF: поток выгрузки, когда локальный путь недоступен.</summary>
         public Stream? OutputStream { get; set; }
+        public string? OutPath { get; init; }
+        public CutMode CutMode { get; init; } = CutMode.Delete;
+        public BsBuildConflictOptions? ConflictOptions { get; init; }
 
         public static PreparedOperation Fail(OperationType type, string title, string error,
             IEnumerable<string>? warnings = null) =>

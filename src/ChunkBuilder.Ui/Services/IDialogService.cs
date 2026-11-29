@@ -39,4 +39,8 @@ public interface IDialogService
 
     /// <summary>Выбор мира из недавних Core-записей или через StorageProvider.</summary>
     Task<string?> PickWorldAsync(string title, IReadOnlyList<RecentWorldRow> recents, CancellationToken ct);
+
+    /// <summary>Показать конфликты копирования и получить политику replace/skip.</summary>
+    Task<BsBuildConflictOptions> ConfirmCopyConflictsAsync(CopyConflictReport report,
+        BsBuildConflictOptions current, CancellationToken ct);
 }

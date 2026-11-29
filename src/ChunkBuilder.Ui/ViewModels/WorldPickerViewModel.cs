@@ -46,7 +46,21 @@ public sealed class WorldPickerViewModel : ViewModelBase
             {
                 OnPropertyChanged(nameof(SelectedOperation));
                 OnPropertyChanged(nameof(IsFillOrCut));
+                OnPropertyChanged(nameof(IsCut));
+                OnPropertyChanged(nameof(IsAirCut));
                 OnPropertyChanged(nameof(HasContainers));
+                OnPropertyChanged(nameof(ShowExportFile));
+            }
+            if (args.PropertyName is nameof(HomeViewModel.SelectedCutMode))
+            {
+                OnPropertyChanged(nameof(SelectedCutMode));
+                OnPropertyChanged(nameof(IsAirCut));
+                OnPropertyChanged(nameof(CutModeLabel));
+            }
+            if (args.PropertyName is nameof(HomeViewModel.ResolvedExportPath) or nameof(HomeViewModel.ExportDestinationHint))
+            {
+                OnPropertyChanged(nameof(ResolvedExportPath));
+                OnPropertyChanged(nameof(ExportDestinationHint));
             }
             if (args.PropertyName is not null)
                 OnPropertyChanged(args.PropertyName);
@@ -67,11 +81,18 @@ public sealed class WorldPickerViewModel : ViewModelBase
     public ICommand PickTargetWorldCommand => home.PickTargetWorldCommand;
     public ICommand SelectLightModeCommand => home.SelectLightModeCommand;
     public ICommand ApplyPresetCommand => home.ApplyPresetCommand;
+    public ICommand PickExportFileCommand => home.PickExportFileCommand;
 
     public ObservableCollection<ContainerEntry> Containers => containers;
 
     public IReadOnlyList<BlockEntry> DesignBlocks => home.DesignBlocks;
     public IReadOnlyList<AirLight> Lights => home.Lights;
+    public IReadOnlyList<CutModeOption> CutModes { get; } = new[]
+    {
+        new CutModeOption(CutMode.Delete, "Удалить (по умолчанию)"),
+        new CutModeOption(CutMode.Copy, "Копировать (мир не менять)"),
+        new CutModeOption(CutMode.Air, "Заместить воздухом (legacy)")
+    };
 
     public string WorldPath => home.WorldPath;
     public string WorldStatus => home.WorldStatus;
@@ -101,12 +122,35 @@ public sealed class WorldPickerViewModel : ViewModelBase
             home.SelectedOperation = ToCore(value);
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsFillOrCut));
+            OnPropertyChanged(nameof(IsCut));
+            OnPropertyChanged(nameof(IsAirCut));
             OnPropertyChanged(nameof(HasContainers));
+            OnPropertyChanged(nameof(ShowExportFile));
         }
     }
 
     public bool IsFillOrCut => SelectedOperation is OperationKind.Fill or OperationKind.Cut;
+    public bool IsCut => SelectedOperation == OperationKind.Cut;
+    public bool IsAirCut => home.IsAirCut;
     public bool HasContainers => SelectedOperation is OperationKind.Cut or OperationKind.Export or OperationKind.Copy;
+    public bool ShowExportFile => SelectedOperation is OperationKind.Export or OperationKind.Cut;
+
+    public CutMode SelectedCutMode
+    {
+        get => home.SelectedCutMode;
+        set
+        {
+            home.SelectedCutMode = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsAirCut));
+            OnPropertyChanged(nameof(CutModeLabel));
+            OnPropertyChanged(nameof(ExportDestinationHint));
+        }
+    }
+
+    public string CutModeLabel => home.CutModeLabel;
+    public string ExportDestinationHint => home.ExportDestinationHint;
+    public string ResolvedExportPath => home.ResolvedExportPath;
 
     public string ExportFileName { get => home.ExportFileName; set => home.ExportFileName = value; }
     public string TargetWorldPath { get => home.TargetWorldPath; set => home.TargetWorldPath = value; }

@@ -8,7 +8,7 @@
              x:DataType="vm:WorldPickerViewModel">
 
     <ScrollViewer Classes="page">
-        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
               MaxWidth="1180" HorizontalAlignment="Stretch">
 
             <!-- Мир -->
@@ -147,19 +147,36 @@
                 </StackPanel>
             </Border>
 
-            <!-- Экспорт -->
+            <!-- Экспорт / Вырезка: назначение и режим -->
             <Border Grid.Row="5" Classes="card"
-                    IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}">
+                    IsVisible="{Binding ShowExportFile}">
                 <StackPanel Spacing="10">
+                    <StackPanel Spacing="6" IsVisible="{Binding IsCut}">
+                        <TextBlock Classes="field-label" Text="Режим вырезки" />
+                        <ComboBox HorizontalAlignment="Stretch"
+                                  ItemsSource="{Binding CutModes}"
+                                  SelectedValueBinding="{Binding Mode}"
+                                  SelectedValue="{Binding SelectedCutMode, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate DataType="models:CutModeOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding CutModeLabel}" />
+                    </StackPanel>
                     <StackPanel Spacing="6">
-                        <TextBlock Classes="field-label" Text="Имя файла .bsbuild" />
-                        <TextBox Classes="mono" Text="{Binding ExportFileName}" />
+                        <TextBlock Classes="field-label" Text="Файл/имя .bsbuild (пусто = по умолчанию)" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <TextBox Grid.Column="0" Classes="mono" Text="{Binding ExportFileName, Mode=TwoWay}" />
+                            <Button Grid.Column="1" Content="Выбрать…" Padding="12,0"
+                                    Command="{Binding PickExportFileCommand}" />
+                        </Grid>
+                        <TextBlock Classes="sub mono" TextWrapping="Wrap" Text="{Binding ExportDestinationHint}" />
                     </StackPanel>
                     <TextBlock Classes="sub" TextWrapping="Wrap"
-                               Text="Core экспортирует data блоков из исходных .chunk; отдельный переключатель в контракте отсутствует." />
-                    <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
-                            IsEnabled="{Binding HasWorld}" Command="{Binding StartOperationCommand}"
-                            CommandParameter="{x:Static models:OperationKind.Export}" />
+                               Text="Архив по умолчанию сохраняется в &lt;данные&gt;/Cut или &lt;данные&gt;/Export. Архив проверяется перед изменением мира."
+                               IsVisible="{Binding IsCut}" />
                 </StackPanel>
             </Border>
 
@@ -176,18 +193,26 @@
                                     Command="{Binding PickTargetWorldCommand}" />
                         </Grid>
                     </StackPanel>
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="Перед записью показываются конфликты чанков/сундуков: можно перезаписать или пропустить." />
                     <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
                             IsEnabled="{Binding HasWorld}" Command="{Binding StartOperationCommand}"
                             CommandParameter="{x:Static models:OperationKind.Copy}" />
                 </StackPanel>
             </Border>
 
-            <!-- Запуск заполнения / вырезания -->
+            <!-- Запуск заполнения / вырезания / экспорта -->
             <Border Grid.Row="7" Classes="card"
                     IsVisible="{Binding IsFillOrCut}">
                 <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
                         IsEnabled="{Binding HasWorld}" Command="{Binding StartOperationCommand}"
                         CommandParameter="{Binding SelectedOperation}" />
+            </Border>
+            <Border Grid.Row="8" Classes="card"
+                    IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}">
+                <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
+                        IsEnabled="{Binding HasWorld}" Command="{Binding StartOperationCommand}"
+                        CommandParameter="{x:Static models:OperationKind.Export}" />
             </Border>
 
         </Grid>

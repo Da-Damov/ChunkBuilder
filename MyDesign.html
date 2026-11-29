@@ -299,11 +299,20 @@ function viewMain(){
     `<section class="card"><div class="btnrow"><button class="btn primary wide" data-action="run-op" data-op="fill" ${S.world?'':'disabled'}>Начать</button></div></section>`;
  } else if(S.op==='cut'){
    body=rangeCard()+containersCard()+
-    `<section class="card"><div class="btnrow"><button class="btn primary wide" data-action="run-op" data-op="cut" ${S.world?'':'disabled'}>Начать</button></div></section>`;
+    `<section class="card">
+      <div class="field"><label>Режим вырезки</label>
+        <select class="inp" id="cutMode">
+          <option value="delete" ${S.cutMode!=='copy'&&S.cutMode!=='air'?'selected':''}>Удалить (по умолчанию)</option>
+          <option value="copy" ${S.cutMode==='copy'?'selected':''}>Копировать (мир не менять)</option>
+          <option value="air" ${S.cutMode==='air'?'selected':''}>Заместить воздухом (legacy)</option>
+        </select>
+      </div>
+      <p class="sub">После проверки архива: удаление/замещение меняет мир, копирование — нет. Бэкап создаётся перед изменением мира.</p>
+      <div class="field"><label>Архив .bsbuild (пусто = &lt;данные&gt;/Cut)</label><input class="inp mono" id="cutName" value="${esc(S.cutName||'')}" placeholder="по умолчанию"></div>
+      <div class="btnrow"><button class="btn primary wide" data-action="run-op" data-op="cut" ${S.world?'':'disabled'}>Начать</button></div></section>`;
  } else if(S.op==='export'){
    body=rangeCard()+containersCard()+
-    `<section class="card"><div class="field"><label>Имя файла .bsbuild</label><input class="inp mono" id="expName" value="${esc(S.exportName||'chunks.bsbuild')}"></div>
-     <div class="swrow"><label class="sw"><input type="checkbox" id="expData" checked><i></i></label><span>Включить data блоков</span></div>
+    `<section class="card"><div class="field"><label>Имя файла .bsbuild (пусто = &lt;данные&gt;/Export)</label><input class="inp mono" id="expName" value="${esc(S.exportName||'')}" placeholder="по умолчанию"></div>
      <div class="btnrow"><button class="btn primary wide" data-action="run-op" data-op="export" ${S.world?'':'disabled'}>Начать</button></div></section>`;
  } else if(S.op==='copy'){
    body=rangeCard()+containersCard()+
@@ -461,7 +470,8 @@ function report(label,N){
 function runOp(op){
  if(!S.world){toast('Сначала выберите папку мира');return;}
  const labels={fill:'Заполнить',cut:'Вырезать',copy:'Копировать',export:'Экспорт .bsbuild'};
- if(op==='export'){const e=$('#expName');if(e)S.exportName=e.value||'chunks.bsbuild';}
+ if(op==='export'){const e=$('#expName');if(e)S.exportName=e.value||'';}
+ if(op==='cut'){const e=$('#cutName');if(e)S.cutName=e.value||'';const m=$('#cutMode');if(m)S.cutMode=m.value||'delete';}
  const go=()=>startProgress(labels[op]);
  if(S.settings.confirm&&(op==='fill'||op==='copy')){
    const dst=op==='copy'?`в мире-приёмнике <b class="mono">${esc(S.copyTarget?.name||'—')}</b>`:'в текущем мире';

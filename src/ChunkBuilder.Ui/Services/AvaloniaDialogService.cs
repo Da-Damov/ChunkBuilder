@@ -59,6 +59,16 @@ public sealed class AvaloniaDialogService : IDialogService
         return await ShowAsync(vm, result.Task, ct);
     }
 
+    public async Task<BsBuildConflictOptions> ConfirmCopyConflictsAsync(CopyConflictReport report,
+        BsBuildConflictOptions current, CancellationToken ct)
+    {
+        var vm = new CopyConflictDialogViewModel(report, current);
+        var result = new TaskCompletionSource<BsBuildConflictOptions>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.Confirmed += options => result.TrySetResult(options);
+        vm.Cancelled += () => result.TrySetResult(current);
+        return await ShowAsync(vm, result.Task, ct);
+    }
+
     private static async Task<T> ShowAsync<T>(ViewModelBase vm, Task<T> completion, CancellationToken ct)
     {
         if (DialogHost is not null)

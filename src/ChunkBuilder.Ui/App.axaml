@@ -47,6 +47,9 @@
         <DataTemplate DataType="vmd:WorldPickerDialogViewModel">
             <dialogs:WorldPickerDialogView />
         </DataTemplate>
+        <DataTemplate DataType="vmd:CopyConflictDialogViewModel">
+            <dialogs:CopyConflictDialogView />
+        </DataTemplate>
 
         <!-- ViewModel -> View по имени: ...ViewModels.XViewModel -> ...Views.XView -->
         <local:ViewLocator />
