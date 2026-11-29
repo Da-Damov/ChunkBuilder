@@ -40,7 +40,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         WorldsPage = new WorldsViewModel(this.services, Dialogs);
         backupCore = new BackupsViewModel(this.services, Dialogs, () => HomePage.CurrentSpan);
         SettingsPage = new SettingsViewModel(this.services);
-        createCore = new CreateViewModel(this.services);
+        createCore = new CreateViewModel(this.services, Dialogs, () => cancellation.Token);
 
         WorldPage = new WorldPickerViewModel(HomePage, WorldsPage);
         ImportPage = new ImportViewModel(HomePage);
@@ -67,9 +67,17 @@ public sealed class MainWindowViewModel : ViewModelBase
             RefreshAfterOperation();
         };
 
-        createCore.CancelRequested += () => Navigate(worldNavItem);
-        createCore.ParentDirectoryPickRequested += () => CreateParentDirectoryPickRequested?.Invoke();
-        createCore.ImportFilePickRequested += () => CreateImportFilePickRequested?.Invoke();
+        createCore.CancelRequested += () =>
+        {
+            cancellation.Cancel();
+            Navigate(worldNavItem);
+        };
+        createCore.WorldFolderPickRequested += () => CreateWorldFolderPickRequested?.Invoke();
+        createCore.ProgressStarted += (label, total) => StartProgress(label, total);
+        createCore.ProgressChanged += (percent, current, total) => ReportProgress(percent, current, total);
+        createCore.ProgressFinished += StopProgress;
+        createCore.OperationCompleted += RefreshAfterOperation;
+        createCore.ToastRequested += ShowToast;
         SettingsPage.OpenWorldRequested += path => SetWorldPath(path);
 
         AppServices appServices = this.services;
@@ -121,8 +129,7 @@ public sealed class MainWindowViewModel : ViewModelBase
     public event Action? WorldTargetPickRequested;
     public event Action? BackupDirectoryPickRequested;
     public event Action? BackupFolderOpenRequested;
-    public event Action? CreateParentDirectoryPickRequested;
-    public event Action? CreateImportFilePickRequested;
+    public event Action? CreateWorldFolderPickRequested;
 
     public IDialogService Dialogs { get; }
     public AppServices Services => services;
@@ -265,7 +272,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         HomePage.WorldPath = value;
         WorldsPage.WorldPath = value;
         backupCore.WorldPath = value;
-        createCore.ParentDirectory = Path.GetDirectoryName(value) ?? string.Empty;
+        createCore.SetWorldFolder(value);
 
         RefreshAfterOperation();
         ShowToast("Мир открыт: " + WorldPaths.WorldName(value));
@@ -277,6 +284,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         backupCore.Refresh();
         SettingsPage.Refresh();
         WorldPage.RefreshContainers();
+        CreatePage.Refresh();
         OnPropertyChanged(nameof(AllowDragDrop));
     }
 

@@ -1,18 +1,17 @@
-using System.Globalization;
 using System.Windows.Input;
 using ChunkBuilder.Models;
 
 namespace ChunkBuilder.ViewModels;
 
 /// <summary>
-/// Старый экран «Создать». Настройки мира хранятся в Core SettingsService; создание
-/// мира и список шаблонов требуют Core API, которого сейчас нет — UI сообщает об этом
-/// в статусе и не пишет файлы мира самостоятельно.
+/// Вкладка «Создать» в стиле макета. Данные и операции полностью делегируются
+/// CreateViewModel/Core; здесь только представление для XAML и список шаблонов-заглушка
+/// до появления WorldTemplatesService.ListTemplates() в Core.
 /// </summary>
 public sealed class WorldCreatorViewModel : ViewModelBase
 {
-    private readonly CreateViewModel inner;
-    private WorldTemplateOption? selectedTemplateOption;
+    readonly CreateViewModel inner;
+    WorldTemplateOption? selectedTemplateOption;
 
     public WorldCreatorViewModel(CreateViewModel inner)
     {
@@ -20,24 +19,32 @@ public sealed class WorldCreatorViewModel : ViewModelBase
         selectedTemplateOption = TemplateOptions[0];
         inner.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName is nameof(CreateViewModel.BufferChunks))
-                OnPropertyChanged(nameof(AirBufferLabel));
-            if (args.PropertyName is nameof(CreateViewModel.KillLayerEnabled))
-                OnPropertyChanged(nameof(KillLayer));
-            if (args.PropertyName is nameof(CreateViewModel.Status))
-            {
-                OnPropertyChanged(nameof(Status));
+            if (args.PropertyName is null)
+                return;
+            OnPropertyChanged(args.PropertyName);
+            if (args.PropertyName == nameof(CreateViewModel.Status))
                 OnPropertyChanged(nameof(HasStatus));
-            }
+            if (args.PropertyName == nameof(CreateViewModel.BufferChunks))
+                OnPropertyChanged(nameof(AirBufferLabel));
+            if (args.PropertyName == nameof(CreateViewModel.PreviewText))
+                OnPropertyChanged(nameof(HasPreview));
+            if (args.PropertyName == nameof(CreateViewModel.ExistingMetaText))
+                OnPropertyChanged(nameof(HasMeta));
+            if (args.PropertyName == nameof(CreateViewModel.CanApply))
+                OnPropertyChanged(nameof(CanApply));
         };
         inner.CancelRequested += () => CancelRequested?.Invoke();
     }
 
     public event Action? CancelRequested;
 
+    /// <summary>
+    /// «Свой» — не шаблон, а служебный пункт. Остальные пункты появились бы из Core
+    /// WorldTemplatesService.ListTemplates(), которого в текущем контракте нет.
+    /// </summary>
     public IReadOnlyList<WorldTemplateOption> TemplateOptions { get; } = new[]
     {
-        new WorldTemplateOption("Свой", "Создать мир с нуля; шаблоны появятся после Core WorldTemplatesService.")
+        new WorldTemplateOption("Свой", "Без шаблона: мета-файлы задаются вручную.", true)
     };
 
     public WorldTemplateOption? SelectedTemplateOption
@@ -54,30 +61,48 @@ public sealed class WorldCreatorViewModel : ViewModelBase
         }
     }
 
-    public bool ShowCustomForm => selectedTemplateOption is null || selectedTemplateOption.Name == "Свой";
+    public bool ShowCustomForm => selectedTemplateOption is null || selectedTemplateOption.IsCustom;
 
-    public ICommand CreateCommand => inner.CreateCommand;
+    public ICommand PreviewCommand => inner.PreviewCommand;
+    public ICommand ApplyCommand => inner.ApplyCommand;
     public ICommand CancelCommand => inner.CancelCommand;
+    public ICommand PickWorldFolderCommand => inner.PickWorldFolderCommand;
     public ICommand SelectModeCommand => inner.SelectModeCommand;
 
+    public string WorldFolder { get => inner.WorldFolder; set => inner.WorldFolder = value; }
+    public bool HasWorldFolder => inner.HasWorldFolder;
     public string WorldName { get => inner.WorldName; set => inner.WorldName = value; }
+    public string Seed { get => inner.Seed; set => inner.Seed = value; }
     public WorldMode Mode { get => inner.Mode; set => inner.Mode = value; }
+    public IReadOnlyList<WorldMode> Modes => inner.Modes;
+
     public int SpawnX { get => inner.SpawnX; set => inner.SpawnX = value; }
     public int SpawnY { get => inner.SpawnY; set => inner.SpawnY = value; }
     public int SpawnZ { get => inner.SpawnZ; set => inner.SpawnZ = value; }
+    public string TimeText { get => inner.TimeText; set => inner.TimeText = value; }
+    public int Beds { get => inner.Beds; set => inner.Beds = value; }
+    public int Plants { get => inner.Plants; set => inner.Plants = value; }
 
     public double AirBufferChunks { get => inner.BufferChunks; set => inner.BufferChunks = (int)Math.Round(value); }
-    public string AirBufferLabel => "Воздушный буфер: " + inner.BufferChunks.ToString(CultureInfo.InvariantCulture) + " чанк(ов)";
+    public string AirBufferLabel => inner.BufferLabel;
     public bool KillLayer { get => inner.KillLayerEnabled; set => inner.KillLayerEnabled = value; }
+    public string KillLayerNote => inner.KillLayerNote;
+    public IReadOnlyList<string> LightingModes => inner.LightingModes;
+    public string Lighting { get => inner.Lighting; set => inner.Lighting = value; }
 
-    /// <summary>Толщина защитного слоя фиксирована в Core; UI не дублирует этот параметр.</summary>
-    public string KillLayerThickness => "1";
+    public string PreviewText => inner.PreviewText;
+    public bool HasPreview => inner.HasPreview;
+    public string ExistingMetaText => inner.ExistingMetaText;
+    public bool HasMeta => inner.HasMeta;
 
     public string TemplateRowText => selectedTemplateOption?.Name ?? "Свой";
-    public string TemplateDescription => selectedTemplateOption?.Description ?? inner.TemplateDescription;
+    public string TemplateDescription => selectedTemplateOption?.Description ?? string.Empty;
     public bool HasStatus => inner.HasStatus;
     public string Status => inner.Status;
+    public bool IsBusy => inner.IsBusy;
+    public bool CanApply => inner.CanApply;
+    public bool IsAndroid => inner.IsAndroid;
 
-    public void SetParentDirectory(string path) => inner.SetParentDirectory(path);
-    public void SetImportFile(string path) => inner.SetImportFile(path);
+    public void SetWorldFolder(string path) => inner.SetWorldFolder(path);
+    public void Refresh() => inner.Refresh();
 }

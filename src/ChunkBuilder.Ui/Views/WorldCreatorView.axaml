@@ -6,15 +6,14 @@
              x:DataType="vm:WorldCreatorViewModel">
 
     <ScrollViewer Classes="page">
-        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,Auto"
-              MaxWidth="1180" HorizontalAlignment="Stretch">
+        <StackPanel MaxWidth="1180" HorizontalAlignment="Stretch">
 
-            <!-- Выбор шаблона -->
-            <Border Grid.Row="0" Classes="card">
+            <!-- Выбор шаблона: данные должны прийти из Core WorldTemplatesService.ListTemplates() -->
+            <Border Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Выбор шаблона" />
                     <TextBlock Classes="sub" TextWrapping="Wrap"
-                               Text="Шаблоны хранятся в папке Template/. Выберите «Свой», чтобы создать мир с нуля." />
+                               Text="Список шаблонов предоставляет Core. «Свой» — без шаблона: мета-файлы задаются вручную." />
                     <StackPanel Spacing="6">
                         <TextBlock Classes="field-label" Text="Шаблон" />
                         <ComboBox ItemsSource="{Binding TemplateOptions}"
@@ -29,88 +28,150 @@
                 </StackPanel>
             </Border>
 
-            <!-- Свой мир -->
-            <Border Grid.Row="1" Classes="card" IsVisible="{Binding ShowCustomForm}">
+            <!-- Свой мир: только мета-файлы, генерации чанков нет -->
+            <Border Classes="card" IsVisible="{Binding ShowCustomForm}">
                 <StackPanel Spacing="8">
-                    <TextBlock Classes="h2" Text="Создание нового мира" />
+                    <TextBlock Classes="h2" Text="Создание мета-файлов мира" />
+
+                    <Border Classes="callout" IsVisible="{Binding IsAndroid}">
+                        <TextBlock Classes="sub" TextWrapping="Wrap"
+                                   Text="На Android прямой доступ к папке игры не гарантирован: для копирования мира нужен WorldTransfer из Core." />
+                    </Border>
 
                     <StackPanel Spacing="6">
-                        <TextBlock Classes="field-label" Text="Имя мира" />
-                        <TextBox Text="{Binding WorldName}" PlaceholderText="my_world" />
+                        <TextBlock Classes="field-label" Text="Папка мира" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox Grid.Column="0" Text="{Binding WorldFolder}" IsReadOnly="True"
+                                     PlaceholderText="Папка выбирается пользователем" />
+                            <Button Grid.Column="1" Content="Выбрать…" Command="{Binding PickWorldFolderCommand}" />
+                        </Grid>
+                        <TextBlock Classes="sub" Text="Путь задаёт пользователь; приложение не ищет папки автоматически." />
                     </StackPanel>
 
                     <StackPanel Spacing="6">
-                        <TextBlock Classes="field-label" Text="Режим" />
+                        <TextBlock Classes="field-label" Text="Имя мира (для справки)" />
+                        <TextBox Text="{Binding WorldName}" PlaceholderText="my_world" />
+                        <TextBlock Classes="sub" Text="Имя не создаёт каталог: папка мира выбирается выше." />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Seed (seed.txt)" />
+                        <TextBox Text="{Binding Seed, Mode=TwoWay}" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Режим (mode)" />
                         <Border Classes="segwrap">
                             <UniformGrid Rows="1">
                                 <ToggleButton Classes="seg" Content="Творческий"
-                                              IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Creative}"
+                                              IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Story}"
                                               Command="{Binding SelectModeCommand}"
-                                              CommandParameter="{x:Static models:WorldMode.Creative}" />
+                                              CommandParameter="{x:Static models:WorldMode.Story}" />
                                 <ToggleButton Classes="seg" Content="Выживание"
                                               IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Survival}"
                                               Command="{Binding SelectModeCommand}"
                                               CommandParameter="{x:Static models:WorldMode.Survival}" />
-                                <ToggleButton Classes="seg last" Content="Хардкор"
+                                <ToggleButton Classes="seg" Content="Хардкор"
                                               IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Hardcore}"
                                               Command="{Binding SelectModeCommand}"
                                               CommandParameter="{x:Static models:WorldMode.Hardcore}" />
+                                <ToggleButton Classes="seg last" Content="Исследование"
+                                              IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Exploring}"
+                                              Command="{Binding SelectModeCommand}"
+                                              CommandParameter="{x:Static models:WorldMode.Exploring}" />
                             </UniformGrid>
                         </Border>
                     </StackPanel>
 
                     <StackPanel Spacing="6">
-                        <TextBlock Classes="field-label" Text="Спавн (x, y, z)" />
+                        <TextBlock Classes="field-label" Text="Спавн (x, y, z) — как на счетчике FPS" />
                         <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
                             <NumericUpDown Grid.Column="0" Classes="mono" Value="{Binding SpawnX}" />
                             <NumericUpDown Grid.Column="1" Classes="mono" Value="{Binding SpawnY}" />
                             <NumericUpDown Grid.Column="2" Classes="mono" Value="{Binding SpawnZ}" />
                         </Grid>
+                        <TextBlock Classes="sub" Text="Core сам переведёт HUD-координаты в мировые оси last.pos." />
                     </StackPanel>
+
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                        <StackPanel Grid.Column="0" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Время суток (0..1)" />
+                            <TextBox Classes="mono" Text="{Binding TimeText, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <TextBlock Classes="field-label" Text="beds" />
+                            <NumericUpDown Classes="mono" Value="{Binding Beds}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Plants" />
+                            <NumericUpDown Classes="mono" Value="{Binding Plants}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Classes="rowline" />
+                    <TextBlock Classes="h2" Text="Настройки шаблона" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="Параметры хранятся в Core SettingsService. Генерация чанков отключена, поэтому они не создают файлы мира." />
 
                     <StackPanel Spacing="6">
                         <TextBlock Classes="field-label" Text="{Binding AirBufferLabel}" />
-                        <Slider Minimum="0" Maximum="16" Value="{Binding AirBufferChunks}" Height="34" />
+                        <Slider Minimum="0" Maximum="32" Value="{Binding AirBufferChunks}" Height="34" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Освещение Air" />
+                        <ComboBox ItemsSource="{Binding LightingModes}"
+                                  SelectedItem="{Binding Lighting, Mode=TwoWay}" MinWidth="180" />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="34">
                         <CheckBox Classes="switch" IsChecked="{Binding KillLayer}" />
                         <TextBlock Text="Защитный слой внизу" VerticalAlignment="Center" />
-                        <TextBox Classes="mono" Width="76" Text="{Binding KillLayerThickness}"
-                                 IsReadOnly="True" IsVisible="{Binding KillLayer}" />
+                        <TextBlock Classes="sub" Text="{Binding KillLayerNote}" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Classes="primary" Content="Создать мир" Command="{Binding CreateCommand}" />
+                        <Button Content="Предпросмотр" Command="{Binding PreviewCommand}" />
+                        <Button Classes="primary" Content="Записать мета-файлы"
+                                Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" />
                         <Button Content="Отмена" Command="{Binding CancelCommand}" />
                     </StackPanel>
                 </StackPanel>
             </Border>
 
-            <!-- Из шаблона -->
-            <Border Grid.Row="2" Classes="card" IsVisible="{Binding !ShowCustomForm}">
+            <!-- Превью плана Core -->
+            <Border Classes="card" IsVisible="{Binding HasPreview}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Превью OperationPlan" />
+                    <TextBlock Classes="mono" Text="{Binding PreviewText}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- Прочитанные Core текущие значения, только для показа -->
+            <Border Classes="card" IsVisible="{Binding HasMeta}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Текущие мета-файлы" />
+                    <TextBlock Classes="mono" Text="{Binding ExistingMetaText}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- Зарезервировано под шаблоны из Core -->
+            <Border Classes="card" IsVisible="{Binding !ShowCustomForm}">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Создание мира из шаблона" />
                     <Border Classes="rowline">
-                        <TextBlock Text="{Binding TemplateRowText}"
-                                   FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding TemplateRowText}" FontWeight="SemiBold" VerticalAlignment="Center" />
                     </Border>
                     <TextBlock Classes="sub" Text="{Binding TemplateDescription}" TextWrapping="Wrap" />
-                    <StackPanel Spacing="6">
-                        <TextBlock Classes="field-label" Text="Имя нового мира (будет создан из шаблона)" />
-                        <TextBox Text="{Binding WorldName}" PlaceholderText="my_world_template" />
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Classes="primary" Content="Создать из шаблона" Command="{Binding CreateCommand}" />
-                        <Button Content="Отмена" Command="{Binding CancelCommand}" />
-                    </StackPanel>
+                    <Button Classes="primary" Content="Создать из шаблона" IsEnabled="False" />
+                    <Button Content="Отмена" Command="{Binding CancelCommand}" />
                 </StackPanel>
             </Border>
 
-            <Border Grid.Row="3" Classes="card" IsVisible="{Binding HasStatus}">
+            <Border Classes="card" IsVisible="{Binding HasStatus}">
                 <TextBlock Classes="sub" Text="{Binding Status}" TextWrapping="Wrap" />
             </Border>
 
-        </Grid>
+        </StackPanel>
     </ScrollViewer>
 </UserControl>

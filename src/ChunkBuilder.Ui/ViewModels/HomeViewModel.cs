@@ -450,7 +450,7 @@ public sealed class HomeViewModel : ViewModelBase
                         return;
                     }
                     OperationPlan plan = FillOperation.BuildOperation(worldPath, span, selectedBlock, EffectiveData);
-                    PlanText = Format(plan.ToDto(), warnings);
+                    PlanText = PlanPreviewFormatter.Format(plan.ToDto(), warnings);
                     return;
                 }
                 case OperationType.Export:
@@ -458,7 +458,7 @@ public sealed class HomeViewModel : ViewModelBase
                     BsBuildPlan plan = BsBuildWriter.BuildPlan(worldPath, span);
                     PlanText = plan.Ok
                         ? $"Экспорт: {plan.ChunkCount} чанков, {plan.ChestCount} сундуков, Sign: {plan.HasSign}, signs.json: {plan.HasSigns}.\n" +
-                          FormatList("Предупреждения", plan.Warnings)
+                          PlanPreviewFormatter.FormatList("Предупреждения", plan.Warnings)
                         : "Ошибки плана:\n• " + string.Join("\n• ", plan.Errors);
                     return;
                 }
@@ -472,7 +472,7 @@ public sealed class HomeViewModel : ViewModelBase
                     CutPlan plan = CutOperation.BuildPlan(worldPath, span, ExportFileName, EffectiveData);
                     PlanText = plan.Ok
                         ? $"Вырезка: {span.Count} чанков → Air(1,{EffectiveData}), архив рядом с миром.\n" +
-                          FormatList("Предупреждения", plan.Warnings)
+                          PlanPreviewFormatter.FormatList("Предупреждения", plan.Warnings)
                         : "Ошибки плана:\n• " + string.Join("\n• ", plan.Errors);
                     return;
                 }
@@ -498,29 +498,6 @@ public sealed class HomeViewModel : ViewModelBase
             PlanText = "Не удалось построить план: " + ex.Message;
         }
     }
-
-    private static string Format(OperationPlanDto dto, IEnumerable<string>? warnings)
-    {
-        string bounds = dto.Blocks is null
-            ? "—"
-            : $"X {dto.Blocks.MinX}..{dto.Blocks.MaxX}, Y {dto.Blocks.MinY}..{dto.Blocks.MaxY}, Z {dto.Blocks.MinZ}..{dto.Blocks.MaxZ}";
-        string hud = dto.Hud is null
-            ? "—"
-            : $"({dto.Hud.From.X}, {dto.Hud.From.Y}, {dto.Hud.From.Z}) .. ({dto.Hud.To.X}, {dto.Hud.To.Y}, {dto.Hud.To.Z})";
-
-        return new[]
-        {
-            $"Операция: {dto.Type}; мир: {dto.WorldName}",
-            $"Чанков: {dto.ChunkCount}; HUD: {hud}",
-            $"Границы в блоках: {bounds}",
-            $"Создать: {dto.Create.Length}, перезаписать: {dto.Overwrite.Length}, удалить: {dto.Delete.Length}, пропустить: {dto.Skip.Length}",
-            FormatList("Предупреждения", warnings?.ToArray() ?? dto.Warnings),
-            FormatList("Ошибки", dto.Errors)
-        }.Aggregate((a, b) => a + "\n" + b);
-    }
-
-    private static string FormatList(string title, IReadOnlyList<string> items) =>
-        items.Count == 0 ? title + ": —" : title + ":\n• " + string.Join("\n• ", items);
 
     private async Task RunAsync()
     {
@@ -617,7 +594,7 @@ public sealed class HomeViewModel : ViewModelBase
                 FillOperation.Validate(worldPath, span, selectedBlock, errors, warnings);
                 OperationPlan plan = FillOperation.BuildOperation(worldPath, span, selectedBlock, EffectiveData);
                 return new PreparedOperation(selectedOperation, OperationTitle, plan, null, null, null, null,
-                    Format(plan.ToDto(), warnings), plan.ActionableCount, errors, warnings, null);
+                    PlanPreviewFormatter.Format(plan.ToDto(), warnings), plan.ActionableCount, errors, warnings, null);
             }
             case OperationType.Export:
             {
@@ -691,7 +668,7 @@ public sealed class HomeViewModel : ViewModelBase
                 OperationPlan? plan = previewResult.Plan;
                 string preview = plan is null
                     ? "Копирование: план не построен."
-                    : Format(plan.ToDto(), previewResult.Warnings);
+                    : PlanPreviewFormatter.Format(plan.ToDto(), previewResult.Warnings);
                 return new PreparedOperation(selectedOperation, OperationTitle, null, null, null, previewResult, null,
                     preview, Math.Max(1, plan?.ActionableCount ?? 1), new List<string>(), new List<string>(previewResult.Warnings), null);
             }
@@ -734,7 +711,7 @@ public sealed class HomeViewModel : ViewModelBase
                 try
                 {
                     OperationResult result = runner.Run(prepared.Plan!, options);
-                    return ToReport(result, prepared.Plan!.Files.Select(f => f.RelativePath));
+                    return PlanPreviewFormatter.ToReport(result, prepared.Plan!.Files.Select(f => f.RelativePath));
                 }
                 finally
                 {
@@ -793,16 +770,6 @@ public sealed class HomeViewModel : ViewModelBase
                     Array.Empty<string>(), Array.Empty<string>(), new[] { "Неизвестная операция." }, string.Empty, string.Empty);
         }
     }
-
-    private static OperationReportUi ToReport(OperationResult result, IEnumerable<string> files) =>
-        new(result.OperationType.Length == 0 ? "Операция" : result.OperationType,
-            result.Status,
-            result.Status,
-            files.Where(f => !string.IsNullOrWhiteSpace(f)).Distinct().ToList(),
-            result.Warnings,
-            result.Errors.Concat(result.NotWritten).Distinct().ToList(),
-            result.BackupPath,
-            result.OpId);
 
     private void StartProgress(int total)
     {

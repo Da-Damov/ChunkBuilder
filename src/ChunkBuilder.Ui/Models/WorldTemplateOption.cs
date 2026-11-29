@@ -1,8 +1,8 @@
 namespace ChunkBuilder.Models;
 
 /// <summary>
-/// Пункт выпадающего списка старого экрана создания мира. Единственная запись —
-/// «Свой»: шаблоны должны прийти из Core WorldTemplatesService.ListTemplates(),
-/// которого в текущем контракте нет. UI не выдумывает данные шаблонов.
+/// Пункт выпадающего списка вкладки «Создать». Данные должен предоставлять Core
+/// (WorldTemplatesService.ListTemplates); UI не выдумывает шаблоны. «Свой» — служебный
+/// пункт без шаблона, поэтому помечен отдельным признаком, а не сравнивается по строке.
 /// </summary>
-public sealed record WorldTemplateOption(string Name, string Description);
+public sealed record WorldTemplateOption(string Name, string Description, bool IsCustom = false);

@@ -29,10 +29,12 @@ public enum CollisionPolicy
     Ask
 }
 
-/// <summary>Режим создаваемого мира (значения остаются английскими по формату игры).</summary>
+/// <summary>
+/// Режим мира: имена совпадают с разрешёнными Core WorldMetaReader.AllowedModes.
+/// Русские подписи живут только в XAML.
+/// </summary>
 public enum WorldMode
 {
-    Creative,
     Story,
     Survival,
     Hardcore,

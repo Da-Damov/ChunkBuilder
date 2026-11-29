@@ -17,6 +17,7 @@ public sealed class AppServices
 
         RecentWorlds = new RecentWorldsService(ConfigPaths, Settings);
         ApplyDataPaths();
+        Meta = new WorldMetaService(DataPaths);
         DataPaths.EnsureCreated();
         ConfigPaths.EnsureCreated();
         DataPaths.CleanupStaleTemp();
@@ -29,6 +30,7 @@ public sealed class AppServices
     public BackupService Backups { get; private set; } = null!;
     public RestoreService Restore { get; private set; } = null!;
     public OperationRunner Runner { get; private set; } = null!;
+    public WorldMetaService Meta { get; private set; } = null!;
 
     /// <summary>Пересоздаёт сервисы данных после смены папки бэкапов в настройках.</summary>
     public void UseBackupRoot(string? root)
@@ -50,5 +52,6 @@ public sealed class AppServices
         Backups = new BackupService(DataPaths);
         Restore = new RestoreService(DataPaths);
         Runner = new OperationRunner(DataPaths);
+        Meta = new WorldMetaService(DataPaths);
     }
 }

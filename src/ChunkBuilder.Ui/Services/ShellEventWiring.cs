@@ -20,9 +20,8 @@ public static class ShellEventWiring
 
         shell.BackupDirectoryPickRequested += () => _ = PickFolderAsync(shell, "Папка бэкапов",
             path => shell.SettingsPage.BackupDirectory = path);
-        shell.CreateParentDirectoryPickRequested += () => _ = PickFolderAsync(shell,
-            "Родительская папка для нового мира", path => shell.CreatePage.SetParentDirectory(path));
-        shell.CreateImportFilePickRequested += () => _ = PickCreateImportAsync(shell);
+        shell.CreateWorldFolderPickRequested += () => _ = PickFolderAsync(shell,
+            "Папка мира", path => shell.CreatePage.SetWorldFolder(path));
     }
 
     private static async Task PickWorldAsync(MainWindowViewModel shell, string title, Action<string> apply)
@@ -80,15 +79,5 @@ public static class ShellEventWiring
             apply(path);
         else if (OperatingSystem.IsAndroid())
             shell.ShowToast("Локальный путь недоступен: для папки нужен WorldTransfer из Core.");
-    }
-
-    private static async Task PickCreateImportAsync(MainWindowViewModel shell)
-    {
-        string? path = await shell.Dialogs.PickFileAsync("Импорт после создания", "*.bsbuild",
-            CancellationToken.None);
-        if (path is null && OperatingSystem.IsAndroid())
-            shell.ShowToast("Локальный путь недоступен: для импорта нужен поток .bsbuild.");
-        else if (path is not null)
-            shell.CreatePage.SetImportFile(path);
     }
 }
