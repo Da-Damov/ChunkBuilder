@@ -10,6 +10,7 @@ public sealed class AppServices
     {
         ConfigPaths = ConfigPaths.FromEnvironment();
         Settings = new SettingsService(ConfigPaths);
+        Theme = new ThemeService(ConfigPaths);
         string? configuredRoot = Settings.GetCurrent().BackupRoot;
         DataPaths = string.IsNullOrWhiteSpace(configuredRoot)
             ? DataPaths.FromEnvironment()
@@ -26,6 +27,8 @@ public sealed class AppServices
 
     public ConfigPaths ConfigPaths { get; }
     public SettingsService Settings { get; }
+    /// <summary>Тема — UI-настройка, хранится отдельно от Core settings.json.</summary>
+    public ThemeService Theme { get; }
     public RecentWorldsService RecentWorlds { get; }
     public WorldTemplatesService Templates { get; }
     public DataPaths DataPaths { get; private set; }

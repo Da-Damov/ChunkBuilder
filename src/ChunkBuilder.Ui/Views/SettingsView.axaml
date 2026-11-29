@@ -46,6 +46,19 @@
             <Border Grid.Row="1" Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Настройки" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Тема" />
+                        <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="26">
+                            <TextBlock Text="Светлая" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource MutedBrush}" />
+                            <CheckBox Classes="switch" IsChecked="{Binding IsDarkTheme, Mode=TwoWay}" />
+                            <TextBlock Text="Темная" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource MutedBrush}" />
+                        </StackPanel>
+                        <Button Classes="auto-theme" Classes.active="{Binding IsAutoTheme}"
+                                Content="Авто" HorizontalAlignment="Left"
+                                Command="{Binding ThemeAutoCommand}" />
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="34"
                                 IsVisible="{Binding IsDesktop}">
                         <CheckBox Classes="switch" IsChecked="{Binding DragDropEnabled}" />

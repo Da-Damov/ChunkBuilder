@@ -13,7 +13,13 @@ public partial class App : Avalonia.Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        var shell = new MainWindowViewModel();
+        var services = new AppServices();
+
+        // Системная тема опрашивается один раз при старте; ручной выбор перекрывает её
+        // до нажатия «Авто» в настройках.
+        services.Theme.ApplyStartupTheme();
+
+        var shell = new MainWindowViewModel(services);
 
         // Диалоги показываются в оверлее оболочки, как в HTML-прототипе.
         AvaloniaDialogService.DialogHost = shell.SetActiveDialog;

@@ -8,36 +8,28 @@ namespace ChunkBuilder.Converters;
 /// <summary>Активный пункт боковой навигации: синий фон.</summary>
 public sealed class ActiveBackgroundConverter : IValueConverter
 {
-    private static readonly SolidColorBrush Active = new(Color.Parse("#0F62FE"));
-
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is true ? Active : Brushes.Transparent;
+        value is true ? ThemePaletteBrushes.Accent : Brushes.Transparent;
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         BindingOperations.DoNothing;
 }
 
-/// <summary>Активный пункт боковой навигации: белый текст.</summary>
+/// <summary>Активный пункт боковой навигации: белый текст на акценте.</summary>
 public sealed class ActiveForegroundConverter : IValueConverter
 {
-    private static readonly IBrush Active = Brushes.White;
-    private static readonly IBrush Inactive = new SolidColorBrush(Color.Parse("#5A6472"));
-
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is true ? Active : Inactive;
+        value is true ? Brushes.White : ThemePaletteBrushes.Muted;
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         BindingOperations.DoNothing;
 }
 
-/// <summary>Активный пункт нижней навигации: синий текст на прозрачном фоне.</summary>
+/// <summary>Активный пункт нижней навигации: акцентный текст на прозрачном фоне.</summary>
 public sealed class ActiveTextBrushConverter : IValueConverter
 {
-    private static readonly IBrush Active = new SolidColorBrush(Color.Parse("#0F62FE"));
-    private static readonly IBrush Inactive = new SolidColorBrush(Color.Parse("#5A6472"));
-
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is true ? Active : Inactive;
+        value is true ? ThemePaletteBrushes.Accent : ThemePaletteBrushes.Muted;
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         BindingOperations.DoNothing;
@@ -46,18 +38,13 @@ public sealed class ActiveTextBrushConverter : IValueConverter
 /// <summary>Цвет бейджа журнала: успех / отмена / ошибка.</summary>
 public sealed class StatusBrushConverter : IValueConverter
 {
-    private static readonly IBrush Ok = new SolidColorBrush(Color.Parse("#198038"));
-    private static readonly IBrush Warn = new SolidColorBrush(Color.Parse("#B98900"));
-    private static readonly IBrush Danger = new SolidColorBrush(Color.Parse("#DA1E28"));
-    private static readonly IBrush Muted = new SolidColorBrush(Color.Parse("#5A6472"));
-
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         value?.ToString() switch
         {
-            "успех" or "ok" or "dry-run" => Ok,
-            "частично" or "partial" or "отмена" or "cancelled" => Warn,
-            "ошибка" or "error" => Danger,
-            _ => Muted
+            "успех" or "ok" or "dry-run" => ThemePaletteBrushes.Ok,
+            "частично" or "partial" or "отмена" or "cancelled" => ThemePaletteBrushes.Warn,
+            "ошибка" or "error" => ThemePaletteBrushes.Danger,
+            _ => ThemePaletteBrushes.Muted
         };
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>

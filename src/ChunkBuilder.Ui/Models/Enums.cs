@@ -56,3 +56,14 @@ public enum RoundTripStatus
     Ok,
     Failed
 }
+
+/// <summary>
+/// Выбор темы в UI: Auto — один раз взять тему системы при старте или по кнопке «Авто».
+/// Пользовательский выбор Light/Dark перекрывает систему до нажатия «Авто».
+/// </summary>
+public enum ThemeMode
+{
+    Auto,
+    Light,
+    Dark
+}

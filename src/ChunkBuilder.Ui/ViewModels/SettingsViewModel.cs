@@ -32,6 +32,7 @@ public sealed class SettingsViewModel : ViewModelBase
             if (row is not null) OpenWorldRequested?.Invoke(row.Path);
         }, row => row is not null);
         PickBackupDirectoryCommand = new RelayCommand(() => BackupDirectoryPickRequested?.Invoke());
+        ThemeAutoCommand = new RelayCommand(services.Theme.UseAuto);
 
         DefaultCollisions = Enum.GetValues<CollisionPolicy>().ToList();
         DefaultChestCollisions = new[] { CollisionPolicy.Skip, CollisionPolicy.Overwrite };
@@ -39,6 +40,11 @@ public sealed class SettingsViewModel : ViewModelBase
         Refresh();
         services.Settings.SettingsChanged += _ => Dispatcher.UIThread.Post(Refresh);
         services.RecentWorlds.RecentWorldsChanged += _ => Dispatcher.UIThread.Post(RefreshRecents);
+        services.Theme.ThemeChanged += () => Dispatcher.UIThread.Post(() =>
+        {
+            OnPropertyChanged(nameof(IsDarkTheme));
+            OnPropertyChanged(nameof(IsAutoTheme));
+        });
     }
 
     public event Action? BackupDirectoryPickRequested;
@@ -52,6 +58,7 @@ public sealed class SettingsViewModel : ViewModelBase
     public ICommand TogglePinCommand { get; }
     public ICommand OpenWorldCommand { get; }
     public ICommand PickBackupDirectoryCommand { get; }
+    public ICommand ThemeAutoCommand { get; }
 
     public IReadOnlyList<CollisionPolicy> DefaultCollisions { get; }
     public IReadOnlyList<CollisionPolicy> DefaultChestCollisions { get; }
@@ -60,6 +67,21 @@ public sealed class SettingsViewModel : ViewModelBase
     public bool IsDesktop => !IsAndroid;
 
     public bool HasRecentWorlds => RecentWorlds.Count > 0;
+
+    /// <summary>Тумблер «Светлая — Темная»; ручное изменение отключает авто-режим.</summary>
+    public bool IsDarkTheme
+    {
+        get => services.Theme.IsDark;
+        set
+        {
+            if (value == services.Theme.IsDark)
+                return;
+            services.Theme.SetManual(value);
+        }
+    }
+
+    /// <summary>Авто-active до первого ручного переключения и после кнопки «Авто».</summary>
+    public bool IsAutoTheme => services.Theme.Mode == ThemeMode.Auto;
 
     public string BackupDirectory
     {
@@ -139,6 +161,8 @@ public sealed class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(DefaultChestCollision));
         Language = current.Language;
         suppressEvents = false;
+        OnPropertyChanged(nameof(IsDarkTheme));
+        OnPropertyChanged(nameof(IsAutoTheme));
         RefreshRecents();
     }
 

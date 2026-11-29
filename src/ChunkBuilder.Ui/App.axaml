@@ -4,37 +4,66 @@
              xmlns:converters="using:ChunkBuilder.Converters"
              xmlns:vmd="using:ChunkBuilder.ViewModels.Dialogs"
              xmlns:dialogs="using:ChunkBuilder.Views.Dialogs"
-             x:Class="ChunkBuilder.App"
-             RequestedThemeVariant="Light">
+             x:Class="ChunkBuilder.App">
 
     <Application.Resources>
-        <!-- Палитра и размеры полностью повторяют MyDesign.html (:root). -->
-        <SolidColorBrush x:Key="AccentBrush" Color="#0F62FE" />
-        <SolidColorBrush x:Key="AccentHoverBrush" Color="#0353E9" />
-        <SolidColorBrush x:Key="SurfaceBrush" Color="#FBFCFD" />
-        <SolidColorBrush x:Key="SurfaceAltBrush" Color="#EFF1F4" />
-        <SolidColorBrush x:Key="PageBrush" Color="#E9ECF0" />
-        <SolidColorBrush x:Key="TextBrush" Color="#101418" />
-        <SolidColorBrush x:Key="MutedBrush" Color="#5A6472" />
-        <SolidColorBrush x:Key="BorderBrush" Color="#D6DAE0" />
-        <SolidColorBrush x:Key="DangerBrush" Color="#DA1E28" />
-        <SolidColorBrush x:Key="DangerBackgroundBrush" Color="#FDECEC" />
-        <SolidColorBrush x:Key="WarnBrush" Color="#B98900" />
-        <SolidColorBrush x:Key="WarnBackgroundBrush" Color="#FFF6D9" />
-        <SolidColorBrush x:Key="OkBrush" Color="#198038" />
-        <SolidColorBrush x:Key="OverlayBrush" Color="#8005080C" />
-        <!-- Inter поставляется пакетом Avalonia.Fonts.Inter (включая кириллицу). -->
-        <FontFamily x:Key="AppFontFamily">Inter, system-ui, sans-serif</FontFamily>
-        <FontFamily x:Key="MonoFontFamily">DejaVu Sans Mono, monospace</FontFamily>
+        <ResourceDictionary>
+            <!-- Светлая палитра повторяет MyDesign.html (:root), тёмная — её тёмный аналог.
+                 ThemeVariant задаётся через Application.RequestedThemeVariant (ThemeService). -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="AccentBrush" Color="#0F62FE" />
+                    <SolidColorBrush x:Key="AccentHoverBrush" Color="#0353E9" />
+                    <SolidColorBrush x:Key="SurfaceBrush" Color="#FBFCFD" />
+                    <SolidColorBrush x:Key="SurfaceAltBrush" Color="#EFF1F4" />
+                    <SolidColorBrush x:Key="PageBrush" Color="#E9ECF0" />
+                    <SolidColorBrush x:Key="TextBrush" Color="#101418" />
+                    <SolidColorBrush x:Key="MutedBrush" Color="#5A6472" />
+                    <SolidColorBrush x:Key="BorderBrush" Color="#D6DAE0" />
+                    <SolidColorBrush x:Key="DangerBrush" Color="#DA1E28" />
+                    <SolidColorBrush x:Key="DangerBackgroundBrush" Color="#FDECEC" />
+                    <SolidColorBrush x:Key="WarnBrush" Color="#B98900" />
+                    <SolidColorBrush x:Key="WarnBackgroundBrush" Color="#FFF6D9" />
+                    <SolidColorBrush x:Key="OkBrush" Color="#198038" />
+                    <SolidColorBrush x:Key="OverlayBrush" Color="#8005080C" />
+                    <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="AccentWashBrush" Color="#140F62FE" />
+                    <SolidColorBrush x:Key="ThumbBrush" Color="#FFFFFF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="AccentBrush" Color="#78A9FF" />
+                    <SolidColorBrush x:Key="AccentHoverBrush" Color="#9CC4FF" />
+                    <SolidColorBrush x:Key="SurfaceBrush" Color="#1F242B" />
+                    <SolidColorBrush x:Key="SurfaceAltBrush" Color="#2B323B" />
+                    <SolidColorBrush x:Key="PageBrush" Color="#14181D" />
+                    <SolidColorBrush x:Key="TextBrush" Color="#F3F6FA" />
+                    <SolidColorBrush x:Key="MutedBrush" Color="#A2ADBC" />
+                    <SolidColorBrush x:Key="BorderBrush" Color="#3A434E" />
+                    <SolidColorBrush x:Key="DangerBrush" Color="#FF7A7A" />
+                    <SolidColorBrush x:Key="DangerBackgroundBrush" Color="#3A2024" />
+                    <SolidColorBrush x:Key="WarnBrush" Color="#F1C453" />
+                    <SolidColorBrush x:Key="WarnBackgroundBrush" Color="#38311E" />
+                    <SolidColorBrush x:Key="OkBrush" Color="#5FD08A" />
+                    <SolidColorBrush x:Key="OverlayBrush" Color="#A005080C" />
+                    <SolidColorBrush x:Key="OnAccentBrush" Color="#101820" />
+                    <SolidColorBrush x:Key="AccentWashBrush" Color="#2878A9FF" />
+                    <SolidColorBrush x:Key="ThumbBrush" Color="#FFFFFF" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
 
-        <converters:EnumToBoolConverter x:Key="EnumToBool" />
-        <converters:CollisionPolicyLabelConverter x:Key="CollisionPolicyLabel" />
-        <converters:ActiveBackgroundConverter x:Key="ActiveBackgroundConverter" />
-        <converters:ActiveForegroundConverter x:Key="ActiveForegroundConverter" />
-        <converters:ActiveTextBrushConverter x:Key="ActiveTextBrushConverter" />
-        <converters:StatusBrushConverter x:Key="StatusBrushConverter" />
-        <converters:FileSizeConverter x:Key="FileSizeConverter" />
-        <converters:IconKeyConverter x:Key="IconKey" />
+            <!-- Inter поставляется пакетом Avalonia.Fonts.Inter (включая кириллицу). -->
+            <FontFamily x:Key="AppFontFamily">Inter, system-ui, sans-serif</FontFamily>
+            <FontFamily x:Key="MonoFontFamily">DejaVu Sans Mono, monospace</FontFamily>
+
+            <converters:EnumToBoolConverter x:Key="EnumToBool" />
+            <converters:CollisionPolicyLabelConverter x:Key="CollisionPolicyLabel" />
+            <converters:ActiveBackgroundConverter x:Key="ActiveBackgroundConverter" />
+            <converters:ActiveForegroundConverter x:Key="ActiveForegroundConverter" />
+            <converters:ActiveTextBrushConverter x:Key="ActiveTextBrushConverter" />
+            <converters:StatusBrushConverter x:Key="StatusBrushConverter" />
+            <converters:FileSizeConverter x:Key="FileSizeConverter" />
+            <converters:IconKeyConverter x:Key="IconKey" />
+        </ResourceDictionary>
     </Application.Resources>
 
     <Application.DataTemplates>
@@ -166,7 +195,7 @@
         </Style>
         <Style Selector="Border.dropzone.over">
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="Background" Value="#140F62FE" />
+            <Setter Property="Background" Value="{DynamicResource AccentWashBrush}" />
         </Style>
 
         <!-- Кнопки -->
@@ -189,7 +218,7 @@
         <Style Selector="Button.primary">
             <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
@@ -198,7 +227,7 @@
         <Style Selector="Button.danger">
             <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
         </Style>
         <Style Selector="Button.ghost">
             <Setter Property="Background" Value="Transparent" />
@@ -211,6 +240,17 @@
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
             <Setter Property="Padding" Value="6,4" />
+        </Style>
+        <!-- Кнопка «Авто»: выделяется, когда система снова управляет темой. -->
+        <Style Selector="Button.auto-theme">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+            <Setter Property="Padding" Value="6,2" />
+        </Style>
+        <Style Selector="Button.auto-theme.active">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="Button.nav">
             <Setter Property="Background" Value="Transparent" />
@@ -232,12 +272,12 @@
         </Style>
         <Style Selector="Button.nav.active">
             <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="Button.nav.active /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
         </Style>
         <Style Selector="Button.nav.active:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
@@ -304,7 +344,7 @@
         <Style Selector="ToggleButton.seg:checked">
             <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="ToggleButton.seg.last">
@@ -343,7 +383,7 @@
                     <Grid>
                         <Border Name="Track" Width="46" Height="26" CornerRadius="13"
                                 Background="{DynamicResource BorderBrush}" />
-                        <Ellipse Name="Thumb" Width="20" Height="20" Fill="White"
+                        <Ellipse Name="Thumb" Width="20" Height="20" Fill="{DynamicResource ThumbBrush}"
                                  HorizontalAlignment="Left" VerticalAlignment="Center" Margin="3,0,0,0" />
                     </Grid>
                 </ControlTemplate>
