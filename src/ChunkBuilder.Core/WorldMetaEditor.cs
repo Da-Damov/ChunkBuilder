@@ -6,7 +6,8 @@ namespace ChunkBuilder;
 
 /// <summary>
 /// Explicit meta edit: every nullable member is "not requested". last.pos is always HUD input
-/// and is converted to world XYZ on write. Unknown-size files block the edit unless forced.
+/// and is converted to world XYZ on write. Unknown-size files block the edit unless forced;
+/// Plants is not validated and never blocks an edit.
 /// </summary>
 public sealed record WorldMetaEdit
 {
@@ -201,7 +202,6 @@ public sealed class WorldMetaEditor
         }
 
         CheckValue(edit.Beds.HasValue, after.Beds == edit.Beds, WorldMetaNames.Beds, mismatches);
-        CheckValue(edit.Plants.HasValue, after.Plants == edit.Plants, WorldMetaNames.Plants, mismatches);
 
         if (mismatches.Count == 0)
             return result with { Warnings = result.Warnings.Concat(after.Warnings).Distinct(StringComparer.Ordinal).ToList() };
