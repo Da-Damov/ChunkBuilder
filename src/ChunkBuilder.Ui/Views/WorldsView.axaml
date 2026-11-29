@@ -64,41 +64,79 @@
                         <TextBlock Classes="h2" Text="Правка сундука через Core" />
                         <TextBlock Classes="sub" TextWrapping="Wrap"
                                    Text="Правка выполняется целым файлом .chest без поблочной логики; перед записью Core строит план и бэкап." />
-                        <Grid ColumnDefinitions="Auto,*" RowSpacing="8" ColumnSpacing="10">
-                            <TextBlock Grid.Row="0" Grid.Column="0" Classes="eyebrow" Text="Выбранный" />
-                            <TextBlock Grid.Row="0" Grid.Column="1" Classes="mono"
-                                       Text="{Binding SelectedChest.Title}" TextTrimming="CharacterEllipsis" />
+                        <Grid IsSharedSizeScope="True" RowDefinitions="Auto,Auto,Auto,Auto"
+                              RowSpacing="8" ColumnSpacing="10">
+                            <Grid Grid.Row="0" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="CoreEditLabel" />
+                                    <ColumnDefinition Width="*" SharedSizeGroup="CoreEditNum" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Classes="eyebrow" Text="Выбранный"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="mono" Text="{Binding SelectedChest.Title}"
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            </Grid>
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Classes="eyebrow" Text="Предмет" />
-                            <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding AvailableItems}"
-                                      SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
-                                      HorizontalAlignment="Stretch">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate DataType="core:BlockEntry">
-                                        <TextBlock Text="{Binding Label}" />
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
+                            <Grid Grid.Row="1" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="CoreEditLabel" />
+                                    <ColumnDefinition Width="*" SharedSizeGroup="CoreEditNum" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Classes="eyebrow" Text="Предмет"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableItems}"
+                                          SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                                          HorizontalAlignment="Stretch">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate DataType="core:BlockEntry">
+                                            <TextBlock Text="{Binding Label}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </Grid>
 
-                            <TextBlock Grid.Row="2" Grid.Column="0" Classes="eyebrow" Text="Слот / data / кол-во" />
-                            <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                <NumericUpDown Classes="mono" Width="100" Minimum="0"
-                                               Value="{Binding Slot, Mode=TwoWay}" />
-                                <NumericUpDown Classes="mono" Width="100" Minimum="0" Maximum="255"
-                                               Value="{Binding ItemData, Mode=TwoWay}" />
-                                <NumericUpDown Classes="mono" Width="110" Minimum="0"
-                                               Value="{Binding ItemCount, Mode=TwoWay}" />
-                            </StackPanel>
-
-                            <TextBlock Grid.Row="3" Grid.Column="0" Classes="eyebrow" Text="Новый HUD" />
-                            <StackPanel Grid.Row="3" Grid.Column="1" Spacing="4">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <NumericUpDown Classes="mono" Width="100" Value="{Binding NewX, Mode=TwoWay}" />
-                                    <NumericUpDown Classes="mono" Width="100" Value="{Binding NewY, Mode=TwoWay}" />
-                                    <NumericUpDown Classes="mono" Width="100" Value="{Binding NewZ, Mode=TwoWay}" />
+                            <Grid Grid.Row="2" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="CoreEditLabel" />
+                                    <ColumnDefinition Width="*" SharedSizeGroup="CoreEditNum" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Classes="eyebrow" Text="Слот / data / кол-во"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                    <NumericUpDown Classes="mono" Width="100" Minimum="0"
+                                                   HorizontalAlignment="Left" MaxWidth="120"
+                                                   Value="{Binding Slot, Mode=TwoWay}" />
+                                    <NumericUpDown Classes="mono" Width="100" Minimum="0" Maximum="255"
+                                                   HorizontalAlignment="Left" MaxWidth="120"
+                                                   Value="{Binding ItemData, Mode=TwoWay}" />
+                                    <NumericUpDown Classes="mono" Width="110" Minimum="0"
+                                                   HorizontalAlignment="Left" MaxWidth="120"
+                                                   Value="{Binding ItemCount, Mode=TwoWay}" />
                                 </StackPanel>
-                                <TextBlock Classes="sub" Text="{Binding NewChestText}" />
-                            </StackPanel>
+                            </Grid>
+
+                            <Grid Grid.Row="3" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="CoreEditLabel" />
+                                    <ColumnDefinition Width="*" SharedSizeGroup="CoreEditNum" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Classes="eyebrow" Text="Новый HUD"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Spacing="4">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <NumericUpDown Classes="mono" Width="100"
+                                                       HorizontalAlignment="Left" MaxWidth="120"
+                                                       Value="{Binding NewX, Mode=TwoWay}" />
+                                        <NumericUpDown Classes="mono" Width="100"
+                                                       HorizontalAlignment="Left" MaxWidth="120"
+                                                       Value="{Binding NewY, Mode=TwoWay}" />
+                                        <NumericUpDown Classes="mono" Width="100"
+                                                       HorizontalAlignment="Left" MaxWidth="120"
+                                                       Value="{Binding NewZ, Mode=TwoWay}" />
+                                    </StackPanel>
+                                    <TextBlock Classes="sub" Text="{Binding NewChestText}" />
+                                </StackPanel>
+                            </Grid>
                         </Grid>
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button Content="Создать" Command="{Binding EditChestCommand}"
@@ -121,16 +159,22 @@
                     <StackPanel Spacing="8">
                         <TextBlock Classes="h2" Text="Таблички" />
                         <TextBlock Classes="sub" TextWrapping="Wrap"
-                                   Text="Core предоставляет только чтение Sign. Редактирование табличек не реализовано, чтобы не дублировать бинарный формат." />
+                                   Text="Правка выполняется целым файлом Sign через Core SignFile; запись — отдельная операция с подтверждением." />
                         <ItemsControl Name="SignList" ItemsSource="{Binding Signs}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="models:ContainerEntry">
                                     <Border Classes="rowline">
-                                        <StackPanel Spacing="4">
-                                            <TextBlock Classes="mono" Text="{Binding Title}" FontWeight="SemiBold" />
-                                            <TextBlock Classes="mono" Text="{Binding Summary}" TextWrapping="Wrap"
-                                                       IsVisible="{Binding Summary}" />
-                                        </StackPanel>
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                            <TextBlock Grid.Column="0" Text="{Binding Icon}" FontSize="17" />
+                                            <StackPanel Grid.Column="1" Spacing="4">
+                                                <TextBlock Classes="mono" Text="{Binding Title}" FontWeight="SemiBold" />
+                                                <TextBlock Classes="mono" Text="{Binding Summary}" TextWrapping="Wrap"
+                                                           IsVisible="{Binding Summary}" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="Выбрать" Padding="12,0"
+                                                    Command="{Binding #SignList.DataContext.SelectSignCommand}"
+                                                    CommandParameter="{Binding}" />
+                                        </Grid>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -138,7 +182,101 @@
                         <TextBlock Classes="muted" Text="Табличек нет." IsVisible="{Binding !HasSigns}" />
                     </StackPanel>
                 </Border>
+
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="h2" Text="Правка таблички через Core" />
+                        <TextBlock Classes="sub" TextWrapping="Wrap"
+                                   Text="Текст — до четырёх строк; Core пересобирает Sign и проверяет round-trip перед записью." />
+                        <Grid IsSharedSizeScope="True"
+                              RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
+                            <Grid Grid.Row="0" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="SignEditLabel" />
+                                    <ColumnDefinition Width="*" SharedSizeGroup="SignEditText" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Classes="eyebrow" Text="Выбранная"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="mono" Text="{Binding SelectedSign.Title}"
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            </Grid>
+                            <Grid Grid.Row="1" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="SignEditLabel" />
+                                    <ColumnDefinition Width="*" SharedSizeGroup="SignEditText" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Classes="eyebrow" Text="Строка 1"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" Text="{Binding SignLine1, Mode=TwoWay}" MaxWidth="420"
+                                         HorizontalAlignment="Left" />
+                            </Grid>
+                            <Grid Grid.Row="2" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="SignEditLabel" />
+                                    <ColumnDefinition Width="*" SharedSizeGroup="SignEditText" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Classes="eyebrow" Text="Строка 2"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" Text="{Binding SignLine2, Mode=TwoWay}" MaxWidth="420"
+                                         HorizontalAlignment="Left" />
+                            </Grid>
+                            <Grid Grid.Row="3" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="SignEditLabel" />
+                                    <ColumnDefinition Width="*" SharedSizeGroup="SignEditText" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Classes="eyebrow" Text="Строка 3"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" Text="{Binding SignLine3, Mode=TwoWay}" MaxWidth="420"
+                                         HorizontalAlignment="Left" />
+                            </Grid>
+                            <Grid Grid.Row="4" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="SignEditLabel" />
+                                    <ColumnDefinition Width="*" SharedSizeGroup="SignEditText" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Classes="eyebrow" Text="Строка 4"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" Text="{Binding SignLine4, Mode=TwoWay}" MaxWidth="420"
+                                         HorizontalAlignment="Left" />
+                            </Grid>
+                            <Grid Grid.Row="5" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="SignEditLabel" />
+                                    <ColumnDefinition Width="*" SharedSizeGroup="SignEditText" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Classes="eyebrow" Text="Новый HUD"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Spacing="4">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <NumericUpDown Classes="mono" Width="100" HorizontalAlignment="Left" MaxWidth="120"
+                                                       Value="{Binding SignNewX, Mode=TwoWay}" />
+                                        <NumericUpDown Classes="mono" Width="100" HorizontalAlignment="Left" MaxWidth="120"
+                                                       Value="{Binding SignNewY, Mode=TwoWay}" />
+                                        <NumericUpDown Classes="mono" Width="100" HorizontalAlignment="Left" MaxWidth="120"
+                                                       Value="{Binding SignNewZ, Mode=TwoWay}" />
+                                    </StackPanel>
+                                    <TextBlock Classes="sub" Text="{Binding SignNewText}" />
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Создать" Command="{Binding EditSignCommand}"
+                                    CommandParameter="{x:Static models:SignEditKind.Create}" />
+                            <Button Content="Заменить" Command="{Binding EditSignCommand}"
+                                    CommandParameter="{x:Static models:SignEditKind.Set}"
+                                    IsEnabled="{Binding CanEditSelectedSign}" />
+                            <Button Classes="danger" Content="Удалить" Command="{Binding EditSignCommand}"
+                                    CommandParameter="{x:Static models:SignEditKind.Remove}"
+                                    IsEnabled="{Binding CanEditSelectedSign}" />
+                        </StackPanel>
+                        <TextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
+
+            <Button Classes="primary" Content="Назад" Command="{Binding BackCommand}"
+                    HorizontalAlignment="Stretch" />
 
         </StackPanel>
     </ScrollViewer>

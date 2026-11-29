@@ -34,6 +34,7 @@ public sealed class SettingsViewModel : ViewModelBase
         PickBackupDirectoryCommand = new RelayCommand(() => BackupDirectoryPickRequested?.Invoke());
 
         DefaultCollisions = Enum.GetValues<CollisionPolicy>().ToList();
+        DefaultChestCollisions = new[] { CollisionPolicy.Skip, CollisionPolicy.Overwrite };
 
         Refresh();
         services.Settings.SettingsChanged += _ => Dispatcher.UIThread.Post(Refresh);
@@ -53,6 +54,7 @@ public sealed class SettingsViewModel : ViewModelBase
     public ICommand PickBackupDirectoryCommand { get; }
 
     public IReadOnlyList<CollisionPolicy> DefaultCollisions { get; }
+    public IReadOnlyList<CollisionPolicy> DefaultChestCollisions { get; }
 
     public bool IsAndroid => OperatingSystem.IsAndroid();
     public bool IsDesktop => !IsAndroid;

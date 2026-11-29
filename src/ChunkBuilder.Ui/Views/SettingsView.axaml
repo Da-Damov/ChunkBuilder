@@ -71,6 +71,22 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                     </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Конфликт сундуков" />
+                        <ComboBox ItemsSource="{Binding DefaultChestCollisions}"
+                                  SelectedItem="{Binding DefaultChestCollision, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Converter={StaticResource CollisionPolicyLabel}}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Язык" />
+                        <TextBox Classes="mono" HorizontalAlignment="Left" MaxWidth="120"
+                                 Text="{Binding Language, Mode=TwoWay}" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

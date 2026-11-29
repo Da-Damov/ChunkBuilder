@@ -113,6 +113,7 @@ public sealed class MainWindowViewModel : ViewModelBase
             Navigate(containersNavItem);
         };
         WorldPage.OpenContainersRequested += () => Navigate(containersNavItem);
+        WorldsPage.BackRequested += () => Navigate(worldNavItem);
 
         currentNavItem = worldItem;
         currentPage = WorldPage;
