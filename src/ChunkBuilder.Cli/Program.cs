@@ -85,9 +85,13 @@ internal static class Program
     const string Usage =
         "ChunkBuilder.Cli <command> [flags]\n" +
         "  fill --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --block <id|name> [--data 0..255] [--light 0..12] [--yes] [--dry-run] [--json]\n" +
-        "  export --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --out <file.bsbuild> [--dry-run] [--json]\n" +
-        "  cut --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --out <file.bsbuild> [--light 0..12]\n" +
-        "      [--dry-run] [--yes] [--json] [--backup-root <dir>]\n" +
+        "  export --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] [--out <file.bsbuild> | --name <file>]\n" +
+        "      [--dry-run] [--json] [--backup-root <dir>]\n" +
+        "  cut --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] [--out <file.bsbuild> | --name <file>]\n" +
+        "      [--cut-mode delete|copy|air] [--copy] [--light 0..12] [--dry-run] [--yes] [--json]\n" +
+        "      [--backup-root <dir>]\n" +
+        "  # без --out архив пишется в <данные>/Export (export) или <данные>/Cut (cut)\n" +
+        "  # cut по умолчанию удаляет чанки; --light без --cut-mode включает legacy Air\n" +
         "  import --world <dir> --file <file.bsbuild> [--offset-cx N] [--offset-cy N] [--offset-cz N]\n" +
         "         [--chunk-conflict replace|skip] [--chest-conflict skip|replace] [--dry-run] [--yes] [--json]\n" +
         "  copy --source-world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --target-world <dir>\n" +
@@ -424,16 +428,21 @@ internal static class Program
                 return ArgError(hudError);
         }
 
-        string? outArg = f.Single("--out");
-        if (string.IsNullOrEmpty(outArg))
-            return ArgError("Нужен --out <file.bsbuild>.");
-        string outPath = BlockResolver.CleanPath(outArg);
+        DataPaths paths = ResolveDataPaths(f);
+        string outPath;
+        try
+        {
+            outPath = WorldArtifactPaths.Resolve(paths, f.Single("--out"), f.Single("--name"), world, cut: false);
+        }
+        catch (ArgumentException ex)
+        {
+            return ArgError(ex.Message);
+        }
 
         if (!Directory.Exists(world))
             return Fail(json, "export", world, 2, new[] { "Папка мира не найдена: " + world });
 
         ChunkSpan span = ChunkSpan.Between(from, to);
-        DataPaths paths = ResolveDataPaths(f);
 
         BsBuildPlan plan = BsBuildWriter.BuildPlan(world, span);
         if (!plan.Ok)
@@ -556,15 +565,48 @@ internal static class Program
                 return ArgError(hudError);
         }
 
-        string? outArg = f.Single("--out");
-        if (string.IsNullOrEmpty(outArg))
-            return ArgError("Нужен --out <file.bsbuild>.");
-        string outPath = BlockResolver.CleanPath(outArg);
+        DataPaths paths = ResolveDataPaths(f);
+        string outPath;
+        try
+        {
+            outPath = WorldArtifactPaths.Resolve(paths, f.Single("--out"), f.Single("--name"), world, cut: true);
+        }
+        catch (ArgumentException ex)
+        {
+            return ArgError(ex.Message);
+        }
+
+        CutMode mode = CutMode.Delete; // по умолчанию чанки удаляются из мира
+        string? modeText = f.Single("--cut-mode");
+        string? lightText = f.Single("--light");
+        bool modeSpecified = !string.IsNullOrEmpty(modeText) || f.Has("--copy");
+        if (!string.IsNullOrEmpty(modeText))
+        {
+            switch (modeText.Trim().ToLowerInvariant())
+            {
+                case "delete": mode = CutMode.Delete; break;
+                case "copy": mode = CutMode.Copy; break;
+                case "air": mode = CutMode.Air; break;
+                default: return ArgError("--cut-mode: только delete, copy или air.");
+            }
+        }
+
+        if (f.Has("--copy"))
+        {
+            if (!string.IsNullOrEmpty(modeText) && mode != CutMode.Copy)
+                return ArgError("--copy несовместим с --cut-mode " + modeText + ".");
+            mode = CutMode.Copy;
+        }
+
+        // Старые скрипты с --light сохраняют legacy-поведение: замена чанков на Air.
+        if (!string.IsNullOrEmpty(lightText) && !modeSpecified)
+            mode = CutMode.Air;
 
         byte light = CutOperation.DefaultLight;
-        string? lightText = f.Single("--light");
         if (!string.IsNullOrEmpty(lightText))
         {
+            if (mode != CutMode.Air)
+                return ArgError("--light можно указывать только с --cut-mode air.");
             if (!byte.TryParse(lightText, NumberStyles.Integer, CultureInfo.InvariantCulture, out light) || light > 12)
                 return ArgError("--light должно быть 0..12.");
         }
@@ -574,7 +616,7 @@ internal static class Program
 
         ChunkSpan span = ChunkSpan.Between(from, to);
         bool write = yes && !dryRun;
-        CutResult outcome = CutOperation.Run(world, span, outPath, light, ResolveDataPaths(f),
+        CutResult outcome = CutOperation.Run(world, span, outPath, light, mode, paths,
             new OperationOptions
             {
                 DryRun = !write,
@@ -606,6 +648,7 @@ internal static class Program
                 exitCode,
                 world,
                 outPath = Path.GetFullPath(outPath),
+                cutMode = mode.ToString().ToLowerInvariant(),
                 plan = new
                 {
                     create = outcome.Plan?.Replace?.Create ?? Array.Empty<string>(),
@@ -644,6 +687,7 @@ internal static class Program
         {
             Console.WriteLine("Мир: " + world);
             Console.WriteLine("Архив: " + Path.GetFullPath(outPath));
+            Console.WriteLine("Режим: " + mode.ToString().ToLowerInvariant());
             Console.WriteLine("Air data (light): " + light.ToString(CultureInfo.InvariantCulture));
             if (outcome.Plan?.Replace is { } plan)
             {
@@ -905,6 +949,14 @@ internal static class Program
             Console.Error.WriteLine();
         sw.Stop();
 
+        var conflictReport = new
+        {
+            chunk = (outcome.Conflicts?.Chunk ?? Array.Empty<string>()).ToList(),
+            chest = (outcome.Conflicts?.Chest ?? Array.Empty<string>()).ToList(),
+            chunkPolicy = outcome.Conflicts?.ChunkPolicy ?? "replace",
+            chestPolicy = outcome.Conflicts?.ChestPolicy ?? "skip"
+        };
+
         if (json)
         {
             var output = new
@@ -915,6 +967,7 @@ internal static class Program
                 exitCode,
                 world = target,
                 sourceWorld = source,
+                conflicts = conflictReport,
                 plan = new
                 {
                     create = outcome.Plan?.Create ?? Array.Empty<string>(),
@@ -949,6 +1002,7 @@ internal static class Program
                 Console.WriteLine("  создать:  " + outcome.Plan.Create.Count);
                 Console.WriteLine("  заменить: " + outcome.Plan.Overwrite.Count);
                 Console.WriteLine("  пропустить: " + outcome.Plan.Skip.Count);
+                Console.WriteLine("  конфликты: чанков " + conflictReport.chunk.Count + ", сундуков " + conflictReport.chest.Count);
             }
 
             foreach (string warning in outcome.Warnings)
@@ -2264,7 +2318,7 @@ internal static class Program
                 return null;
             }
 
-            if (token is "--yes" or "--dry-run" or "--json" or "--force-unknown-meta")
+            if (token is "--yes" or "--dry-run" or "--json" or "--force-unknown-meta" or "--copy")
             {
                 flags.AddSwitch(token);
                 i++;
@@ -2275,7 +2329,7 @@ internal static class Program
                 or "--backup" or "--backup-root" or "--out" or "--source-world" or "--target-world"
                 or "--offset-cx" or "--offset-cy" or "--offset-cz" or "--chunk-conflict" or "--chest-conflict"
                 or "--x" or "--y" or "--z" or "--text" or "--at" or "--name" or "--count" or "--slot"
-                or "--mode" or "--seed" or "--time" or "--spawn-x" or "--spawn-y" or "--spawn-z"
+                or "--mode" or "--cut-mode" or "--seed" or "--time" or "--spawn-x" or "--spawn-y" or "--spawn-z"
                 or "--set-version" or "--beds" or "--plants"
                 or "--key" or "--value"))
             {

@@ -1,5 +1,15 @@
 namespace ChunkBuilder;
 
+/// <summary>
+/// Existing target files found in the source archive, with the policies that will be applied.
+/// Paths are world-relative, so UI can show the choice "перезаписать / не копировать".
+/// </summary>
+public sealed record CopyConflictReport(
+    IReadOnlyList<string> Chunk,
+    IReadOnlyList<string> Chest,
+    string ChunkPolicy,
+    string ChestPolicy);
+
 /// <summary>Report of a copy: export of the source span, validated archive, import into the target.</summary>
 public sealed record BsBuildCopyResult
 {
@@ -9,6 +19,7 @@ public sealed record BsBuildCopyResult
     public BsBuildResult? Export { get; init; }
     public BsBuildReadResult? Read { get; init; }
     public OperationPlan? Plan { get; init; }
+    public CopyConflictReport? Conflicts { get; init; }
     public OperationResult? Result { get; init; }
     public List<string> Errors { get; } = new();
     public List<string> Warnings { get; } = new();
@@ -126,7 +137,11 @@ public static class BsBuildCopier
             return Reject(result, true, string.Join("; ", read.Errors));
 
         OperationPlan plan = BsBuildImporter.BuildPlan(targetWorld, read.Archive!, offsetCx, offsetCy, offsetCz, conflicts);
-        result = result with { Plan = plan };
+        result = result with
+        {
+            Plan = plan,
+            Conflicts = CollectConflicts(targetWorld, plan, conflicts)
+        };
         if (plan.Errors.Count > 0)
             return Reject(result, true, string.Join("; ", plan.Errors));
 
@@ -149,6 +164,36 @@ public static class BsBuildCopier
 
         return result;
     }
+
+    /// <summary>Read-only conflict list: a file is a conflict when it already exists in the target.</summary>
+    static CopyConflictReport CollectConflicts(string targetWorld, OperationPlan plan,
+        BsBuildConflictOptions? conflicts)
+    {
+        var chunks = new List<string>();
+        var chests = new List<string>();
+        foreach (OperationFile file in plan.Files)
+        {
+            bool isChunk = file.RelativePath.EndsWith(".chunk", StringComparison.OrdinalIgnoreCase);
+            bool isChest = file.RelativePath.EndsWith(".chest", StringComparison.OrdinalIgnoreCase);
+            if (!isChunk && !isChest)
+                continue;
+            if (!File.Exists(WorldPaths.ToLocal(targetWorld, file.RelativePath)))
+                continue;
+
+            (isChunk ? chunks : chests).Add(file.RelativePath);
+        }
+
+        return new CopyConflictReport(
+            chunks,
+            chests,
+            NormalizePolicy(conflicts?.ChunkConflict, "replace"),
+            NormalizePolicy(conflicts?.ChestConflict, "skip"));
+    }
+
+    static string NormalizePolicy(string? policy, string fallback)
+        => string.IsNullOrWhiteSpace(policy)
+            ? fallback
+            : policy.Trim().ToLowerInvariant();
 
     static BsBuildCopyResult Reject(BsBuildCopyResult result, bool validation, string message)
     {

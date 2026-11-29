@@ -1,11 +1,23 @@
 namespace ChunkBuilder;
 
+/// <summary>
+/// What happens to the world after the verified archive exists: air (legacy), delete the chunk
+/// files, or copy only (write the archive and leave the world untouched).
+/// </summary>
+public enum CutMode
+{
+    Air,
+    Delete,
+    Copy
+}
+
 /// <summary>Read-only preview of both cut phases: archive selection and world replacement.</summary>
 public sealed class CutPlan
 {
     public string WorldPath { get; init; } = "";
     public string OutPath { get; init; } = "";
     public ChunkSpan Span { get; init; }
+    public CutMode Mode { get; init; } = CutMode.Air;
     public byte Light { get; init; } = CutOperation.DefaultLight;
     public BsBuildPlan? Export { get; set; }
     public OperationPlan? Replace { get; set; }
@@ -21,6 +33,7 @@ public sealed record CutResult
 {
     public string WorldPath { get; init; } = "";
     public string ArchivePath { get; init; } = "";
+    public CutMode Mode { get; init; } = CutMode.Air;
     public CutPlan? Plan { get; init; }
     public BsBuildResult? Export { get; init; }
     public BsBuildReadResult? Verify { get; init; }
@@ -38,9 +51,10 @@ public sealed record CutResult
 
 /// <summary>
 /// Cut = two phases. A: export the span to .bsbuild and fully verify the archive against the
-/// source bytes while the world is still untouched. B: replace every chunk in the span by an
-/// Air(1,light) solid chunk and delete the chests of the span. The backup is made by
-/// OperationRunner immediately before phase B and also includes Sign, which is never modified.
+/// source bytes while the world is still untouched. B: apply the chosen mode — legacy Air(1,light)
+/// replacement, delete the chunk files, or copy only (no world writes). Chests of the span are
+/// deleted for Air/Delete. The backup is made by OperationRunner immediately before phase B and
+/// also includes Sign, which is never modified.
 /// </summary>
 public static class CutOperation
 {
@@ -48,18 +62,29 @@ public static class CutOperation
 
     /// <summary>Read-only planning. No archive, backup, journal or world file is written.</summary>
     public static CutPlan BuildPlan(string worldRoot, ChunkSpan span, string outPath, byte light)
+        => BuildPlan(worldRoot, span, outPath, light, CutMode.Air);
+
+    /// <summary>Read-only planning for a specific cut mode.</summary>
+    public static CutPlan BuildPlan(string worldRoot, ChunkSpan span, string outPath, byte light, CutMode mode)
     {
         var plan = new CutPlan
         {
             WorldPath = worldRoot,
             OutPath = string.IsNullOrWhiteSpace(outPath) ? "" : Path.GetFullPath(outPath),
             Span = span,
+            Mode = mode,
             Light = light
         };
 
         if (string.IsNullOrWhiteSpace(worldRoot) || !Directory.Exists(worldRoot))
         {
             plan.Errors.Add("Папка мира не найдена: " + worldRoot);
+            return plan;
+        }
+
+        if (mode is not (CutMode.Air or CutMode.Delete or CutMode.Copy))
+        {
+            plan.Errors.Add("Неизвестный режим вырезки: " + mode + ".");
             return plan;
         }
 
@@ -94,12 +119,18 @@ public static class CutOperation
         if (!export.Ok)
             return plan;
 
+        string description = mode switch
+        {
+            CutMode.Delete => "Вырезка: удаление чанков после проверки архива",
+            CutMode.Copy => "Копирование области в архив без изменения мира",
+            _ => "Вырезка в Air(1," + light.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")"
+        };
         var replace = new OperationPlan
         {
             Type = OperationType.Cut,
             WorldPath = worldRoot,
-            NeedsBackup = true,
-            Description = "Вырезка в Air(1," + light.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")",
+            NeedsBackup = mode != CutMode.Copy,
+            Description = description,
             ChunkCount = (int)Math.Min(int.MaxValue, span.Count),
             Span = span
         };
@@ -123,40 +154,58 @@ public static class CutOperation
                 continue;
             }
 
-            replace.Files.Add(new OperationFile(relative, exists ? PlanAction.Overwrite : PlanAction.Create, () => air));
+            PlanAction action = mode switch
+            {
+                CutMode.Copy when exists => PlanAction.Skip,
+                CutMode.Delete when exists => PlanAction.Delete,
+                CutMode.Delete => PlanAction.Skip,
+                CutMode.Copy => PlanAction.Skip,
+                _ => exists ? PlanAction.Overwrite : PlanAction.Create
+            };
+            replace.Files.Add(action == PlanAction.Create || action == PlanAction.Overwrite
+                ? new OperationFile(relative, action, () => air)
+                : new OperationFile(relative, action));
         }
 
         foreach (BsBuildEntry entry in export.Entries)
         {
-            if (entry.Kind == "chest")
-                replace.Files.Add(new OperationFile(entry.ArchivePath["chests/".Length..], PlanAction.Delete));
+            if (entry.Kind != "chest")
+                continue;
+
+            string relative = entry.ArchivePath["chests/".Length..];
+            replace.Files.Add(new OperationFile(relative,
+                mode == CutMode.Copy ? PlanAction.Skip : PlanAction.Delete));
         }
 
-        // Sign: clean entries inside span only when round-trip gate passes.
-        string signPath = SignFile.SignPath(worldRoot);
-        if (File.Exists(signPath))
+        // Copy mode never touches the world, including Sign.
+        if (mode != CutMode.Copy)
         {
-            SignReadResult signRead = SignFile.ReadFile(signPath);
-            if (!signRead.CanRewrite)
+            // Sign: clean entries inside span only when round-trip gate passes.
+            string signPath = SignFile.SignPath(worldRoot);
+            if (File.Exists(signPath))
             {
-                plan.Warnings.Add("Sign round-trip gate не пройден, записи области не очищены: "
-                                  + (signRead.FirstDiff == null
-                                      ? (signRead.Error ?? "ошибка")
-                                      : "offset=" + signRead.FirstDiff.Offset + " expected=" + signRead.FirstDiff.Expected
-                                        + " actual=" + signRead.FirstDiff.Actual + " windowHex=" + signRead.FirstDiff.WindowHex));
-                replace.BackupAlso.Add("Sign");
-            }
-            else
-            {
-                List<SignEntry> kept = signRead.Signs.Where(s => !SignFile.IsInsideSpan(s, span)).ToList();
-                if (kept.Count != signRead.Signs.Count)
+                SignReadResult signRead = SignFile.ReadFile(signPath);
+                if (!signRead.CanRewrite)
                 {
-                    byte[] built = SignFile.Build(kept);
-                    replace.Files.Add(new OperationFile("Sign", PlanAction.Overwrite, () => built));
+                    plan.Warnings.Add("Sign round-trip gate не пройден, записи области не очищены: "
+                                      + (signRead.FirstDiff == null
+                                          ? (signRead.Error ?? "ошибка")
+                                          : "offset=" + signRead.FirstDiff.Offset + " expected=" + signRead.FirstDiff.Expected
+                                            + " actual=" + signRead.FirstDiff.Actual + " windowHex=" + signRead.FirstDiff.WindowHex));
+                    replace.BackupAlso.Add("Sign");
                 }
                 else
                 {
-                    replace.BackupAlso.Add("Sign");
+                    List<SignEntry> kept = signRead.Signs.Where(s => !SignFile.IsInsideSpan(s, span)).ToList();
+                    if (kept.Count != signRead.Signs.Count)
+                    {
+                        byte[] built = SignFile.Build(kept);
+                        replace.Files.Add(new OperationFile("Sign", PlanAction.Overwrite, () => built));
+                    }
+                    else
+                    {
+                        replace.BackupAlso.Add("Sign");
+                    }
                 }
             }
         }
@@ -166,15 +215,20 @@ public static class CutOperation
 
     public static CutResult Run(string worldRoot, ChunkSpan span, string outPath, byte light,
         DataPaths? paths = null, OperationOptions? options = null)
+        => Run(worldRoot, span, outPath, light, CutMode.Air, paths, options);
+
+    public static CutResult Run(string worldRoot, ChunkSpan span, string outPath, byte light, CutMode mode,
+        DataPaths? paths = null, OperationOptions? options = null)
     {
         options ??= new OperationOptions();
         paths ??= DataPaths.FromEnvironment();
 
-        CutPlan plan = BuildPlan(worldRoot, span, outPath, light);
+        CutPlan plan = BuildPlan(worldRoot, span, outPath, light, mode);
         var result = new CutResult
         {
             WorldPath = worldRoot,
             ArchivePath = plan.OutPath,
+            Mode = mode,
             Plan = plan
         };
         result.Errors.AddRange(plan.Errors);

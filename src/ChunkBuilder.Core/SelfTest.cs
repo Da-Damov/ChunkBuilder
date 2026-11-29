@@ -161,6 +161,10 @@ public static partial class SelfTest
         if (cut != "ok")
             return cut;
 
+        string worldActions = CheckWorldActions();
+        if (worldActions != "ok")
+            return worldActions;
+
         string sign = CheckSign();
         if (sign != "ok")
             return sign;

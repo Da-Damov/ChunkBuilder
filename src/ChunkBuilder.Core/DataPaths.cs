@@ -13,6 +13,12 @@ public sealed class DataPaths
     public string LocksDir => Path.Combine(Root, "locks");
     public string JournalFile => Path.Combine(Root, "journal.jsonl");
 
+    /// <summary>Archives produced by cut. Always outside the game world folder.</summary>
+    public string CutDir => Path.Combine(Root, "Cut");
+
+    /// <summary>Archives produced by export. Always outside the game world folder.</summary>
+    public string ExportDir => Path.Combine(Root, "Export");
+
     public DataPaths(string root)
     {
         if (string.IsNullOrWhiteSpace(root))
@@ -53,6 +59,8 @@ public sealed class DataPaths
         Directory.CreateDirectory(Root);
         Directory.CreateDirectory(BackupsDir);
         Directory.CreateDirectory(LocksDir);
+        Directory.CreateDirectory(CutDir);
+        Directory.CreateDirectory(ExportDir);
     }
 
     /// <summary>Deletes leftover .tmpwrite files under the data root (startup cleanup).</summary>
