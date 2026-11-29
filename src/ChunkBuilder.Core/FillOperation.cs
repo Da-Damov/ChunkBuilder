@@ -71,7 +71,8 @@ public static class FillOperation
             Type = OperationType.Fill,
             WorldPath = worldRoot,
             Description = "Заполнение блоком " + block.Id + ", data " + data,
-            ChunkCount = (int)Math.Min(int.MaxValue, span.Count)
+            ChunkCount = (int)Math.Min(int.MaxValue, span.Count),
+            Span = span
         };
 
         foreach (string relative in preview.Create)

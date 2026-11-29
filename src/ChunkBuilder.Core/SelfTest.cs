@@ -261,6 +261,8 @@ public static class SelfTest
             return "fill plan wrote file";
 
         OperationPlan createOp = FillOperation.BuildOperation(world.Root, one, stone, 0);
+        if (createOp.Span is not { Count: 1 } || createOp.HudFrom != new HudPoint(0, 0, 0))
+            return "fill operation span";
         OperationResult stoneResult = runner.Run(createOp, new OperationOptions());
         if (stoneResult.Status != "ok" || stoneResult.Written != 1 || stoneResult.Failed != 0)
             return "fill stone written";

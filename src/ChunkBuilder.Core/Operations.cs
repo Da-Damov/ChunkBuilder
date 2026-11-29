@@ -37,10 +37,19 @@ public sealed class OperationPlan
     public string Description { get; init; } = "";
     public bool NeedsBackup { get; init; } = true;
     public int ChunkCount { get; init; }
+    public ChunkSpan? Span { get; init; }
     public List<OperationFile> Files { get; } = new();
     public List<string> Warnings { get; } = new();
 
     public string WorldName => WorldPaths.WorldName(WorldPath);
+    public HudPoint? HudFrom => Span is { } span ? new HudPoint(span.OriginX, span.OriginZ, span.OriginY) : null;
+    public HudPoint? HudTo => Span is { } span ? new HudPoint(span.LastX, span.LastZ, span.LastY) : null;
+    public int WorldOriginX => Span?.OriginX ?? 0;
+    public int WorldOriginY => Span?.OriginY ?? 0;
+    public int WorldOriginZ => Span?.OriginZ ?? 0;
+    public int WorldLastX => Span?.LastX ?? 0;
+    public int WorldLastY => Span?.LastY ?? 0;
+    public int WorldLastZ => Span?.LastZ ?? 0;
     public IReadOnlyList<string> Create => Paths(PlanAction.Create);
     public IReadOnlyList<string> Overwrite => Paths(PlanAction.Overwrite);
     public IReadOnlyList<string> Delete => Paths(PlanAction.Delete);
