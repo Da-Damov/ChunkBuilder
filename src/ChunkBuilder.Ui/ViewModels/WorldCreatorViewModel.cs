@@ -30,10 +30,6 @@ public sealed class WorldCreatorViewModel : ViewModelBase
             OnPropertyChanged(args.PropertyName);
             if (args.PropertyName == nameof(CreateViewModel.Status))
                 OnPropertyChanged(nameof(HasStatus));
-            if (args.PropertyName == nameof(CreateViewModel.BufferChunks))
-                OnPropertyChanged(nameof(AirBufferLabel));
-            if (args.PropertyName == nameof(CreateViewModel.PreviewText))
-                OnPropertyChanged(nameof(HasPreview));
             if (args.PropertyName == nameof(CreateViewModel.ExistingMetaText))
                 OnPropertyChanged(nameof(HasMeta));
             if (args.PropertyName == nameof(CreateViewModel.CanApply))
@@ -69,7 +65,6 @@ public sealed class WorldCreatorViewModel : ViewModelBase
 
     public bool ShowCustomForm => selectedTemplateOption is null || selectedTemplateOption.IsCustom;
 
-    public ICommand PreviewCommand => inner.PreviewCommand;
     public ICommand ApplyCommand => inner.ApplyCommand;
     public ICommand CancelCommand => inner.CancelCommand;
     public ICommand PickWorldFolderCommand => inner.PickWorldFolderCommand;
@@ -90,19 +85,7 @@ public sealed class WorldCreatorViewModel : ViewModelBase
     public int SpawnZ { get => inner.SpawnZ; set => inner.SpawnZ = value; }
     public bool HasCurrentSpawn => inner.HasCurrentSpawn;
     public string CurrentSpawnText => inner.CurrentSpawnText;
-    public string TimeText { get => inner.TimeText; set => inner.TimeText = value; }
-    public int Beds { get => inner.Beds; set => inner.Beds = value; }
-    public int Plants { get => inner.Plants; set => inner.Plants = value; }
 
-    public double AirBufferChunks { get => inner.BufferChunks; set => inner.BufferChunks = (int)Math.Round(value); }
-    public string AirBufferLabel => inner.BufferLabel;
-    public bool KillLayer { get => inner.KillLayerEnabled; set => inner.KillLayerEnabled = value; }
-    public string KillLayerNote => inner.KillLayerNote;
-    public IReadOnlyList<string> LightingModes => inner.LightingModes;
-    public string Lighting { get => inner.Lighting; set => inner.Lighting = value; }
-
-    public string PreviewText => inner.PreviewText;
-    public bool HasPreview => inner.HasPreview;
     public string ExistingMetaText => inner.ExistingMetaText;
     public bool HasMeta => inner.HasMeta;
 
@@ -140,14 +123,12 @@ public sealed class WorldCreatorViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Подписи шаблона собираются из Core-полей; новые шаблоны не выдумываются.</summary>
+    /// <summary>Подпись шаблона собирается из Core-полей; настройки буфера и слоя в UI не показываем.</summary>
     static string Describe(TemplateInfo template)
     {
-        string buffer = template.BufferChunks.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        string layer = template.HasKillLayer ? "защитный слой: есть" : "защитный слой: нет";
         string mode = string.IsNullOrWhiteSpace(template.Mode) ? "режим не задан" : "режим: " + template.Mode;
         return string.IsNullOrWhiteSpace(template.Description)
-            ? mode + "; буфер: " + buffer + "; " + layer
-            : template.Description + "\n" + mode + "; буфер: " + buffer + "; " + layer;
+            ? mode
+            : template.Description + "\n" + mode;
     }
 }

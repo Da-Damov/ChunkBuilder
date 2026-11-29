@@ -30,7 +30,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- Только мета-файлы мира и настройки шаблона; генерации чанков нет -->
+            <!-- Только мета-файлы мира; генерации чанков нет -->
             <Border Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Создание мета-файлов мира" />
@@ -82,7 +82,7 @@
                                               IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Hardcore}"
                                               Command="{Binding SelectModeCommand}"
                                               CommandParameter="{x:Static models:WorldMode.Hardcore}" />
-                                <ToggleButton Classes="seg last" Content="Исследование"
+                                <ToggleButton Classes="seg last" Content="История"
                                               IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Exploring}"
                                               Command="{Binding SelectModeCommand}"
                                               CommandParameter="{x:Static models:WorldMode.Exploring}" />
@@ -105,57 +105,11 @@
                         <TextBlock Classes="sub" Text="Core переводит HUD-координаты в мировые оси last.pos." />
                     </StackPanel>
 
-                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                        <StackPanel Grid.Column="0" Spacing="6">
-                            <TextBlock Classes="field-label" Text="Время суток (0..1)" />
-                            <TextBox Classes="mono" Text="{Binding TimeText, Mode=TwoWay}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="6">
-                            <TextBlock Classes="field-label" Text="beds" />
-                            <NumericUpDown Classes="mono" Value="{Binding Beds}" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2" Spacing="6">
-                            <TextBlock Classes="field-label" Text="Plants" />
-                            <NumericUpDown Classes="mono" Value="{Binding Plants}" />
-                        </StackPanel>
-                    </Grid>
-
-                    <Border Classes="rowline" />
-                    <TextBlock Classes="h2" Text="Настройки шаблона" />
-                    <TextBlock Classes="sub" TextWrapping="Wrap"
-                               Text="Параметры хранятся в Core SettingsService. Генерация чанков отключена, поэтому они не создают файлы мира." />
-
-                    <StackPanel Spacing="6">
-                        <TextBlock Classes="field-label" Text="{Binding AirBufferLabel}" />
-                        <Slider Minimum="0" Maximum="32" Value="{Binding AirBufferChunks}" Height="34" />
-                    </StackPanel>
-
-                    <StackPanel Spacing="6">
-                        <TextBlock Classes="field-label" Text="Освещение Air" />
-                        <ComboBox ItemsSource="{Binding LightingModes}"
-                                  SelectedItem="{Binding Lighting, Mode=TwoWay}" MinWidth="180" />
-                    </StackPanel>
-
-                    <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="34">
-                        <CheckBox Classes="switch" IsChecked="{Binding KillLayer}" />
-                        <TextBlock Text="Защитный слой внизу" VerticalAlignment="Center" />
-                        <TextBlock Classes="sub" Text="{Binding KillLayerNote}" VerticalAlignment="Center" />
-                    </StackPanel>
-
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Content="Предпросмотр" Command="{Binding PreviewCommand}" />
                         <Button Classes="primary" Content="Записать мета-файлы"
                                 Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" />
                         <Button Content="Отмена" Command="{Binding CancelCommand}" />
                     </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- Превью плана Core -->
-            <Border Classes="card" IsVisible="{Binding HasPreview}">
-                <StackPanel Spacing="8">
-                    <TextBlock Classes="h2" Text="Превью OperationPlan" />
-                    <TextBlock Classes="mono" Text="{Binding PreviewText}" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
 

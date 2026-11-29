@@ -6,9 +6,9 @@ using ChunkBuilder.Services;
 namespace ChunkBuilder.ViewModels;
 
 /// <summary>
-/// Вкладка «Создать»: редактор мета-файлов мира и настройки шаблона. Генерации чанков нет.
+/// Вкладка «Создать»: редактор мета-файлов мира. Генерации чанков нет.
 /// Все чтения/записи идут через Core (WorldMetaService → OperationRunner); UI только
-/// собирает WorldMetaEdit из полей и показывает уже готовый OperationPlan/OperationResult.
+/// собирает WorldMetaEdit и показывает уже готовый OperationPlan/OperationResult.
 /// Список шаблонов должен прийти из Core WorldTemplatesService; здесь нет выдуманных шаблонов.
 /// </summary>
 public sealed class CreateViewModel : ViewModelBase
@@ -17,7 +17,6 @@ public sealed class CreateViewModel : ViewModelBase
     readonly IDialogService dialogs;
     readonly Func<CancellationToken> tokenProvider;
     OperationRunner? attachedRunner;
-    OperationPlan? previewPlan;
     OperationResult? lastResult;
     HudPoint? currentSpawnHud;
     List<TemplateInfo> coreTemplates;
@@ -25,15 +24,9 @@ public sealed class CreateViewModel : ViewModelBase
     string worldFolder = string.Empty;
     string worldName = string.Empty;
     string seed = string.Empty;
-    string timeText = WorldMetaReader.DefaultTime.ToString("R", CultureInfo.InvariantCulture);
-    string previewText = string.Empty;
     string existingMetaText = string.Empty;
     string status = string.Empty;
-    string lighting = Settings.CreateDefault().DefaultLighting;
     int spawnX, spawnY = 64, spawnZ;
-    int beds, plants;
-    int bufferChunks = Settings.CreateDefault().BufferChunks;
-    bool killLayerEnabled = Settings.CreateDefault().KillLayerEnabled;
 
     public CreateViewModel(AppServices services, IDialogService dialogs, Func<CancellationToken> tokenProvider)
     {
@@ -42,10 +35,8 @@ public sealed class CreateViewModel : ViewModelBase
         this.tokenProvider = tokenProvider;
 
         Modes = Enum.GetValues<WorldMode>().ToList();
-        LightingModes = AirLights.All.Select(light => light.Name).ToList();
         coreTemplates = services.Templates.ListTemplates();
 
-        PreviewCommand = new RelayCommand(BuildPreview, () => !isBusy);
         ApplyCommand = new AsyncRelayCommand(ApplyAsync, () => CanApply);
         CancelCommand = new RelayCommand(() => CancelRequested?.Invoke());
         PickWorldFolderCommand = new RelayCommand(() => WorldFolderPickRequested?.Invoke());
@@ -57,11 +48,9 @@ public sealed class CreateViewModel : ViewModelBase
             if (value is WorldMode selected) Mode = selected;
         });
 
-        LoadSettings();
         AttachRunner();
-        services.Settings.SettingsChanged += OnSettingsChanged;
         services.Templates.TemplatesChanged += OnTemplatesChanged;
-        status = "Укажите папку мира и seed, затем нажмите «Предпросмотр».";
+        status = "Укажите папку мира и seed, затем нажмите «Записать мета-файлы».";
     }
 
     public event Action? WorldFolderPickRequested;
@@ -73,7 +62,6 @@ public sealed class CreateViewModel : ViewModelBase
     public event Action<string>? ToastRequested;
     public event Action? TemplatesChanged;
 
-    public ICommand PreviewCommand { get; }
     public ICommand ApplyCommand { get; }
     public ICommand CancelCommand { get; }
     public ICommand PickWorldFolderCommand { get; }
@@ -83,7 +71,6 @@ public sealed class CreateViewModel : ViewModelBase
     public ICommand SelectModeCommand { get; }
 
     public IReadOnlyList<WorldMode> Modes { get; }
-    public IReadOnlyList<string> LightingModes { get; }
 
     /// <summary>Каталог шаблонов Core; служебный пункт «Свой» добавляет представление.</summary>
     public IReadOnlyList<TemplateInfo> CoreTemplates => coreTemplates;
@@ -98,7 +85,7 @@ public sealed class CreateViewModel : ViewModelBase
                 return;
             OnPropertyChanged(nameof(HasWorldFolder));
             ((AsyncRelayCommand)ExportArchiveCommand).NotifyCanExecuteChanged();
-            InvalidatePreview();
+            NotifyInputChanged();
             LoadMeta();
         }
     }
@@ -118,7 +105,7 @@ public sealed class CreateViewModel : ViewModelBase
         set
         {
             if (SetProperty(ref seed, value ?? string.Empty))
-                InvalidatePreview();
+                NotifyInputChanged();
         }
     }
 
@@ -128,97 +115,28 @@ public sealed class CreateViewModel : ViewModelBase
         set
         {
             if (SetProperty(ref mode, value))
-                InvalidatePreview();
+                NotifyInputChanged();
         }
     }
     WorldMode mode = WorldMode.Story;
 
-    public string TimeText
-    {
-        get => timeText;
-        set
-        {
-            if (SetProperty(ref timeText, value ?? string.Empty))
-                InvalidatePreview();
-        }
-    }
-
     public int SpawnX
     {
         get => spawnX;
-        set { if (SetProperty(ref spawnX, value)) InvalidatePreview(); }
+        set { if (SetProperty(ref spawnX, value)) NotifyInputChanged(); }
     }
 
     public int SpawnY
     {
         get => spawnY;
-        set { if (SetProperty(ref spawnY, value)) InvalidatePreview(); }
+        set { if (SetProperty(ref spawnY, value)) NotifyInputChanged(); }
     }
 
     public int SpawnZ
     {
         get => spawnZ;
-        set { if (SetProperty(ref spawnZ, value)) InvalidatePreview(); }
+        set { if (SetProperty(ref spawnZ, value)) NotifyInputChanged(); }
     }
-
-    public int Beds
-    {
-        get => beds;
-        set { if (SetProperty(ref beds, value)) InvalidatePreview(); }
-    }
-
-    public int Plants
-    {
-        get => plants;
-        set { if (SetProperty(ref plants, value)) InvalidatePreview(); }
-    }
-
-    public int BufferChunks
-    {
-        get => bufferChunks;
-        set
-        {
-            if (!SetProperty(ref bufferChunks, Math.Clamp(value, 0, 32)))
-                return;
-            services.Settings.Update(s => s.BufferChunks = bufferChunks);
-            OnPropertyChanged(nameof(BufferLabel));
-        }
-    }
-
-    public string BufferLabel => "Воздушный буфер вокруг постройки: "
-        + bufferChunks.ToString(CultureInfo.InvariantCulture) + " чанк(ов)";
-
-    public bool KillLayerEnabled
-    {
-        get => killLayerEnabled;
-        set
-        {
-            if (SetProperty(ref killLayerEnabled, value))
-                services.Settings.Update(s => s.KillLayerEnabled = value);
-        }
-    }
-
-    /// <summary>Толщина защитного слоя фиксирована в Core; поле ввода не дублирует её.</summary>
-    public string KillLayerNote => "Фиксированный слой: 1 чанк";
-
-    public string Lighting
-    {
-        get => lighting;
-        set
-        {
-            string next = string.IsNullOrWhiteSpace(value) ? Settings.CreateDefault().DefaultLighting : value.Trim();
-            if (SetProperty(ref lighting, next))
-                services.Settings.Update(s => s.DefaultLighting = next);
-        }
-    }
-
-    public string PreviewText
-    {
-        get => previewText;
-        private set => SetProperty(ref previewText, value);
-    }
-
-    public bool HasPreview => previewText.Length > 0;
 
     /// <summary>Прочитанные Core-значения текущего мира, только для показа до правки.</summary>
     public string ExistingMetaText
@@ -256,7 +174,6 @@ public sealed class CreateViewModel : ViewModelBase
         {
             if (!SetProperty(ref isBusy, value))
                 return;
-            ((RelayCommand)PreviewCommand).NotifyCanExecuteChanged();
             ((AsyncRelayCommand)ApplyCommand).NotifyCanExecuteChanged();
             ((AsyncRelayCommand)ImportArchiveCommand).NotifyCanExecuteChanged();
             ((AsyncRelayCommand)ExportArchiveCommand).NotifyCanExecuteChanged();
@@ -264,8 +181,7 @@ public sealed class CreateViewModel : ViewModelBase
         }
     }
 
-    public bool CanApply => !isBusy && previewPlan is not null
-                            && previewPlan.Errors.Count == 0 && previewPlan.ActionableCount > 0;
+    public bool CanApply => !isBusy && HasWorldFolder && !string.IsNullOrWhiteSpace(seed);
 
     public bool IsAndroid => OperatingSystem.IsAndroid();
 
@@ -275,17 +191,19 @@ public sealed class CreateViewModel : ViewModelBase
         WorldName = string.IsNullOrWhiteSpace(path) ? string.Empty : WorldPaths.WorldName(path);
     }
 
-    /// <summary>Применить мета-настройки шаблона из Core. chank-генерации нет.</summary>
+    /// <summary>Из шаблона применяется только режим: буфер и слой на этом экране не настраиваются.</summary>
     public void ApplyTemplate(TemplateInfo? template)
     {
         if (template is null)
             return;
-        if (WorldMetaReader.IsValidMode(template.Mode)
-            && Enum.TryParse(template.Mode, ignoreCase: true, out WorldMode parsed))
+        WorldMode parsed = default;
+        bool modeApplied = WorldMetaReader.IsValidMode(template.Mode)
+                           && Enum.TryParse(template.Mode, ignoreCase: true, out parsed);
+        if (modeApplied)
             Mode = parsed;
-        BufferChunks = Math.Clamp(template.BufferChunks, 0, WorldTemplatesService.MaxBufferChunks);
-        KillLayerEnabled = template.HasKillLayer;
-        Status = "Шаблон «" + template.Name + "»: режим/буфер/слой применены. Seed и спавн задайте вручную.";
+        Status = "Шаблон «" + template.Name + "»: "
+                 + (modeApplied ? "режим применён. Seed и спавн задайте вручную."
+                                : "режим из Core не распознан — задайте его вручную.");
     }
 
     public void UseCurrentSpawn()
@@ -298,65 +216,51 @@ public sealed class CreateViewModel : ViewModelBase
         Status = "Спавн подставлен из last.pos через Core (HUD → мир).";
     }
 
-    /// <summary>Перечитать настройки, каталог шаблонов и мета-файлы после смены мира/операции.</summary>
+    /// <summary>Перечитать каталог шаблонов и мета-файлы после смены мира/операции.</summary>
     public void Refresh()
     {
         services.Templates.Refresh();
-        LoadSettings();
         AttachRunner();
         LoadMeta();
     }
 
-    void BuildPreview()
+    async Task ApplyAsync()
     {
+        if (isBusy)
+            return;
         if (!TryBuildEdit(out WorldMetaEdit edit, out string error))
         {
-            ClearPreview();
             Status = error;
             ToastRequested?.Invoke(error);
             return;
         }
 
+        OperationPlan plan;
         try
         {
-            OperationPlan plan = services.Meta.PlanMetaEdit(worldFolder, edit);
-            previewPlan = plan;
-            PreviewText = PlanPreviewFormatter.Format(plan.ToDto());
-            OnPropertyChanged(nameof(HasPreview));
-            Status = plan.Errors.Count > 0
-                ? "План отклонён: " + string.Join("; ", plan.Errors)
-                : "План готов: " + plan.ActionableCount.ToString(CultureInfo.InvariantCulture) + " файл(ов).";
+            plan = services.Meta.PlanMetaEdit(worldFolder, edit);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            ClearPreview();
             Status = "Не удалось построить план: " + ex.Message;
             ToastRequested?.Invoke(Status);
-        }
-        finally
-        {
-            ((AsyncRelayCommand)ApplyCommand).NotifyCanExecuteChanged();
-        }
-    }
-
-    async Task ApplyAsync()
-    {
-        if (isBusy || previewPlan is null || previewPlan.Errors.Count != 0)
             return;
-        if (!TryBuildEdit(out WorldMetaEdit edit, out string error))
+        }
+        if (plan.Errors.Count > 0)
         {
-            Status = error;
-            ToastRequested?.Invoke(error);
+            Status = "План отклонён: " + string.Join("; ", plan.Errors);
+            ToastRequested?.Invoke(Status);
             return;
         }
 
+        string planText = PlanPreviewFormatter.Format(plan.ToDto());
         string warning = Directory.Exists(worldFolder)
                          && Directory.EnumerateFileSystemEntries(worldFolder).Any()
             ? "\n\nПапка не пуста: существующие файлы будут перезаписаны. Core создаст бэкап."
             : string.Empty;
         bool confirmed = await dialogs.ConfirmAsync(
             "Запись мета-файлов",
-            PreviewText + warning + "\n\nПродолжить?",
+            planText + warning + "\n\nПродолжить?",
             CancellationToken.None,
             "Записать",
             danger: true);
@@ -366,7 +270,6 @@ public sealed class CreateViewModel : ViewModelBase
             return;
         }
 
-        OperationPlan plan = previewPlan;
         IsBusy = true;
         Status = "Запись мета-файлов…";
         ProgressStarted?.Invoke("Мета-файлы мира", Math.Max(1, plan.ActionableCount));
@@ -388,7 +291,6 @@ public sealed class CreateViewModel : ViewModelBase
             await dialogs.ShowReportAsync(PlanPreviewFormatter.ToReport(result, files), CancellationToken.None);
             OperationCompleted?.Invoke();
 
-            ClearPreview();
             LoadMeta();
         }
         catch (OperationCanceledException)
@@ -522,31 +424,19 @@ public sealed class CreateViewModel : ViewModelBase
             error = "Укажите seed — файл seed.txt обязателен.";
             return false;
         }
-        if (!TryParseTime(timeText, out float time))
-        {
-            error = "Время суток: введите число (например, 0.5).";
-            return false;
-        }
-
+        // Значения времени/beds/Plants фиксированы для нового мира: полей и проверок в UI нет.
         // HUD (экран X, Y, Z) передаётся в Core; перевод в мировые оси делает WorldMetaEdit.
         edit = new WorldMetaEdit
         {
             SetVersion = true,
             Mode = Mode.ToString(),
             Seed = seed.Trim(),
-            Time = time,
+            Time = WorldMetaReader.DefaultTime,
             SpawnHud = new HudPoint(spawnX, spawnY, spawnZ),
-            Beds = beds,
-            Plants = plants
+            Beds = 0,
+            Plants = 0
         };
         return true;
-    }
-
-    static bool TryParseTime(string text, out float value)
-    {
-        value = 0;
-        return float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
-               || float.TryParse(text, NumberStyles.Float, CultureInfo.GetCultureInfo("ru-RU"), out value);
     }
 
     void ReportProgress(OperationProgress p)
@@ -575,28 +465,6 @@ public sealed class CreateViewModel : ViewModelBase
 
     void OnRunnerCompleted(OperationResult result) => LastResult = result;
 
-    void OnSettingsChanged(Settings current)
-    {
-        LoadSettings(current);
-        AttachRunner();
-    }
-
-    void LoadSettings()
-    {
-        LoadSettings(services.Settings.GetCurrent());
-    }
-
-    void LoadSettings(Settings current)
-    {
-        if (SetProperty(ref bufferChunks, current.BufferChunks))
-            OnPropertyChanged(nameof(BufferLabel));
-        SetProperty(ref killLayerEnabled, current.KillLayerEnabled);
-        string lightingValue = LightingModes.Contains(current.DefaultLighting)
-            ? current.DefaultLighting
-            : Settings.CreateDefault().DefaultLighting;
-        SetProperty(ref lighting, lightingValue);
-    }
-
     void LoadMeta()
     {
         currentSpawnHud = null;
@@ -617,11 +485,8 @@ public sealed class CreateViewModel : ViewModelBase
                 "version: " + meta.Version,
                 "mode: " + meta.Mode,
                 "seed: " + meta.Seed,
-                "time: " + meta.Time.ToString("R", CultureInfo.InvariantCulture),
                 "last.pos (мир XYZ): " + meta.SpawnWorldX + ", " + meta.SpawnWorldY + ", " + meta.SpawnWorldZ,
-                CurrentSpawnText,
-                "beds: " + meta.Beds.ToString(CultureInfo.InvariantCulture),
-                "Plants: " + meta.Plants.ToString(CultureInfo.InvariantCulture)
+                CurrentSpawnText
             });
             if (meta.Warnings.Count > 0)
                 ExistingMetaText += "\n" + PlanPreviewFormatter.FormatList("Предупреждения мета-файлов", meta.Warnings);
@@ -636,17 +501,9 @@ public sealed class CreateViewModel : ViewModelBase
         ((RelayCommand)UseCurrentSpawnCommand).NotifyCanExecuteChanged();
     }
 
-    void ClearPreview()
+    void NotifyInputChanged()
     {
-        previewPlan = null;
-        PreviewText = string.Empty;
-        OnPropertyChanged(nameof(HasPreview));
+        OnPropertyChanged(nameof(CanApply));
         ((AsyncRelayCommand)ApplyCommand).NotifyCanExecuteChanged();
-    }
-
-    void InvalidatePreview()
-    {
-        if (previewPlan is not null || previewText.Length > 0)
-            ClearPreview();
     }
 }
