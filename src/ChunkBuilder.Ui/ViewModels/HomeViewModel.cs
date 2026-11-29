@@ -563,6 +563,10 @@ public sealed class HomeViewModel : ViewModelBase
             }
 
             StartProgress(Math.Max(1, prepared.Total));
+
+            // StartProgress пересоздаёт CTS — токен исполнения берём после сброса,
+            // иначе кнопка «Отмена» не прервёт уже запущенную операцию.
+            ct = tokenProvider();
             var progress = new Progress<OperationProgress>(p => ReportProgress(p));
             OperationReportUi report = await Task.Run(
                 () => Execute(prepared, progress, ct), ct);
