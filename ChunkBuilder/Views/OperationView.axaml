@@ -1,0 +1,113 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
+             x:Class="ChunkBuilder.Views.OperationView"
+             x:DataType="vm:OperationViewModel">
+
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="12" Spacing="10" MaxWidth="1180" HorizontalAlignment="Left">
+
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="eyebrow" Text="Тип операции" />
+                    <StackPanel Orientation="Horizontal" Spacing="0">
+                        <ToggleButton Classes="seg" Width="126" Content="Заполнить"
+                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Fill}"
+                                      Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Fill}" />
+                        <ToggleButton Classes="seg" Width="126" Content="Вырезать"
+                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Cut}"
+                                      Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Cut}" />
+                        <ToggleButton Classes="seg" Width="150" Content="Экспорт .bsbuild"
+                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}"
+                                      Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Export}" />
+                        <ToggleButton Classes="seg" Width="150" Content="Импорт .bsbuild"
+                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Import}"
+                                      Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Import}" />
+                        <ToggleButton Classes="seg" Width="170" Content="Копировать мир→мир"
+                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Copy}"
+                                      Command="{Binding SetOperationCommand}" CommandParameter="{x:Static models:OperationKind.Copy}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="h2" Text="{Binding OperationTitle}" />
+                    <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="8" ColumnSpacing="10">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="eyebrow" Text="Мир-источник" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Classes="mono" Text="{Binding WorldPath}" TextWrapping="Wrap" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="eyebrow" Text="Блок / data" />
+                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <TextBox Classes="mono" Width="90" Text="{Binding BlockId}" />
+                            <TextBox Classes="mono" Width="90" Text="{Binding Data}" />
+                        </StackPanel>
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Classes="eyebrow" Text="Освещение" />
+                        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding LightModes}" SelectedItem="{Binding Light}" />
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Classes="eyebrow" Text="Коллизии" />
+                        <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding CollisionPolicies}" SelectedItem="{Binding Collision}" />
+
+                        <TextBlock Grid.Row="4" Grid.Column="0" Classes="eyebrow" Text="Смещение" />
+                        <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <TextBox Classes="mono" Width="90" Text="{Binding OffsetX}" />
+                            <TextBox Classes="mono" Width="90" Text="{Binding OffsetY}" />
+                            <TextBox Classes="mono" Width="90" Text="{Binding OffsetZ}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card" IsVisible="{Binding NeedsBuildFile}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Файл .bsbuild" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox Grid.Column="0" Classes="mono" Text="{Binding ImportFile}" PlaceholderText="Выберите файл…" />
+                        <Button Grid.Column="1" Content="Обзор…"
+                                Command="{Binding PickFileCommand}" CommandParameter="import" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card" IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Выходной файл" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox Grid.Column="0" Classes="mono" Text="{Binding OutputFile}" />
+                        <Button Grid.Column="1" Content="Обзор…"
+                                Command="{Binding PickFileCommand}" CommandParameter="output" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card" IsVisible="{Binding NeedsTargetWorld}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Мир-приёмник" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Classes="mono" Text="{Binding TargetWorldPath}" TextTrimming="CharacterEllipsis" />
+                        <Button Grid.Column="1" Content="Выбрать мир…" Command="{Binding PickTargetWorldCommand}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="План" />
+                    <TextBox Classes="mono" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                             Text="{Binding PlanText}" />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <Button Classes="primary" Content="{Binding OperationTitle}" HorizontalAlignment="Stretch"
+                            Command="{Binding RunCommand}" />
+                    <TextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

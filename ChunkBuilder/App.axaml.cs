@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using ChunkBuilder.Services;
 using ChunkBuilder.ViewModels;
 using ChunkBuilder.Views;
 
@@ -12,8 +13,21 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        var shell = new MainWindowViewModel();
+
+        // Диалоги показываются в оверлее оболочки, как в HTML-прототипе.
+        AvaloniaDialogService.DialogHost = shell.SetActiveDialog;
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new MainWindow { DataContext = new MainViewModel() };
+        {
+            desktop.MainWindow = new MainWindow { DataContext = shell };
+        }
+        else if (ApplicationLifetime is ISingleViewApplicationLifetime singleView)
+        {
+            // Android и другие мобильные платформы.
+            singleView.MainView = new MobileMainWindow { DataContext = shell };
+        }
+
         base.OnFrameworkInitializationCompleted();
     }
 }

@@ -1,0 +1,52 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ChunkBuilder.ViewModels.Dialogs"
+        x:Class="ChunkBuilder.Views.Dialogs.ReportDialog"
+        x:DataType="vm:ReportDialogViewModel"
+        Title="{Binding Title}"
+        Width="620" MinWidth="480" MaxHeight="680"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner">
+
+    <StackPanel Margin="18" Spacing="14">
+        <TextBlock Text="{Binding SuccessText}" FontWeight="SemiBold" />
+        <TextBlock Classes="mono muted" Text="{Binding BackupText}" TextWrapping="Wrap" />
+
+        <Border Classes="card">
+            <StackPanel Spacing="8">
+                <TextBlock Classes="h2" Text="Файлы" />
+                <ItemsControl ItemsSource="{Binding Report.Files}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,4,0,0">
+                                <TextBlock Grid.Column="0" Classes="mono" Text="{Binding}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="1" Classes="badge ok" Text="OK" Margin="8,0,0,0" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="muted" Text="Файлов в отчёте: нет (заглушка Core)." IsVisible="{Binding !HasFiles}" />
+            </StackPanel>
+        </Border>
+
+        <Border Classes="callout" IsVisible="{Binding HasWarnings}" Padding="10" CornerRadius="6">
+            <StackPanel Spacing="4">
+                <TextBlock Text="⚠️ Предупреждения" FontWeight="SemiBold" />
+                <ItemsControl ItemsSource="{Binding Report.Warnings}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding, StringFormat=• {0}}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <TextBlock Classes="muted" TextWrapping="Wrap"
+                   Text="{Binding Report.Plan.BoundaryText}" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Classes="primary" Content="Готово" Command="{Binding CloseCommand}" />
+        </StackPanel>
+    </StackPanel>
+</Window>

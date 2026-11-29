@@ -1,0 +1,81 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             x:Class="ChunkBuilder.Views.ImportView"
+             x:DataType="vm:ImportViewModel">
+
+    <ScrollViewer Classes="page">
+        <StackPanel Spacing="10" MaxWidth="1180" HorizontalAlignment="Center">
+
+            <!-- Центральный чанк -->
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Разместить (центральный чанк)" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Целевой мир" />
+                        <Border Classes="rowline" IsVisible="{Binding HasWorld}">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                <TextBlock Grid.Column="0" Text="📁" FontSize="17" />
+                                <TextBlock Grid.Column="1" Classes="mono" Text="{Binding WorldPath}"
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <Border Classes="callout err" IsVisible="{Binding !HasWorld}">
+                            <TextBlock TextWrapping="Wrap"
+                                       Text="⚠️ Мир не выбран. Откройте раздел «Миры» и выберите папку мира." />
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="Укажите координаты центрального чанка, относительно которого будет размещена постройка." />
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                        <StackPanel Grid.Column="0" Spacing="6">
+                            <TextBlock Classes="field-label" Text="X" />
+                            <NumericUpDown Classes="mono" Value="{Binding CenterX, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Y" />
+                            <NumericUpDown Classes="mono" Value="{Binding CenterY, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Z" />
+                            <NumericUpDown Classes="mono" Value="{Binding CenterZ, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Выбранный файл -->
+            <Border Classes="card" IsVisible="{Binding HasFile}">
+                <Border Classes="callout ok">
+                    <TextBlock TextWrapping="Wrap" Text="{Binding FileInfoText}" />
+                </Border>
+            </Border>
+
+            <!-- Файл импорта -->
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="h2" Text="Файл импорта" />
+                    <Border Name="DropZone" Classes="dropzone" HorizontalAlignment="Stretch">
+                        <StackPanel Spacing="4" HorizontalAlignment="Center">
+                            <TextBlock Text="⤓ Перетащите файл .bsbuild сюда" HorizontalAlignment="Center" />
+                            <TextBlock Classes="sub" Text="или" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Content="Обзор…" Command="{Binding PickFileCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Запуск -->
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
+                            Command="{Binding StartCommand}" />
+                    <TextBlock Classes="sub" Text="{Binding Status}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

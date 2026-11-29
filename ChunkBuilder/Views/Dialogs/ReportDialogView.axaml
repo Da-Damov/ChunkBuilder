@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels.Dialogs"
+             x:Class="ChunkBuilder.Views.Dialogs.ReportDialogView"
+             x:DataType="vm:ReportDialogViewModel">
+
+    <StackPanel Spacing="14">
+        <TextBlock Text="Отчёт по файлам" FontSize="13.75" FontWeight="SemiBold" />
+
+        <Grid ColumnDefinitions="*,80,90" ColumnSpacing="8" Margin="6,0,6,0">
+            <TextBlock Grid.Column="0" Classes="th" Text="Файл" />
+            <TextBlock Grid.Column="1" Classes="th" Text="Чанков" />
+            <TextBlock Grid.Column="2" Classes="th" Text="Статус" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Report.Files}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Classes="rowline">
+                        <Grid ColumnDefinitions="*,80,90" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Classes="mono" Text="{Binding}"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="—" VerticalAlignment="Center" />
+                            <Border Grid.Column="2" Classes="badge ok" HorizontalAlignment="Left">
+                                <TextBlock Text="OK" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Classes="muted" Text="Файлов в отчёте: нет (заглушка Core)."
+                   IsVisible="{Binding !HasFiles}" />
+
+        <Border Classes="callout" IsVisible="{Binding HasWarnings}">
+            <StackPanel Spacing="4">
+                <TextBlock Text="⚠️" FontSize="14" />
+                <ItemsControl ItemsSource="{Binding Report.Warnings}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding, StringFormat=• {0}}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding Report.Plan.BoundaryText}" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+            <Button Classes="primary" Content="Готово" MinWidth="100" Command="{Binding CloseCommand}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>
