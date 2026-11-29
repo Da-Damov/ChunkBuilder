@@ -80,7 +80,7 @@
                     <TextBlock Classes="h2" Text="Блок" />
                     <StackPanel Spacing="6">
                         <TextBlock Classes="field-label" Text="Тип блока" />
-                        <ComboBox ItemsSource="{Binding DesignBlocks}" SelectedItem="{Binding SelectedBlock, Mode=TwoWay}">
+                        <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding DesignBlocks}" SelectedItem="{Binding SelectedBlock, Mode=TwoWay}">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate DataType="models:BlockEntry">
                                     <TextBlock Text="{Binding Label}" />
@@ -91,6 +91,7 @@
                     <StackPanel Spacing="6" IsVisible="{Binding !IsAir}">
                         <TextBlock Classes="field-label" Text="Параметр data (0–15)" />
                         <NumericUpDown Classes="mono" Minimum="0" Maximum="15"
+                                       HorizontalAlignment="Left" MaxWidth="120"
                                        Value="{Binding DataValue, Mode=TwoWay}" />
                     </StackPanel>
                     <StackPanel Spacing="6" IsVisible="{Binding IsAir}">

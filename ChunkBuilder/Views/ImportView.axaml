@@ -62,15 +62,14 @@
             <Border Grid.Row="2" Classes="card">
                 <StackPanel Spacing="10">
                     <TextBlock Classes="h2" Text="Файл импорта" />
-                    <Border Name="DropZone" Classes="dropzone" HorizontalAlignment="Stretch">
+                    <Border Name="DropZone" Classes="dropzone" HorizontalAlignment="Stretch"
+                            Cursor="Hand" Tapped="OnDropZoneTapped">
                         <StackPanel Spacing="4" HorizontalAlignment="Center">
                             <TextBlock Text="⤓ Перетащите файл .bsbuild сюда" HorizontalAlignment="Center" />
                             <TextBlock Classes="sub" Text="или" HorizontalAlignment="Center" />
+                            <TextBlock Classes="sub" Text="Нажмите для выбора файла" HorizontalAlignment="Center" />
                         </StackPanel>
                     </Border>
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Content="Обзор…" Command="{Binding PickFileCommand}" />
-                    </StackPanel>
                 </StackPanel>
             </Border>
 

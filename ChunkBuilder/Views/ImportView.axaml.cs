@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using ChunkBuilder.ViewModels;
 
@@ -18,6 +19,12 @@ public partial class ImportView : UserControl
     }
 
     private bool DropsEnabled => DataContext is ImportViewModel vm && vm.AllowDropFiles;
+
+    private void OnDropZoneTapped(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is ImportViewModel vm && vm.PickFileCommand.CanExecute(null))
+            vm.PickFileCommand.Execute(null);
+    }
 
     private void OnDragOver(object? sender, DragEventArgs e)
     {
