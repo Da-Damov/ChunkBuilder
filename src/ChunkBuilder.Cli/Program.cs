@@ -41,6 +41,7 @@ internal static class Program
                 "selftest" => RunSelfTest(),
                 "chunk-info" => RunChunkInfo(rest),
                 "fill" => RunFill(rest),
+                "export" => RunExport(rest),
                 "backup" => RunBackup(rest),
                 "restore" => RunRestore(rest),
                 "-h" or "--help" or "help" => PrintHelp(),
@@ -76,6 +77,7 @@ internal static class Program
     const string Usage =
         "ChunkBuilder.Cli <command> [flags]\n" +
         "  fill --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --block <id|name> [--data 0..255] [--light 0..12] [--yes] [--dry-run] [--json]\n" +
+        "  export --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --out <file.bsbuild> [--dry-run] [--json]\n" +
         "  backup list [--world <dir>] [--backup-root <dir>] [--json]\n" +
         "  restore --backup <dir|snapshot.zip> [--yes] [--dry-run] [--backup-root <dir>] [--json]\n" +
         "  chunk-info --file <path> [--json]\n" +
@@ -359,6 +361,137 @@ internal static class Program
         return exitCode;
     }
 
+    // ---------------------------------------------------------------- export
+
+    static int RunExport(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg))
+            return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+
+        string? fromText = f.Single("--from");
+        if (string.IsNullOrEmpty(fromText))
+            return ArgError("Нужен --from \"(X, Y, Z)\".");
+        if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
+            return ArgError(hudError);
+
+        HudPoint to = from;
+        string? toText = f.Single("--to");
+        if (!string.IsNullOrEmpty(toText))
+        {
+            if (!HudPoint.TryParse(toText, out to, out hudError))
+                return ArgError(hudError);
+        }
+
+        string? outArg = f.Single("--out");
+        if (string.IsNullOrEmpty(outArg))
+            return ArgError("Нужен --out <file.bsbuild>.");
+        string outPath = BlockResolver.CleanPath(outArg);
+
+        if (!Directory.Exists(world))
+            return Fail(json, "export", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        ChunkSpan span = ChunkSpan.Between(from, to);
+        DataPaths paths = ResolveDataPaths(f);
+
+        BsBuildPlan plan = BsBuildWriter.BuildPlan(world, span);
+        if (!plan.Ok)
+            return Fail(json, "export", world, 1, plan.Errors, plan.Warnings);
+
+        BsBuildResult result = BsBuildWriter.Write(plan, outPath, paths, new OperationOptions
+        {
+            DryRun = dryRun,
+            CancellationToken = Shutdown.Token,
+            Progress = json || dryRun ? null : new ConsoleProgress()
+        });
+
+        if (!json && !dryRun)
+            Console.Error.WriteLine();
+
+        sw.Stop();
+
+        int exitCode = result.Status switch
+        {
+            "ok" or "dry-run" => 0,
+            "cancelled" => 4,
+            _ => 2
+        };
+
+        if (json)
+        {
+            var output = new
+            {
+                ok = exitCode == 0,
+                command = "export",
+                exitCode,
+                world,
+                outPath = result.OutPath,
+                plan = new
+                {
+                    create = plan.Entries.Select(e => e.ArchivePath).ToList(),
+                    overwrite = Array.Empty<string>(),
+                    delete = Array.Empty<string>(),
+                    skip = result.Skipped
+                },
+                result = new
+                {
+                    written = result.Files.Count,
+                    skipped = result.Skipped.Count,
+                    failed = result.Errors.Count,
+                    cancelled = result.Status == "cancelled" ? 1 : 0,
+                    chunks = result.Chunks,
+                    chests = result.Chests,
+                    hasSign = result.HasSign,
+                    bytes = result.Bytes
+                },
+                files = result.Files.Select(x => new { path = x.Path, bytes = x.Bytes, sha256 = x.Sha256, format = x.Format }).ToList(),
+                errors = result.Errors.Select(e => (object)new { file = "", message = e }).ToList(),
+                warnings = result.Warnings,
+                backupPath = (string?)null,
+                operationId = result.OpId,
+                durationMs = sw.ElapsedMilliseconds,
+                status = result.Status
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Чанков: " + result.Chunks + ", сундуков: " + result.Chests
+                              + ", Sign: " + (result.HasSign ? "да" : "нет"));
+            foreach (string warning in result.Warnings)
+                Console.WriteLine("warning: " + warning);
+            foreach (string skipped in result.Skipped)
+                Console.WriteLine("skip: " + skipped);
+            if (dryRun)
+            {
+                Console.WriteLine("dry-run: записей нет, архив не создан.");
+            }
+            else
+            {
+                Console.WriteLine("Архив: " + result.OutPath + " (" + result.Bytes + " байт, файлов: " + result.Files.Count + ")");
+                Console.WriteLine("Статус: " + result.Status);
+                foreach (string error in result.Errors)
+                    Console.WriteLine("error: " + error);
+                Console.WriteLine("Операция: " + result.OpId);
+            }
+        }
+
+        return exitCode;
+    }
+
     // ---------------------------------------------------------------- backup
 
     static int RunBackup(string[] args)
@@ -627,7 +760,7 @@ internal static class Program
             }
 
             if (token is not ("--world" or "--from" or "--to" or "--block" or "--data" or "--light" or "--file"
-                or "--backup" or "--backup-root"))
+                or "--backup" or "--backup-root" or "--out"))
             {
                 error = "Неизвестный флаг: " + token;
                 return null;

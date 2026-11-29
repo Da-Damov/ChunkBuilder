@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace ChunkBuilder;
 
 public static class SelfTest
@@ -126,7 +128,358 @@ public static class SelfTest
         if (continueOnError != "ok")
             return continueOnError;
 
+        string export = CheckExport();
+        if (export != "ok")
+            return export;
+
         return "ok";
+    }
+
+    // ---------------------------------------------------------------- export (.bsbuild)
+
+    static string CheckExport()
+    {
+        string bytesCheck = CheckExportBytes();
+        if (bytesCheck != "ok")
+            return bytesCheck;
+
+        string filters = CheckExportFilters();
+        if (filters != "ok")
+            return filters;
+
+        string negative = CheckExportNegativeChests();
+        if (negative != "ok")
+            return negative;
+
+        return "ok";
+    }
+
+    static string CheckExportBytes()
+    {
+        using TestWorld world = TestWorld.Create("export");
+        using TestWorld data = TestWorld.Create("exportdata");
+        var paths = new DataPaths(data.Root);
+
+        try
+        {
+            var expected = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            for (int cx = 0; cx <= 1; cx++)
+            {
+                for (int cz = 0; cz <= 1; cz++)
+                {
+                    ushort id = (ushort)(8 + cx * 2 + cz);
+                    byte value = (byte)(cx * 2 + cz);
+                    string file = ChunkFiles.WriteFilled(world.Root, cx, 0, cz, id, value);
+                    string relative = ChunkFiles.RegionName(cx, 0, cz) + "/" + ChunkFiles.ChunkName(cx, 0, cz);
+                    expected[relative] = File.ReadAllBytes(file);
+                }
+            }
+
+            File.WriteAllBytes(Path.Combine(world.Root, "Sign"), new byte[] { 7, 0, 1, 2, 3, 4 });
+            byte[] chestBytes = { 0, 0, 0, 0 };
+            WriteChest(world.Root, 40, 5, 40, chestBytes);
+            WriteChest(world.Root, 200, 5, 40, new byte[] { 9, 9, 9, 9 }); // outside span
+
+            if (!HudPoint.TryParse("0, 0, 0", out HudPoint from, out string error))
+                return error;
+            if (!HudPoint.TryParse("63, 63, 31", out HudPoint to, out error))
+                return error;
+            ChunkSpan span = ChunkSpan.Between(from, to);
+            if (span.Count != 4)
+                return "export span " + span.Count;
+
+            Dictionary<string, byte[]> before = SnapshotWorld(world.Root);
+
+            BsBuildPlan plan = BsBuildWriter.BuildPlan(world.Root, span);
+            if (!plan.Ok)
+                return "export plan: " + string.Join("; ", plan.Errors);
+            if (plan.ChunkCount != 4 || plan.ChestCount != 1 || !plan.HasSign)
+                return "export plan selection " + plan.ChunkCount + "/" + plan.ChestCount + "/" + plan.HasSign;
+
+            string outPath = Path.Combine(data.Root, "out.bsbuild");
+            BsBuildResult result = BsBuildWriter.Write(plan, outPath, paths, new OperationOptions());
+            if (!result.Ok)
+                return "export write: " + string.Join("; ", result.Errors);
+            if (result.Chunks != 4 || result.Chests != 1 || !result.HasSign)
+                return "export result counts " + result.Chunks + "/" + result.Chests + "/" + result.HasSign;
+
+            if (!File.Exists(outPath))
+                return "export archive missing";
+            if (HasTempFiles(world.Root) || HasTempFiles(data.Root))
+                return "export tmpwrite left";
+
+            Dictionary<string, byte[]> zip = ReadZip(outPath);
+            if (!zip.TryGetValue("manifest.json", out byte[]? manifestBytes))
+                return "export manifest missing";
+            if (zip.Count != 7)
+                return "export zip entry count " + zip.Count;
+
+            foreach (KeyValuePair<string, byte[]> pair in expected)
+            {
+                string archivePath = "chunks/" + pair.Key;
+                if (!zip.TryGetValue(archivePath, out byte[]? packed) || !packed.AsSpan().SequenceEqual(pair.Value))
+                    return "export chunk bytes " + archivePath;
+            }
+
+            if (!zip.TryGetValue("chests/0_0_0/40_5_40.chest", out byte[]? chestPacked) || !chestPacked.AsSpan().SequenceEqual(chestBytes))
+                return "export chest bytes";
+            if (zip.ContainsKey("chests/0_0_0/200_5_40.chest"))
+                return "export outside chest packed";
+            if (!zip.TryGetValue("Sign", out byte[]? signPacked) || !signPacked.AsSpan().SequenceEqual(new byte[] { 7, 0, 1, 2, 3, 4 }))
+                return "export sign bytes";
+
+            string manifestError = CheckManifest(manifestBytes, zip, world.Root, expected.Count, 1, true);
+            if (manifestError != "ok")
+                return manifestError;
+
+            Dictionary<string, byte[]> after = SnapshotWorld(world.Root);
+            if (!SameSnapshot(before, after))
+                return "export changed world";
+
+            List<JournalRecord> journal = Journal.ReadAll(paths);
+            if (journal.Count != 1)
+                return "export journal lines " + journal.Count;
+            if (journal[0].Type != "export" || journal[0].Status != "ok")
+                return "export journal record " + journal[0].Type + "/" + journal[0].Status;
+        }
+        finally
+        {
+            world.Dispose();
+            data.Dispose();
+        }
+
+        return "ok";
+    }
+
+    static string CheckExportFilters()
+    {
+        using TestWorld world = TestWorld.Create("exportfilter");
+        using TestWorld data = TestWorld.Create("exportfilterdata");
+        var paths = new DataPaths(data.Root);
+
+        try
+        {
+            ChunkFiles.WriteFilled(world.Root, 0, 0, 0, 8, 3);
+
+            string md4Path = world.ChunkPath(1, 0, 0);
+            Directory.CreateDirectory(Path.GetDirectoryName(md4Path)!);
+            byte[] md4 = { 1, 0, 0, 128, 8, 0 };
+            File.WriteAllBytes(md4Path, md4);
+
+            string unknownPath = world.ChunkPath(0, 0, 1);
+            Directory.CreateDirectory(Path.GetDirectoryName(unknownPath)!);
+            File.WriteAllBytes(unknownPath, new byte[9]);
+
+            if (!HudPoint.TryParse("0, 0, 0", out HudPoint from, out string error))
+                return error;
+            if (!HudPoint.TryParse("63, 63, 31", out HudPoint to, out error))
+                return error;
+            ChunkSpan span = ChunkSpan.Between(from, to);
+
+            BsBuildPlan plan = BsBuildWriter.BuildPlan(world.Root, span);
+            if (!plan.Ok)
+                return "filter plan: " + string.Join("; ", plan.Errors);
+            if (plan.ChunkCount != 2)
+                return "filter packed chunks " + plan.ChunkCount;
+            if (!plan.Skipped.Exists(s => s.Contains("0_0_0/0_0_1.chunk") && s.Contains("неизвестный")))
+                return "filter unknown not reported";
+            if (!plan.Skipped.Exists(s => s.Contains("0_0_0/1_0_1.chunk") && s.Contains("отсутствует")))
+                return "filter missing not reported";
+            if (!plan.Warnings.Exists(w => w.Contains("md-4")))
+                return "filter md4 warning";
+
+            string outPath = Path.Combine(data.Root, "filter.bsbuild");
+            BsBuildResult result = BsBuildWriter.Write(plan, outPath, paths, new OperationOptions());
+            if (!result.Ok)
+                return "filter write: " + string.Join("; ", result.Errors);
+            if (result.Chunks != 2 || result.Skipped.Count != 2)
+                return "filter result " + result.Chunks + "/" + result.Skipped.Count;
+
+            Dictionary<string, byte[]> zip = ReadZip(outPath);
+            if (zip.ContainsKey("chunks/0_0_0/0_0_1.chunk"))
+                return "filter unknown packed";
+            if (!zip.TryGetValue("chunks/0_0_0/1_0_0.chunk", out byte[]? md4Packed) || !md4Packed.AsSpan().SequenceEqual(md4))
+                return "filter md4 bytes";
+
+            if (!zip.TryGetValue("manifest.json", out byte[]? manifestBytes))
+                return "filter manifest missing";
+            string manifestError = CheckManifest(manifestBytes, zip, world.Root, 2, 0, false, md4Expected: true);
+            if (manifestError != "ok")
+                return manifestError;
+        }
+        finally
+        {
+            world.Dispose();
+            data.Dispose();
+        }
+
+        return "ok";
+    }
+
+    static string CheckExportNegativeChests()
+    {
+        using TestWorld world = TestWorld.Create("exportneg");
+        using TestWorld data = TestWorld.Create("exportnegdata");
+        var paths = new DataPaths(data.Root);
+
+        try
+        {
+            ChunkFiles.WriteFilled(world.Root, -2, 0, -2, 8, 1);
+            ChunkFiles.WriteFilled(world.Root, -1, 0, -1, 9, 2);
+
+            WriteChest(world.Root, -40, 5, -40, new byte[] { 1, 0, 0, 0 });
+            WriteChest(world.Root, -100, 5, -40, new byte[] { 2, 0, 0, 0 });
+
+            if (!HudPoint.TryParse("-64, -64, 0", out HudPoint from, out string error))
+                return error;
+            if (!HudPoint.TryParse("-1, -1, 31", out HudPoint to, out error))
+                return error;
+            ChunkSpan span = ChunkSpan.Between(from, to);
+            if (span.Cx0 != -2 || span.Cx1 != -1 || span.Cy0 != 0 || span.Cz0 != -2 || span.Cz1 != -1)
+                return "negative span " + span.Cx0 + ".." + span.Cx1 + " " + span.Cz0 + ".." + span.Cz1;
+
+            BsBuildPlan plan = BsBuildWriter.BuildPlan(world.Root, span);
+            if (!plan.Ok)
+                return "negative plan: " + string.Join("; ", plan.Errors);
+            if (plan.ChestCount != 1)
+                return "negative chest count " + plan.ChestCount;
+            if (!plan.Entries.Exists(e => e.ArchivePath == "chests/-1_0_-1/-40_5_-40.chest"))
+                return "negative chest path";
+
+            string outPath = Path.Combine(data.Root, "neg.bsbuild");
+            BsBuildResult result = BsBuildWriter.Write(plan, outPath, paths, new OperationOptions());
+            if (!result.Ok)
+                return "negative write: " + string.Join("; ", result.Errors);
+
+            Dictionary<string, byte[]> zip = ReadZip(outPath);
+            if (!zip.TryGetValue("chests/-1_0_-1/-40_5_-40.chest", out byte[]? inside) || !inside.AsSpan().SequenceEqual(new byte[] { 1, 0, 0, 0 }))
+                return "negative chest bytes";
+            if (zip.ContainsKey("chests/-1_0_-1/-100_5_-40.chest"))
+                return "negative outside chest packed";
+        }
+        finally
+        {
+            world.Dispose();
+            data.Dispose();
+        }
+
+        return "ok";
+    }
+
+    static string CheckManifest(byte[] manifestBytes, Dictionary<string, byte[]> zip, string worldRoot,
+        int chunks, int chests, bool hasSign, bool md4Expected = false)
+    {
+        using JsonDocument document = JsonDocument.Parse(manifestBytes);
+        JsonElement root = document.RootElement;
+
+        if (root.GetProperty("formatVersion").GetInt32() != 1)
+            return "manifest version";
+        if (root.GetProperty("kind").GetString() != "chunkset")
+            return "manifest kind";
+        if (root.GetProperty("chunkFormat").GetString() != "bs-code-5")
+            return "manifest chunkFormat";
+        if (root.GetProperty("sourceWorldName").GetString() != WorldPaths.WorldName(worldRoot))
+            return "manifest world name";
+        if (root.GetProperty("sourceWorldName").GetString()!.Contains('/')
+            || root.GetProperty("sourceWorldName").GetString()!.Contains('\\'))
+            return "manifest world name is a path";
+
+        JsonElement counts = root.GetProperty("counts");
+        if (counts.GetProperty("chunks").GetInt32() != chunks)
+            return "manifest chunks " + counts.GetProperty("chunks").GetInt32();
+        if (counts.GetProperty("chests").GetInt32() != chests)
+            return "manifest chests " + counts.GetProperty("chests").GetInt32();
+        if (counts.GetProperty("hasSign").GetBoolean() != hasSign)
+            return "manifest hasSign";
+
+        JsonElement files = root.GetProperty("files");
+        if (files.GetArrayLength() != chunks + chests + (hasSign ? 1 : 0))
+            return "manifest file count " + files.GetArrayLength();
+
+        string absoluteRoot = Path.GetFullPath(worldRoot);
+        bool sawMd4 = false;
+        foreach (JsonElement file in files.EnumerateArray())
+        {
+            string path = file.GetProperty("path").GetString() ?? "";
+            if (path.Length == 0 || path.StartsWith('/') || path.StartsWith('\\'))
+                return "manifest absolute path " + path;
+            if (path.Contains(':'))
+                return "manifest drive path " + path;
+            if (path.Contains(".."))
+                return "manifest parent path " + path;
+            if (path.Contains(absoluteRoot) || path.Contains(worldRoot))
+                return "manifest leaks world root " + path;
+            if (!zip.TryGetValue(path, out byte[]? bytes))
+                return "manifest path not in zip " + path;
+            if (file.GetProperty("bytes").GetInt64() != bytes.Length)
+                return "manifest bytes mismatch " + path;
+            if (file.GetProperty("sha256").GetString() != BsBuildWriter.Sha256Hex(bytes))
+                return "manifest sha256 mismatch " + path;
+
+            bool hasFormat = file.TryGetProperty("format", out JsonElement format);
+            if (hasFormat && format.GetString() == "md-4")
+                sawMd4 = true;
+        }
+
+        if (md4Expected && !sawMd4)
+            return "manifest md4 not marked";
+        if (md4Expected && !files.EnumerateArray().Any(f => f.TryGetProperty("format", out JsonElement fmt)
+                                                           && fmt.GetString() == "md-4"))
+            return "manifest md4 format missing";
+
+        return "ok";
+    }
+
+    static void WriteChest(string worldRoot, int gx, int gy, int gz, byte[] bytes)
+    {
+        int cx = ChunkFiles.ChunkIndex(gx);
+        int cy = ChunkFiles.ChunkIndex(gy);
+        int cz = ChunkFiles.ChunkIndex(gz);
+        string dir = Path.Combine(worldRoot, ChunkFiles.RegionName(cx, cy, cz));
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, gx + "_" + gy + "_" + gz + ".chest");
+        File.WriteAllBytes(path, bytes);
+    }
+
+    static Dictionary<string, byte[]> ReadZip(string path)
+    {
+        var entries = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        using var archive = System.IO.Compression.ZipFile.OpenRead(path);
+        foreach (var entry in archive.Entries)
+        {
+            using Stream stream = entry.Open();
+            using var memory = new MemoryStream();
+            stream.CopyTo(memory);
+            entries[entry.FullName] = memory.ToArray();
+        }
+
+        return entries;
+    }
+
+    static Dictionary<string, byte[]> SnapshotWorld(string root)
+    {
+        var snapshot = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        string full = Path.GetFullPath(root);
+        foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(full, file).Replace('\\', '/');
+            snapshot[relative] = File.ReadAllBytes(file);
+        }
+
+        return snapshot;
+    }
+
+    static bool SameSnapshot(Dictionary<string, byte[]> before, Dictionary<string, byte[]> after)
+    {
+        if (before.Count != after.Count)
+            return false;
+        foreach (KeyValuePair<string, byte[]> pair in before)
+        {
+            if (!after.TryGetValue(pair.Key, out byte[]? current) || !current.AsSpan().SequenceEqual(pair.Value))
+                return false;
+        }
+
+        return true;
     }
 
     static string CheckCopy()
