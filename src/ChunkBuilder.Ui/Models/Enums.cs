@@ -21,14 +21,6 @@ public enum AirLightMode
     Night
 }
 
-/// <summary>Действие с табличкой в UI; запись идёт через Core SignService/SignFile.</summary>
-public enum SignEditKind
-{
-    Add,
-    SetText,
-    Remove
-}
-
 /// <summary>Политика обработки уже существующих чанков при импорте.</summary>
 public enum CollisionPolicy
 {

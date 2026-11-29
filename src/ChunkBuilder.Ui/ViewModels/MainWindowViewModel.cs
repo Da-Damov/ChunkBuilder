@@ -18,7 +18,6 @@ public sealed class MainWindowViewModel : ViewModelBase
     private readonly BackupsViewModel backupCore;
     private readonly CreateViewModel createCore;
     private readonly NavigationItem worldNavItem;
-    private readonly NavigationItem containersNavItem;
     private ViewModelBase? currentPage;
     private ViewModelBase? activeDialog;
     private NavigationItem? currentNavItem;
@@ -37,12 +36,11 @@ public sealed class MainWindowViewModel : ViewModelBase
         Dialogs = dialogService ?? new AvaloniaDialogService();
 
         HomePage = new HomeViewModel(this.services, Dialogs, () => cancellation.Token);
-        WorldsPage = new WorldsViewModel(this.services, Dialogs);
         backupCore = new BackupsViewModel(this.services, Dialogs, () => HomePage.CurrentSpan);
         SettingsPage = new SettingsViewModel(this.services);
         createCore = new CreateViewModel(this.services, Dialogs, () => cancellation.Token);
 
-        WorldPage = new WorldPickerViewModel(HomePage, WorldsPage);
+        WorldPage = new WorldPickerViewModel(HomePage, this.services, Dialogs);
         ImportPage = new ImportViewModel(HomePage);
         BackupPage = new BackupViewModel(backupCore);
         CreatePage = new WorldCreatorViewModel(createCore);
@@ -95,7 +93,6 @@ public sealed class MainWindowViewModel : ViewModelBase
 
         var worldItem = Item("world", "Миры", "world", WorldPage);
         worldNavItem = worldItem;
-        containersNavItem = Item("containers", "Контейнеры", "chest", WorldsPage);
 
         NavigationItems = new ObservableCollection<NavigationItem>
         {
@@ -106,14 +103,6 @@ public sealed class MainWindowViewModel : ViewModelBase
             Item("settings", "Настройки", "settings", SettingsPage)
         };
         MobileTabs = NavigationItems;
-
-        WorldPage.ContainerEditRequested += entry =>
-        {
-            WorldsPage.OpenChestCommand.Execute(entry);
-            Navigate(containersNavItem);
-        };
-        WorldPage.OpenContainersRequested += () => Navigate(containersNavItem);
-        WorldsPage.BackRequested += () => Navigate(worldNavItem);
 
         currentNavItem = worldItem;
         currentPage = WorldPage;
@@ -137,7 +126,6 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     /// <summary>Core-бэкенд операций: используется проводкой drag&amp;drop оболочки.</summary>
     public HomeViewModel HomePage { get; }
-    public WorldsViewModel WorldsPage { get; }
 
     /// <summary>Экраны старого макета.</summary>
     public WorldPickerViewModel WorldPage { get; }
@@ -271,7 +259,6 @@ public sealed class MainWindowViewModel : ViewModelBase
 
         WorldPath = value;
         HomePage.WorldPath = value;
-        WorldsPage.WorldPath = value;
         backupCore.WorldPath = value;
         createCore.SetWorldFolder(value);
 
@@ -281,7 +268,6 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     public void RefreshAfterOperation()
     {
-        WorldsPage.Refresh();
         backupCore.Refresh();
         SettingsPage.Refresh();
         WorldPage.RefreshContainers();
