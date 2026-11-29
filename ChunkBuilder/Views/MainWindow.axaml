@@ -7,6 +7,8 @@
         mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
         x:Class="ChunkBuilder.Views.MainWindow"
         Icon="/Assets/avalonia-logo.ico"
-        Title="ChunkBuilder">
+        Title="Редактор чанков"
+        Width="860" Height="820"
+        MinWidth="780" MinHeight="760">
         <views:MainView />
 </Window>

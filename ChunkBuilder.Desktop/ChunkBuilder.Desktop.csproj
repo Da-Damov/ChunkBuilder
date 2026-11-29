@@ -4,6 +4,9 @@
     <!--If you are willing to use platform-specific APIs, use conditional compilation.
     See https://docs.avaloniaui.net/docs/guides/platforms/platform-specific-code/dotnet for more details.-->
     <TargetFramework>net11.0</TargetFramework>
+    <!-- Безсуффиксное имя: Nemo/GIO воспринимает ".Desktop" как desktop-файл и пытается
+         открыть бинарник через обработчик application/x-desktop (у вас — PortProtonQt). -->
+    <AssemblyName>ChunkBuilderApp</AssemblyName>
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
