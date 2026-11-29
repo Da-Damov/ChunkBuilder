@@ -27,7 +27,6 @@ public sealed class WorldsViewModel : ViewModelBase
     private int slot;
     private int newX, newY = 64, newZ;
     private string status = string.Empty;
-    private string verifyText = string.Empty;
     private bool isBusy;
 
     public WorldsViewModel(AppServices services, IDialogService dialogs)
@@ -57,7 +56,6 @@ public sealed class WorldsViewModel : ViewModelBase
         });
         EditChestCommand = new AsyncRelayCommand<ChestEditKind?>(kind =>
             EditChestAsync(kind ?? ChestEditKind.Set));
-        VerifyChestsCommand = new RelayCommand(VerifyChests);
         OpenChestCommand = new RelayCommand<ContainerEntry?>(entry =>
         {
             if (entry is null) return;
@@ -78,7 +76,6 @@ public sealed class WorldsViewModel : ViewModelBase
     public ICommand SelectTabCommand { get; }
     public ICommand SelectItemCommand { get; }
     public ICommand EditChestCommand { get; }
-    public ICommand VerifyChestsCommand { get; }
     public ICommand OpenChestCommand { get; }
 
     public string WorldPath
@@ -168,12 +165,6 @@ public sealed class WorldsViewModel : ViewModelBase
         private set => SetProperty(ref status, value);
     }
 
-    public string VerifyText
-    {
-        get => verifyText;
-        private set => SetProperty(ref verifyText, value);
-    }
-
     public bool IsBusy
     {
         get => isBusy;
@@ -187,7 +178,6 @@ public sealed class WorldsViewModel : ViewModelBase
     {
         Chests.Clear();
         Signs.Clear();
-        VerifyText = string.Empty;
 
         if (worldPath.Length == 0)
         {
@@ -240,21 +230,6 @@ public sealed class WorldsViewModel : ViewModelBase
         Status = $"Сундуков: {Chests.Count}, табличек: {Signs.Count}.";
         OnPropertyChanged(nameof(HasChests));
         OnPropertyChanged(nameof(HasSigns));
-    }
-
-    private void VerifyChests()
-    {
-        if (worldPath.Length == 0)
-        {
-            VerifyText = "Мир не выбран.";
-            return;
-        }
-
-        ChestVerifyResult result = ChestService.Verify(worldPath);
-        VerifyText = result.Ok
-            ? $"Проверено файлов: {result.Files}. Ошибок нет."
-            : $"Ошибок: {result.Failed.Count} из {result.Files}. " +
-              string.Join("; ", result.Failed.Take(3).Select(f => f.Reason + " (" + f.File + ")"));
     }
 
     private async Task EditChestAsync(ChestEditKind kind)

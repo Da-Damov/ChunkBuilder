@@ -1,5 +1,18 @@
 namespace ChunkBuilder.Models;
 
+/// <summary>
+/// Тип операции в старом макете. Значения не совпадают с Core OperationType —
+/// ViewModel переводит их в Core через явное отображение, не дублируя логику.
+/// </summary>
+public enum OperationKind
+{
+    Fill,
+    Export,
+    Import,
+    Cut,
+    Copy
+}
+
 /// <summary>Что делать с освещением для блока Air. Data берётся из Core AirLights.</summary>
 public enum AirLightMode
 {

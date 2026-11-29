@@ -7,17 +7,22 @@ using ChunkBuilder.Services;
 namespace ChunkBuilder.ViewModels;
 
 /// <summary>
-/// Оболочка приложения: навигация, общий путь мира, прогресс, отмена и уведомления.
-/// Все данные и операции приходят из ChunkBuilder.Core.
+/// Оболочка приложения в старом макете: пять разделов «Миры», «Создать», «Бэкапы»,
+/// «Импорт», «Настройки». Экраны-оболочки делегируют в Core-бэкенды; своего чтения файлов и
+/// координатной математики в UI нет.
 /// </summary>
 public sealed class MainWindowViewModel : ViewModelBase
 {
     private readonly CancellationTokenSourceProvider cancellation = new();
     private readonly AppServices services;
+    private readonly BackupsViewModel backupCore;
+    private readonly CreateViewModel createCore;
+    private readonly NavigationItem worldNavItem;
+    private readonly NavigationItem containersNavItem;
     private ViewModelBase? currentPage;
     private ViewModelBase? activeDialog;
     private NavigationItem? currentNavItem;
-    private string pageTitle = "Главная";
+    private string pageTitle = "Миры";
     private string worldPath = string.Empty;
     private bool isBusy;
     private double progressPercent;
@@ -33,9 +38,14 @@ public sealed class MainWindowViewModel : ViewModelBase
 
         HomePage = new HomeViewModel(this.services, Dialogs, () => cancellation.Token);
         WorldsPage = new WorldsViewModel(this.services, Dialogs);
-        BackupPage = new BackupsViewModel(this.services, Dialogs, () => HomePage.CurrentSpan);
+        backupCore = new BackupsViewModel(this.services, Dialogs, () => HomePage.CurrentSpan);
         SettingsPage = new SettingsViewModel(this.services);
-        CreatePage = new CreateViewModel(this.services);
+        createCore = new CreateViewModel(this.services);
+
+        WorldPage = new WorldPickerViewModel(HomePage, WorldsPage);
+        ImportPage = new ImportViewModel(HomePage);
+        BackupPage = new BackupViewModel(backupCore);
+        CreatePage = new WorldCreatorViewModel(createCore);
 
         HomePage.ProgressStarted += (label, total) => StartProgress(label, total);
         HomePage.ProgressChanged += (percent, current, total) => ReportProgress(percent, current, total);
@@ -47,17 +57,19 @@ public sealed class MainWindowViewModel : ViewModelBase
         HomePage.ImportFilePickRequested += () => ImportFilePickRequested?.Invoke();
         HomePage.ExportFilePickRequested += () => ExportFilePickRequested?.Invoke();
 
+        ImportPage.ToastRequested += ShowToast;
+
         SettingsPage.BackupDirectoryPickRequested += () => BackupDirectoryPickRequested?.Invoke();
         SettingsPage.BackupRootChanged += path =>
         {
             this.services.UseBackupRoot(path);
-            BackupPage.Refresh();
+            backupCore.Refresh();
             RefreshAfterOperation();
         };
 
-        CreatePage.CancelRequested += () => Navigate(Find("home"));
-        CreatePage.ParentDirectoryPickRequested += () => CreateParentDirectoryPickRequested?.Invoke();
-        CreatePage.ImportFilePickRequested += () => CreateImportFilePickRequested?.Invoke();
+        createCore.CancelRequested += () => Navigate(worldNavItem);
+        createCore.ParentDirectoryPickRequested += () => CreateParentDirectoryPickRequested?.Invoke();
+        createCore.ImportFilePickRequested += () => CreateImportFilePickRequested?.Invoke();
         SettingsPage.OpenWorldRequested += path => SetWorldPath(path);
 
         AppServices appServices = this.services;
@@ -73,19 +85,30 @@ public sealed class MainWindowViewModel : ViewModelBase
         });
         OpenBackupFolderCommand = new RelayCommand(() => BackupFolderOpenRequested?.Invoke());
 
+        var worldItem = Item("world", "Миры", "🌍", WorldPage);
+        worldNavItem = worldItem;
+        containersNavItem = Item("containers", "Контейнеры", "📦", WorldsPage);
+
         NavigationItems = new ObservableCollection<NavigationItem>
         {
-            Item("home", "Главная", "🏠", HomePage),
+            worldItem,
             Item("create", "Создать", "➕", CreatePage),
             Item("backups", "Бэкапы", "🛡", BackupPage),
-            Item("settings", "Настройки", "⚙", SettingsPage),
-            Item("worlds", "Миры", "🌍", WorldsPage)
+            Item("import", "Импорт", "📥", ImportPage),
+            Item("settings", "Настройки", "⚙", SettingsPage)
         };
         MobileTabs = NavigationItems;
 
-        currentNavItem = NavigationItems[0];
-        currentPage = HomePage;
-        ApplyNavigation(currentNavItem);
+        WorldPage.ContainerEditRequested += entry =>
+        {
+            WorldsPage.OpenChestCommand.Execute(entry);
+            Navigate(containersNavItem);
+        };
+        WorldPage.OpenContainersRequested += () => Navigate(containersNavItem);
+
+        currentNavItem = worldItem;
+        currentPage = WorldPage;
+        ApplyNavigation(worldItem);
 
         string? last = this.services.Settings.GetCurrent().LastWorld;
         if (!string.IsNullOrWhiteSpace(last) && Directory.Exists(last))
@@ -104,11 +127,16 @@ public sealed class MainWindowViewModel : ViewModelBase
     public IDialogService Dialogs { get; }
     public AppServices Services => services;
 
+    /// <summary>Core-бэкенд операций: используется проводкой drag&amp;drop оболочки.</summary>
     public HomeViewModel HomePage { get; }
     public WorldsViewModel WorldsPage { get; }
-    public BackupsViewModel BackupPage { get; }
+
+    /// <summary>Экраны старого макета.</summary>
+    public WorldPickerViewModel WorldPage { get; }
+    public ImportViewModel ImportPage { get; }
+    public BackupViewModel BackupPage { get; }
     public SettingsViewModel SettingsPage { get; }
-    public CreateViewModel CreatePage { get; }
+    public WorldCreatorViewModel CreatePage { get; }
 
     public ObservableCollection<NavigationItem> NavigationItems { get; }
     public ObservableCollection<NavigationItem> MobileTabs { get; }
@@ -236,8 +264,8 @@ public sealed class MainWindowViewModel : ViewModelBase
         WorldPath = value;
         HomePage.WorldPath = value;
         WorldsPage.WorldPath = value;
-        BackupPage.WorldPath = value;
-        CreatePage.ParentDirectory = Path.GetDirectoryName(value) ?? string.Empty;
+        backupCore.WorldPath = value;
+        createCore.ParentDirectory = Path.GetDirectoryName(value) ?? string.Empty;
 
         RefreshAfterOperation();
         ShowToast("Мир открыт: " + WorldPaths.WorldName(value));
@@ -246,8 +274,9 @@ public sealed class MainWindowViewModel : ViewModelBase
     public void RefreshAfterOperation()
     {
         WorldsPage.Refresh();
-        BackupPage.Refresh();
+        backupCore.Refresh();
         SettingsPage.Refresh();
+        WorldPage.RefreshContainers();
         OnPropertyChanged(nameof(AllowDragDrop));
     }
 
@@ -290,8 +319,6 @@ public sealed class MainWindowViewModel : ViewModelBase
         await Task.Delay(2600);
         await Dispatcher.UIThread.InvokeAsync(() => IsToastVisible = false);
     }
-
-    private NavigationItem? Find(string key) => NavigationItems.FirstOrDefault(i => i.Key == key);
 
     private NavigationItem Item(string key, string title, string glyph, ViewModelBase page) => new()
     {

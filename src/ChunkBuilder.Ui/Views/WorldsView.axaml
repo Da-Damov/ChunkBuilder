@@ -36,11 +36,7 @@
             <StackPanel Spacing="10" IsVisible="{Binding ShowChests}">
                 <Border Classes="card">
                     <StackPanel Spacing="8">
-                        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                            <TextBlock Grid.Column="0" Classes="h2" Text="Сундуки" />
-                            <Button Grid.Column="1" Content="Проверить round-trip" Command="{Binding VerifyChestsCommand}" />
-                        </Grid>
-                        <TextBlock Classes="sub" Text="{Binding VerifyText}" TextWrapping="Wrap" />
+                        <TextBlock Classes="h2" Text="Сундуки" />
                         <ItemsControl Name="ChestList" ItemsSource="{Binding Chests}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="models:ContainerEntry">

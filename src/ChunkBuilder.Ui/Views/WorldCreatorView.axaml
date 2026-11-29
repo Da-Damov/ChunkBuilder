@@ -1,0 +1,116 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
+             x:Class="ChunkBuilder.Views.WorldCreatorView"
+             x:DataType="vm:WorldCreatorViewModel">
+
+    <ScrollViewer Classes="page">
+        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,Auto"
+              MaxWidth="1180" HorizontalAlignment="Stretch">
+
+            <!-- Выбор шаблона -->
+            <Border Grid.Row="0" Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Выбор шаблона" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="Шаблоны хранятся в папке Template/. Выберите «Свой», чтобы создать мир с нуля." />
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Шаблон" />
+                        <ComboBox ItemsSource="{Binding TemplateOptions}"
+                                  SelectedItem="{Binding SelectedTemplateOption, Mode=TwoWay}" MinWidth="220">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate DataType="models:WorldTemplateOption">
+                                    <TextBlock Text="{Binding Name}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Свой мир -->
+            <Border Grid.Row="1" Classes="card" IsVisible="{Binding ShowCustomForm}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Создание нового мира" />
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Имя мира" />
+                        <TextBox Text="{Binding WorldName}" PlaceholderText="my_world" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Режим" />
+                        <Border Classes="segwrap">
+                            <UniformGrid Rows="1">
+                                <ToggleButton Classes="seg" Content="Творческий"
+                                              IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Creative}"
+                                              Command="{Binding SelectModeCommand}"
+                                              CommandParameter="{x:Static models:WorldMode.Creative}" />
+                                <ToggleButton Classes="seg" Content="Выживание"
+                                              IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Survival}"
+                                              Command="{Binding SelectModeCommand}"
+                                              CommandParameter="{x:Static models:WorldMode.Survival}" />
+                                <ToggleButton Classes="seg last" Content="Хардкор"
+                                              IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Hardcore}"
+                                              Command="{Binding SelectModeCommand}"
+                                              CommandParameter="{x:Static models:WorldMode.Hardcore}" />
+                            </UniformGrid>
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Спавн (x, y, z)" />
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                            <NumericUpDown Grid.Column="0" Classes="mono" Value="{Binding SpawnX}" />
+                            <NumericUpDown Grid.Column="1" Classes="mono" Value="{Binding SpawnY}" />
+                            <NumericUpDown Grid.Column="2" Classes="mono" Value="{Binding SpawnZ}" />
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="{Binding AirBufferLabel}" />
+                        <Slider Minimum="0" Maximum="16" Value="{Binding AirBufferChunks}" Height="34" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="34">
+                        <CheckBox Classes="switch" IsChecked="{Binding KillLayer}" />
+                        <TextBlock Text="Защитный слой внизу" VerticalAlignment="Center" />
+                        <TextBox Classes="mono" Width="76" Text="{Binding KillLayerThickness}"
+                                 IsReadOnly="True" IsVisible="{Binding KillLayer}" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Classes="primary" Content="Создать мир" Command="{Binding CreateCommand}" />
+                        <Button Content="Отмена" Command="{Binding CancelCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Из шаблона -->
+            <Border Grid.Row="2" Classes="card" IsVisible="{Binding !ShowCustomForm}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Создание мира из шаблона" />
+                    <Border Classes="rowline">
+                        <TextBlock Text="{Binding TemplateRowText}"
+                                   FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Classes="sub" Text="{Binding TemplateDescription}" TextWrapping="Wrap" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Имя нового мира (будет создан из шаблона)" />
+                        <TextBox Text="{Binding WorldName}" PlaceholderText="my_world_template" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Classes="primary" Content="Создать из шаблона" Command="{Binding CreateCommand}" />
+                        <Button Content="Отмена" Command="{Binding CancelCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Row="3" Classes="card" IsVisible="{Binding HasStatus}">
+                <TextBlock Classes="sub" Text="{Binding Status}" TextWrapping="Wrap" />
+            </Border>
+
+        </Grid>
+    </ScrollViewer>
+</UserControl>

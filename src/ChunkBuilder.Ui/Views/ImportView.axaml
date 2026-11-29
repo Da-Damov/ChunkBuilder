@@ -1,0 +1,91 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             x:Class="ChunkBuilder.Views.ImportView"
+             x:DataType="vm:ImportViewModel">
+
+    <ScrollViewer Classes="page">
+        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,Auto"
+              MaxWidth="1180" HorizontalAlignment="Stretch">
+
+            <!-- Центральный чанк -->
+            <Border Grid.Row="0" Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Разместить (центральный чанк)" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Целевой мир" />
+                        <Border Classes="rowline" IsVisible="{Binding HasWorld}">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                <TextBlock Grid.Column="0" Text="📁" FontSize="17" />
+                                <TextBlock Grid.Column="1" Classes="mono" Text="{Binding WorldPath}"
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <Button Grid.Column="2" Content="Выбрать папку…" Padding="12,0"
+                                        Command="{Binding OpenWorldPickerCommand}" />
+                            </Grid>
+                        </Border>
+                        <Border Classes="callout err" IsVisible="{Binding !HasWorld}">
+                            <StackPanel Spacing="8">
+                                <TextBlock TextWrapping="Wrap"
+                                           Text="⚠️ Мир не выбран. Выберите папку мира." />
+                                <Button Content="Выбрать папку…" Padding="12,0" HorizontalAlignment="Left"
+                                        Command="{Binding OpenWorldPickerCommand}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="Укажите координаты центрального чанка, относительно которого будет размещена постройка." />
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                        <StackPanel Grid.Column="0" Spacing="6">
+                            <TextBlock Classes="field-label" Text="X" />
+                            <NumericUpDown Classes="mono" Value="{Binding CenterX, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Y" />
+                            <NumericUpDown Classes="mono" Value="{Binding CenterY, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Z" />
+                            <NumericUpDown Classes="mono" Value="{Binding CenterZ, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Выбранный файл -->
+            <Border Grid.Row="1" Classes="card" IsVisible="{Binding HasFile}">
+                <Border Classes="callout ok">
+                    <TextBlock TextWrapping="Wrap" Text="{Binding FileInfoText}" />
+                </Border>
+            </Border>
+
+            <!-- Файл импорта -->
+            <Border Grid.Row="2" Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="h2" Text="Файл импорта" />
+                    <Border Name="DropZone" Classes="dropzone" HorizontalAlignment="Stretch"
+                            Cursor="Hand" Tapped="OnDropZoneTapped">
+                        <StackPanel Spacing="4" HorizontalAlignment="Center">
+                            <TextBlock Text="⤓ Перетащите файл .bsbuild сюда" HorizontalAlignment="Center"
+                                       IsVisible="{Binding AllowDropFiles}" />
+                            <TextBlock Classes="sub" Text="или" HorizontalAlignment="Center"
+                                       IsVisible="{Binding AllowDropFiles}" />
+                            <TextBlock Classes="sub" Text="Нажмите для выбора файла" HorizontalAlignment="Center" />
+                            <TextBlock Classes="sub" Text="Выберите файл .bsbuild из хранилища"
+                                       HorizontalAlignment="Center" IsVisible="{Binding !AllowDropFiles}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Запуск -->
+            <Border Grid.Row="3" Classes="card">
+                <StackPanel Spacing="8">
+                    <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
+                            Command="{Binding StartCommand}" />
+                    <TextBlock Classes="sub" Text="{Binding Status}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+        </Grid>
+    </ScrollViewer>
+</UserControl>

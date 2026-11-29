@@ -1,0 +1,195 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
+             xmlns:controls="using:ChunkBuilder.Views.Controls"
+             xmlns:core="using:ChunkBuilder"
+             x:Class="ChunkBuilder.Views.WorldPickerView"
+             x:DataType="vm:WorldPickerViewModel">
+
+    <ScrollViewer Classes="page">
+        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+              MaxWidth="1180" HorizontalAlignment="Stretch">
+
+            <!-- Мир -->
+            <Border Grid.Row="0" Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Мир" IsVisible="{Binding HasWorld}" />
+                    <Border Classes="rowline" IsVisible="{Binding HasWorld}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <TextBlock Grid.Column="0" Classes="mono" Text="{Binding WorldPath}"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Content="Сменить" Padding="12,0"
+                                    Command="{Binding OpenWorldPickerCommand}" />
+                        </Grid>
+                    </Border>
+                    <StackPanel Spacing="14" HorizontalAlignment="Center" IsVisible="{Binding !HasWorld}">
+                        <TextBlock Text="🗂" FontSize="44" HorizontalAlignment="Center" />
+                        <TextBlock Text="Мир не выбран" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        <TextBlock Classes="sub" TextWrapping="Wrap" HorizontalAlignment="Center"
+                                   Text="Выберите папку мира вручную — автопоиск отключён." />
+                        <Button Classes="primary" Content="Выбрать папку мира…"
+                                HorizontalAlignment="Center" Command="{Binding OpenWorldPickerCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Действие -->
+            <Border Grid.Row="1" Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Действие" />
+                    <Border Classes="segwrap">
+                        <UniformGrid Rows="1">
+                            <ToggleButton Classes="seg" Content="Заполнить"
+                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Fill}"
+                                          Command="{Binding SelectOperationCommand}"
+                                          CommandParameter="{x:Static models:OperationKind.Fill}" />
+                            <ToggleButton Classes="seg" Content="Вырезать"
+                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Cut}"
+                                          Command="{Binding SelectOperationCommand}"
+                                          CommandParameter="{x:Static models:OperationKind.Cut}" />
+                            <ToggleButton Classes="seg" Content="Экспорт .bsbuild"
+                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}"
+                                          Command="{Binding SelectOperationCommand}"
+                                          CommandParameter="{x:Static models:OperationKind.Export}" />
+                            <ToggleButton Classes="seg last" Content="Копировать мир→мир"
+                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Copy}"
+                                          Command="{Binding SelectOperationCommand}"
+                                          CommandParameter="{x:Static models:OperationKind.Copy}" />
+                        </UniformGrid>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Диапазон чанков -->
+            <Border Grid.Row="2" Classes="card">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                        <TextBlock Grid.Column="0" Classes="h2" Text="Диапазон чанков" VerticalAlignment="Center" />
+                        <Border Grid.Column="1" Classes="badge mono">
+                            <TextBlock Text="{Binding ChunkCountText}" />
+                        </Border>
+                    </Grid>
+                    <controls:ChunkRangePicker />
+                </StackPanel>
+            </Border>
+
+            <!-- Блок (только заполнение) -->
+            <Border Grid.Row="3" Classes="card"
+                    IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Fill}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Блок" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Тип блока" />
+                        <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding DesignBlocks}" SelectedItem="{Binding SelectedBlock, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate DataType="core:BlockEntry">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Spacing="6" IsVisible="{Binding !IsAir}">
+                        <TextBlock Classes="field-label" Text="Параметр data (0–15)" />
+                        <NumericUpDown Classes="mono" Minimum="0" Maximum="15"
+                                       HorizontalAlignment="Left" MaxWidth="120"
+                                       Value="{Binding DataValue, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Spacing="6" IsVisible="{Binding IsAir}">
+                        <TextBlock Classes="field-label" Text="Режим освещения (вместо data)" />
+                        <Border Classes="segwrap">
+                            <UniformGrid Rows="1">
+                                <ToggleButton Classes="seg" Content="Сохранить"
+                                              IsChecked="{Binding LightMode, Converter={StaticResource EnumToBool}, ConverterParameter=Keep}"
+                                              Command="{Binding SelectLightModeCommand}"
+                                              CommandParameter="{x:Static models:AirLightMode.Keep}" />
+                                <ToggleButton Classes="seg" Content="Пересчитать"
+                                              IsChecked="{Binding LightMode, Converter={StaticResource EnumToBool}, ConverterParameter=Recalculate}"
+                                              Command="{Binding SelectLightModeCommand}"
+                                              CommandParameter="{x:Static models:AirLightMode.Recalculate}" />
+                                <ToggleButton Classes="seg last" Content="Ночь"
+                                              IsChecked="{Binding LightMode, Converter={StaticResource EnumToBool}, ConverterParameter=Night}"
+                                              Command="{Binding SelectLightModeCommand}"
+                                              CommandParameter="{x:Static models:AirLightMode.Night}" />
+                            </UniformGrid>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Контейнеры (вырезать / экспорт / копировать) -->
+            <Border Grid.Row="4" Classes="card"
+                    IsVisible="{Binding HasContainers}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Контейнеры в диапазоне" />
+                    <ItemsControl Name="ContainerItems" ItemsSource="{Binding Containers}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:ContainerEntry">
+                                <Border Classes="rowline">
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+                                        <TextBlock Grid.Column="0" Text="{Binding Icon}" FontSize="17" />
+                                        <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Title}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="2" Classes="sub" Text="{Binding Summary}"
+                                                   VerticalAlignment="Center" />
+                                        <Button Grid.Column="3" Content="Правка" Padding="12,0"
+                                                Command="{Binding #ContainerItems.DataContext.EditContainerCommand}"
+                                                CommandParameter="{Binding}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="Правка содержимого — списком; поблочная правка мира недоступна." />
+                    <Button Classes="ghost" Content="Открыть список сундуков и табличек"
+                            Command="{Binding OpenContainersCommand}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Экспорт -->
+            <Border Grid.Row="5" Classes="card"
+                    IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}">
+                <StackPanel Spacing="10">
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Имя файла .bsbuild" />
+                        <TextBox Classes="mono" Text="{Binding ExportFileName}" />
+                    </StackPanel>
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="Core экспортирует data блоков из исходных .chunk; отдельный переключатель в контракте отсутствует." />
+                    <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
+                            IsEnabled="{Binding HasWorld}" Command="{Binding StartOperationCommand}"
+                            CommandParameter="{x:Static models:OperationKind.Export}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Копирование -->
+            <Border Grid.Row="6" Classes="card"
+                    IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Copy}">
+                <StackPanel Spacing="10">
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Мир-приёмник" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <TextBlock Grid.Column="0" Classes="mono" Text="{Binding TargetWorldPath}"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Content="Выбрать мир…" Padding="12,0"
+                                    Command="{Binding PickTargetWorldCommand}" />
+                        </Grid>
+                    </StackPanel>
+                    <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
+                            IsEnabled="{Binding HasWorld}" Command="{Binding StartOperationCommand}"
+                            CommandParameter="{x:Static models:OperationKind.Copy}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Запуск заполнения / вырезания -->
+            <Border Grid.Row="7" Classes="card"
+                    IsVisible="{Binding IsFillOrCut}">
+                <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
+                        IsEnabled="{Binding HasWorld}" Command="{Binding StartOperationCommand}"
+                        CommandParameter="{Binding SelectedOperation}" />
+            </Border>
+
+        </Grid>
+    </ScrollViewer>
+</UserControl>
