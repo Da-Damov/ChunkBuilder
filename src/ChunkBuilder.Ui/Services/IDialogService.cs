@@ -22,8 +22,20 @@ public interface IDialogService
     /// <summary>Поток .bsbuild для Android SAF, когда TryGetLocalPath() вернул null.</summary>
     Task<Stream?> PickFileStreamAsync(string title, CancellationToken ct);
 
+    /// <summary>Поток выбранного файла с заданным фильтром (например, *.zip для мира).</summary>
+    Task<Stream?> PickFileStreamAsync(string title, string filterPattern, CancellationToken ct);
+
     /// <summary>Поток для сохранения .bsbuild через SAF.</summary>
     Task<Stream?> SaveFileStreamAsync(string suggestedName, CancellationToken ct);
+
+    /// <summary>
+    /// Папка мира через SAF. Если локального пути нет, файлы копируются в приватный
+    /// каталог через IStorageFile/IStorageFolder и возвращается этот локальный путь.
+    /// </summary>
+    Task<string?> ImportWorldFolderAsync(string title, CancellationToken ct);
+
+    /// <summary>Поток для сохранения архива мира (zip) через SAF.</summary>
+    Task<Stream?> SaveWorldArchiveStreamAsync(string suggestedName, CancellationToken ct);
 
     /// <summary>Выбор мира из недавних Core-записей или через StorageProvider.</summary>
     Task<string?> PickWorldAsync(string title, IReadOnlyList<RecentWorldRow> recents, CancellationToken ct);

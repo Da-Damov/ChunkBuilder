@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Windows.Input;
 using ChunkBuilder.Models;
 
@@ -5,18 +6,23 @@ namespace ChunkBuilder.ViewModels;
 
 /// <summary>
 /// Вкладка «Создать» в стиле макета. Данные и операции полностью делегируются
-/// CreateViewModel/Core; здесь только представление для XAML и список шаблонов-заглушка
-/// до появления WorldTemplatesService.ListTemplates() в Core.
+/// CreateViewModel/Core; здесь только представление для XAML. Список шаблонов берётся
+/// из Core WorldTemplatesService; «Свой» — служебный пункт без шаблона.
 /// </summary>
 public sealed class WorldCreatorViewModel : ViewModelBase
 {
     readonly CreateViewModel inner;
+    readonly WorldTemplateOption customOption = new(
+        "Свой", "Без шаблона: мета-файлы задаются вручную.", true);
     WorldTemplateOption? selectedTemplateOption;
 
     public WorldCreatorViewModel(CreateViewModel inner)
     {
         this.inner = inner;
-        selectedTemplateOption = TemplateOptions[0];
+        TemplateOptions.Add(customOption);
+        SelectedTemplateOption = customOption;
+        ReloadTemplates();
+
         inner.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName is null)
@@ -32,32 +38,32 @@ public sealed class WorldCreatorViewModel : ViewModelBase
                 OnPropertyChanged(nameof(HasMeta));
             if (args.PropertyName == nameof(CreateViewModel.CanApply))
                 OnPropertyChanged(nameof(CanApply));
+            if (args.PropertyName == nameof(CreateViewModel.CoreTemplates))
+                ReloadTemplates();
+            if (args.PropertyName == nameof(CreateViewModel.HasCurrentSpawn))
+                OnPropertyChanged(nameof(HasCurrentSpawn));
+            if (args.PropertyName == nameof(CreateViewModel.CurrentSpawnText))
+                OnPropertyChanged(nameof(CurrentSpawnText));
         };
+        inner.TemplatesChanged += ReloadTemplates;
         inner.CancelRequested += () => CancelRequested?.Invoke();
     }
 
     public event Action? CancelRequested;
 
-    /// <summary>
-    /// «Свой» — не шаблон, а служебный пункт. Остальные пункты появились бы из Core
-    /// WorldTemplatesService.ListTemplates(), которого в текущем контракте нет.
-    /// </summary>
-    public IReadOnlyList<WorldTemplateOption> TemplateOptions { get; } = new[]
-    {
-        new WorldTemplateOption("Свой", "Без шаблона: мета-файлы задаются вручную.", true)
-    };
+    public ObservableCollection<WorldTemplateOption> TemplateOptions { get; } = new();
 
     public WorldTemplateOption? SelectedTemplateOption
     {
         get => selectedTemplateOption;
         set
         {
-            if (SetProperty(ref selectedTemplateOption, value))
-            {
-                OnPropertyChanged(nameof(ShowCustomForm));
-                OnPropertyChanged(nameof(TemplateRowText));
-                OnPropertyChanged(nameof(TemplateDescription));
-            }
+            if (!SetProperty(ref selectedTemplateOption, value))
+                return;
+            OnPropertyChanged(nameof(ShowCustomForm));
+            OnPropertyChanged(nameof(TemplateRowText));
+            OnPropertyChanged(nameof(TemplateDescription));
+            inner.ApplyTemplate(value?.Core);
         }
     }
 
@@ -67,6 +73,9 @@ public sealed class WorldCreatorViewModel : ViewModelBase
     public ICommand ApplyCommand => inner.ApplyCommand;
     public ICommand CancelCommand => inner.CancelCommand;
     public ICommand PickWorldFolderCommand => inner.PickWorldFolderCommand;
+    public ICommand ImportArchiveCommand => inner.ImportArchiveCommand;
+    public ICommand ExportArchiveCommand => inner.ExportArchiveCommand;
+    public ICommand UseCurrentSpawnCommand => inner.UseCurrentSpawnCommand;
     public ICommand SelectModeCommand => inner.SelectModeCommand;
 
     public string WorldFolder { get => inner.WorldFolder; set => inner.WorldFolder = value; }
@@ -79,6 +88,8 @@ public sealed class WorldCreatorViewModel : ViewModelBase
     public int SpawnX { get => inner.SpawnX; set => inner.SpawnX = value; }
     public int SpawnY { get => inner.SpawnY; set => inner.SpawnY = value; }
     public int SpawnZ { get => inner.SpawnZ; set => inner.SpawnZ = value; }
+    public bool HasCurrentSpawn => inner.HasCurrentSpawn;
+    public string CurrentSpawnText => inner.CurrentSpawnText;
     public string TimeText { get => inner.TimeText; set => inner.TimeText = value; }
     public int Beds { get => inner.Beds; set => inner.Beds = value; }
     public int Plants { get => inner.Plants; set => inner.Plants = value; }
@@ -102,7 +113,41 @@ public sealed class WorldCreatorViewModel : ViewModelBase
     public bool IsBusy => inner.IsBusy;
     public bool CanApply => inner.CanApply;
     public bool IsAndroid => inner.IsAndroid;
+    public bool IsDesktop => !IsAndroid;
 
     public void SetWorldFolder(string path) => inner.SetWorldFolder(path);
     public void Refresh() => inner.Refresh();
+
+    void ReloadTemplates()
+    {
+        string? selectedName = selectedTemplateOption?.Name;
+        List<WorldTemplateOption> options = new() { customOption };
+        foreach (TemplateInfo template in inner.CoreTemplates)
+            options.Add(new WorldTemplateOption(template.Name, Describe(template), false, template));
+
+        TemplateOptions.Clear();
+        foreach (WorldTemplateOption option in options)
+            TemplateOptions.Add(option);
+
+        WorldTemplateOption? next = options.FirstOrDefault(o =>
+            string.Equals(o.Name, selectedName, StringComparison.Ordinal)) ?? customOption;
+        if (!ReferenceEquals(SelectedTemplateOption, next))
+            SelectedTemplateOption = next;
+        else
+        {
+            OnPropertyChanged(nameof(TemplateRowText));
+            OnPropertyChanged(nameof(TemplateDescription));
+        }
+    }
+
+    /// <summary>Подписи шаблона собираются из Core-полей; новые шаблоны не выдумываются.</summary>
+    static string Describe(TemplateInfo template)
+    {
+        string buffer = template.BufferChunks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string layer = template.HasKillLayer ? "защитный слой: есть" : "защитный слой: нет";
+        string mode = string.IsNullOrWhiteSpace(template.Mode) ? "режим не задан" : "режим: " + template.Mode;
+        return string.IsNullOrWhiteSpace(template.Description)
+            ? mode + "; буфер: " + buffer + "; " + layer
+            : template.Description + "\n" + mode + "; буфер: " + buffer + "; " + layer;
+    }
 }

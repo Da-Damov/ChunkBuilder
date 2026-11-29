@@ -16,6 +16,7 @@ public sealed class AppServices
             : new DataPaths(configuredRoot);
 
         RecentWorlds = new RecentWorldsService(ConfigPaths, Settings);
+        Templates = new WorldTemplatesService(ConfigPaths, Settings);
         ApplyDataPaths();
         Meta = new WorldMetaService(DataPaths);
         DataPaths.EnsureCreated();
@@ -26,6 +27,7 @@ public sealed class AppServices
     public ConfigPaths ConfigPaths { get; }
     public SettingsService Settings { get; }
     public RecentWorldsService RecentWorlds { get; }
+    public WorldTemplatesService Templates { get; }
     public DataPaths DataPaths { get; private set; }
     public BackupService Backups { get; private set; } = null!;
     public RestoreService Restore { get; private set; } = null!;

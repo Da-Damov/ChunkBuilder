@@ -19,6 +19,8 @@ public sealed class CreateViewModel : ViewModelBase
     OperationRunner? attachedRunner;
     OperationPlan? previewPlan;
     OperationResult? lastResult;
+    HudPoint? currentSpawnHud;
+    List<TemplateInfo> coreTemplates;
     bool isBusy;
     string worldFolder = string.Empty;
     string worldName = string.Empty;
@@ -41,11 +43,15 @@ public sealed class CreateViewModel : ViewModelBase
 
         Modes = Enum.GetValues<WorldMode>().ToList();
         LightingModes = AirLights.All.Select(light => light.Name).ToList();
+        coreTemplates = services.Templates.ListTemplates();
 
         PreviewCommand = new RelayCommand(BuildPreview, () => !isBusy);
         ApplyCommand = new AsyncRelayCommand(ApplyAsync, () => CanApply);
         CancelCommand = new RelayCommand(() => CancelRequested?.Invoke());
         PickWorldFolderCommand = new RelayCommand(() => WorldFolderPickRequested?.Invoke());
+        ImportArchiveCommand = new AsyncRelayCommand(ImportArchiveAsync, () => !isBusy);
+        ExportArchiveCommand = new AsyncRelayCommand(ExportArchiveAsync, () => !isBusy && HasWorldFolder);
+        UseCurrentSpawnCommand = new RelayCommand(UseCurrentSpawn, () => HasCurrentSpawn && !isBusy);
         SelectModeCommand = new RelayCommand<WorldMode?>(value =>
         {
             if (value is WorldMode selected) Mode = selected;
@@ -54,6 +60,7 @@ public sealed class CreateViewModel : ViewModelBase
         LoadSettings();
         AttachRunner();
         services.Settings.SettingsChanged += OnSettingsChanged;
+        services.Templates.TemplatesChanged += OnTemplatesChanged;
         status = "Укажите папку мира и seed, затем нажмите «Предпросмотр».";
     }
 
@@ -64,15 +71,22 @@ public sealed class CreateViewModel : ViewModelBase
     public event Action? ProgressFinished;
     public event Action? OperationCompleted;
     public event Action<string>? ToastRequested;
+    public event Action? TemplatesChanged;
 
     public ICommand PreviewCommand { get; }
     public ICommand ApplyCommand { get; }
     public ICommand CancelCommand { get; }
     public ICommand PickWorldFolderCommand { get; }
+    public ICommand ImportArchiveCommand { get; }
+    public ICommand ExportArchiveCommand { get; }
+    public ICommand UseCurrentSpawnCommand { get; }
     public ICommand SelectModeCommand { get; }
 
     public IReadOnlyList<WorldMode> Modes { get; }
     public IReadOnlyList<string> LightingModes { get; }
+
+    /// <summary>Каталог шаблонов Core; служебный пункт «Свой» добавляет представление.</summary>
+    public IReadOnlyList<TemplateInfo> CoreTemplates => coreTemplates;
 
     public string WorldFolder
     {
@@ -83,6 +97,7 @@ public sealed class CreateViewModel : ViewModelBase
             if (!SetProperty(ref worldFolder, normalized))
                 return;
             OnPropertyChanged(nameof(HasWorldFolder));
+            ((AsyncRelayCommand)ExportArchiveCommand).NotifyCanExecuteChanged();
             InvalidatePreview();
             LoadMeta();
         }
@@ -228,6 +243,12 @@ public sealed class CreateViewModel : ViewModelBase
 
     public bool HasStatus => status.Length > 0;
 
+    public bool HasCurrentSpawn => currentSpawnHud.HasValue;
+
+    public string CurrentSpawnText => currentSpawnHud is { } hud
+        ? $"HUD (X, Y, Z): {hud.ScreenX}, {hud.ScreenY}, {hud.ScreenZ}"
+        : string.Empty;
+
     public bool IsBusy
     {
         get => isBusy;
@@ -237,6 +258,9 @@ public sealed class CreateViewModel : ViewModelBase
                 return;
             ((RelayCommand)PreviewCommand).NotifyCanExecuteChanged();
             ((AsyncRelayCommand)ApplyCommand).NotifyCanExecuteChanged();
+            ((AsyncRelayCommand)ImportArchiveCommand).NotifyCanExecuteChanged();
+            ((AsyncRelayCommand)ExportArchiveCommand).NotifyCanExecuteChanged();
+            ((RelayCommand)UseCurrentSpawnCommand).NotifyCanExecuteChanged();
         }
     }
 
@@ -251,9 +275,33 @@ public sealed class CreateViewModel : ViewModelBase
         WorldName = string.IsNullOrWhiteSpace(path) ? string.Empty : WorldPaths.WorldName(path);
     }
 
-    /// <summary>Перечитать настройки и текущие мета-файлы после смены мира/операции.</summary>
+    /// <summary>Применить мета-настройки шаблона из Core. chank-генерации нет.</summary>
+    public void ApplyTemplate(TemplateInfo? template)
+    {
+        if (template is null)
+            return;
+        if (WorldMetaReader.IsValidMode(template.Mode)
+            && Enum.TryParse(template.Mode, ignoreCase: true, out WorldMode parsed))
+            Mode = parsed;
+        BufferChunks = Math.Clamp(template.BufferChunks, 0, WorldTemplatesService.MaxBufferChunks);
+        KillLayerEnabled = template.HasKillLayer;
+        Status = "Шаблон «" + template.Name + "»: режим/буфер/слой применены. Seed и спавн задайте вручную.";
+    }
+
+    public void UseCurrentSpawn()
+    {
+        if (currentSpawnHud is not { } hud)
+            return;
+        SpawnX = hud.ScreenX;
+        SpawnY = hud.ScreenY;
+        SpawnZ = hud.ScreenZ;
+        Status = "Спавн подставлен из last.pos через Core (HUD → мир).";
+    }
+
+    /// <summary>Перечитать настройки, каталог шаблонов и мета-файлы после смены мира/операции.</summary>
     public void Refresh()
     {
+        services.Templates.Refresh();
         LoadSettings();
         AttachRunner();
         LoadMeta();
@@ -319,7 +367,6 @@ public sealed class CreateViewModel : ViewModelBase
         }
 
         OperationPlan plan = previewPlan;
-        string folder = worldFolder;
         IsBusy = true;
         Status = "Запись мета-файлов…";
         ProgressStarted?.Invoke("Мета-файлы мира", Math.Max(1, plan.ActionableCount));
@@ -332,7 +379,7 @@ public sealed class CreateViewModel : ViewModelBase
         try
         {
             OperationResult result = await Task.Run(
-                () => services.Meta.ApplyMetaEdit(folder, edit, ct, progress), ct);
+                () => services.Meta.ApplyMetaEdit(plan, edit, ct, progress), ct);
 
             Status = result.Status == "ok"
                 ? "Мета-файлы записаны: " + result.Written.ToString(CultureInfo.InvariantCulture) + " файл(ов)."
@@ -359,6 +406,105 @@ public sealed class CreateViewModel : ViewModelBase
             IsBusy = false;
             ProgressFinished?.Invoke();
         }
+    }
+
+    /// <summary>Android SAF: архив .zip → приватный каталог → обычный путь для Core.</summary>
+    async Task ImportArchiveAsync()
+    {
+        if (isBusy)
+            return;
+
+        Stream? stream = await dialogs.PickFileStreamAsync("Архив мира (.zip)", "*.zip",
+            CancellationToken.None);
+        if (stream is null)
+            return;
+
+        IsBusy = true;
+        Status = "Распаковка архива мира…";
+        ProgressStarted?.Invoke("Импорт мира из архива", 1);
+        CancellationToken ct = tokenProvider();
+        var progress = new Progress<OperationProgress>(ReportProgress);
+        string root = WorldWorkspace.CreateImportRoot("world");
+
+        try
+        {
+            await using (stream)
+            {
+                await Task.Run(
+                    () => WorldTransfer.UnpackFromStream(stream, root, false, progress, ct), ct);
+            }
+            SetWorldFolder(root);
+            Status = "Мир распакован в приватный каталог: " + root;
+            ToastRequested?.Invoke("Архив мира распакован.");
+            OperationCompleted?.Invoke();
+        }
+        catch (OperationCanceledException)
+        {
+            Status = "Распаковка отменена.";
+            ToastRequested?.Invoke(Status);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Status = "Ошибка распаковки: " + ex.Message;
+            ToastRequested?.Invoke(Status);
+        }
+        finally
+        {
+            IsBusy = false;
+            ProgressFinished?.Invoke();
+        }
+    }
+
+    async Task ExportArchiveAsync()
+    {
+        if (isBusy || !HasWorldFolder)
+            return;
+
+        string folder = worldFolder;
+        Stream? stream = await dialogs.SaveWorldArchiveStreamAsync(
+            WorldPaths.WorldName(folder) + ".zip", CancellationToken.None);
+        if (stream is null)
+            return;
+
+        IsBusy = true;
+        Status = "Упаковка мира в архив…";
+        ProgressStarted?.Invoke("Экспорт мира в архив", 1);
+        CancellationToken ct = tokenProvider();
+        var progress = new Progress<OperationProgress>(ReportProgress);
+
+        try
+        {
+            await using (stream)
+            {
+                WorldTransferResult result = await Task.Run(
+                    () => WorldTransfer.PackToStream(folder, stream, progress, ct), ct);
+                Status = "Архив записан: " + result.Files.ToString(CultureInfo.InvariantCulture)
+                         + " файл(ов), " + result.Bytes.ToString(CultureInfo.InvariantCulture) + " байт.";
+            }
+            ToastRequested?.Invoke("Архив мира записан.");
+        }
+        catch (OperationCanceledException)
+        {
+            Status = "Упаковка отменена.";
+            ToastRequested?.Invoke(Status);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Status = "Ошибка упаковки: " + ex.Message;
+            ToastRequested?.Invoke(Status);
+        }
+        finally
+        {
+            IsBusy = false;
+            ProgressFinished?.Invoke();
+        }
+    }
+
+    void OnTemplatesChanged(List<TemplateInfo> templates)
+    {
+        coreTemplates = templates;
+        OnPropertyChanged(nameof(CoreTemplates));
+        TemplatesChanged?.Invoke();
     }
 
     bool TryBuildEdit(out WorldMetaEdit edit, out string error)
@@ -453,13 +599,19 @@ public sealed class CreateViewModel : ViewModelBase
 
     void LoadMeta()
     {
+        currentSpawnHud = null;
         ExistingMetaText = string.Empty;
+        OnPropertyChanged(nameof(HasCurrentSpawn));
+        OnPropertyChanged(nameof(CurrentSpawnText));
+        ((RelayCommand)UseCurrentSpawnCommand).NotifyCanExecuteChanged();
         if (!Directory.Exists(worldFolder))
             return;
 
         try
         {
             WorldMetaInfo meta = services.Meta.ReadMeta(worldFolder);
+            // Перевод мировых осей в HUD делает Core (HudPoint.FromWorld).
+            currentSpawnHud = HudPoint.FromWorld(meta.SpawnWorldX, meta.SpawnWorldY, meta.SpawnWorldZ);
             ExistingMetaText = string.Join("\n", new[]
             {
                 "version: " + meta.Version,
@@ -467,6 +619,7 @@ public sealed class CreateViewModel : ViewModelBase
                 "seed: " + meta.Seed,
                 "time: " + meta.Time.ToString("R", CultureInfo.InvariantCulture),
                 "last.pos (мир XYZ): " + meta.SpawnWorldX + ", " + meta.SpawnWorldY + ", " + meta.SpawnWorldZ,
+                CurrentSpawnText,
                 "beds: " + meta.Beds.ToString(CultureInfo.InvariantCulture),
                 "Plants: " + meta.Plants.ToString(CultureInfo.InvariantCulture)
             });
@@ -477,7 +630,10 @@ public sealed class CreateViewModel : ViewModelBase
         {
             ExistingMetaText = "Не удалось прочитать мета-файлы: " + ex.Message;
         }
+        OnPropertyChanged(nameof(HasCurrentSpawn));
+        OnPropertyChanged(nameof(CurrentSpawnText));
         OnPropertyChanged(nameof(HasMeta));
+        ((RelayCommand)UseCurrentSpawnCommand).NotifyCanExecuteChanged();
     }
 
     void ClearPreview()

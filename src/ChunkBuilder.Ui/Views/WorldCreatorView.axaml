@@ -8,7 +8,7 @@
     <ScrollViewer Classes="page">
         <StackPanel MaxWidth="1180" HorizontalAlignment="Stretch">
 
-            <!-- Выбор шаблона: данные должны прийти из Core WorldTemplatesService.ListTemplates() -->
+            <!-- Выбор шаблона: данные приходят из Core WorldTemplatesService.ListTemplates() -->
             <Border Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Выбор шаблона" />
@@ -24,18 +24,20 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
+                        <TextBlock Classes="sub" Text="{Binding TemplateDescription}" TextWrapping="Wrap"
+                                   IsVisible="{Binding TemplateDescription}" />
                     </StackPanel>
                 </StackPanel>
             </Border>
 
-            <!-- Свой мир: только мета-файлы, генерации чанков нет -->
-            <Border Classes="card" IsVisible="{Binding ShowCustomForm}">
+            <!-- Только мета-файлы мира и настройки шаблона; генерации чанков нет -->
+            <Border Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Создание мета-файлов мира" />
 
                     <Border Classes="callout" IsVisible="{Binding IsAndroid}">
                         <TextBlock Classes="sub" TextWrapping="Wrap"
-                                   Text="На Android прямой доступ к папке игры не гарантирован: для копирования мира нужен WorldTransfer из Core." />
+                                   Text="На Android выберите папку через SAF или архив .zip: Core WorldTransfer распакует мир в приватный каталог. Готовый мир можно упаковать обратно в .zip." />
                     </Border>
 
                     <StackPanel Spacing="6">
@@ -45,7 +47,12 @@
                                      PlaceholderText="Папка выбирается пользователем" />
                             <Button Grid.Column="1" Content="Выбрать…" Command="{Binding PickWorldFolderCommand}" />
                         </Grid>
-                        <TextBlock Classes="sub" Text="Путь задаёт пользователь; приложение не ищет папки автоматически." />
+                        <TextBlock Classes="sub" Text="Путь задаёт пользователь; приложение не ищет папки автоматически. SAF на Android копируется в приватный каталог." />
+                        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsAndroid}">
+                            <Button Content="Архив .zip → мир" Command="{Binding ImportArchiveCommand}" />
+                            <Button Content="Мир → архив .zip" Command="{Binding ExportArchiveCommand}"
+                                    IsEnabled="{Binding HasWorldFolder}" />
+                        </StackPanel>
                     </StackPanel>
 
                     <StackPanel Spacing="6">
@@ -90,7 +97,12 @@
                             <NumericUpDown Grid.Column="1" Classes="mono" Value="{Binding SpawnY}" />
                             <NumericUpDown Grid.Column="2" Classes="mono" Value="{Binding SpawnZ}" />
                         </Grid>
-                        <TextBlock Classes="sub" Text="Core сам переведёт HUD-координаты в мировые оси last.pos." />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Classes="sub" Text="{Binding CurrentSpawnText}" VerticalAlignment="Center" />
+                            <Button Content="Взять из last.pos" Command="{Binding UseCurrentSpawnCommand}"
+                                    IsEnabled="{Binding HasCurrentSpawn}" />
+                        </StackPanel>
+                        <TextBlock Classes="sub" Text="Core переводит HUD-координаты в мировые оси last.pos." />
                     </StackPanel>
 
                     <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
@@ -152,19 +164,6 @@
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Текущие мета-файлы" />
                     <TextBlock Classes="mono" Text="{Binding ExistingMetaText}" TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
-
-            <!-- Зарезервировано под шаблоны из Core -->
-            <Border Classes="card" IsVisible="{Binding !ShowCustomForm}">
-                <StackPanel Spacing="8">
-                    <TextBlock Classes="h2" Text="Создание мира из шаблона" />
-                    <Border Classes="rowline">
-                        <TextBlock Text="{Binding TemplateRowText}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock Classes="sub" Text="{Binding TemplateDescription}" TextWrapping="Wrap" />
-                    <Button Classes="primary" Content="Создать из шаблона" IsEnabled="False" />
-                    <Button Content="Отмена" Command="{Binding CancelCommand}" />
                 </StackPanel>
             </Border>
 

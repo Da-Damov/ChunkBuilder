@@ -20,8 +20,7 @@ public static class ShellEventWiring
 
         shell.BackupDirectoryPickRequested += () => _ = PickFolderAsync(shell, "Папка бэкапов",
             path => shell.SettingsPage.BackupDirectory = path);
-        shell.CreateWorldFolderPickRequested += () => _ = PickFolderAsync(shell,
-            "Папка мира", path => shell.CreatePage.SetWorldFolder(path));
+        shell.CreateWorldFolderPickRequested += () => _ = PickWorldFolderAsync(shell);
     }
 
     private static async Task PickWorldAsync(MainWindowViewModel shell, string title, Action<string> apply)
@@ -31,7 +30,7 @@ public static class ShellEventWiring
         if (path is not null)
             apply(path);
         else if (OperatingSystem.IsAndroid())
-            shell.ShowToast("Локальный путь недоступен: для папки мира нужен WorldTransfer из Core.");
+            shell.ShowToast("Локальный путь недоступен: выберите папку через SAF или архив .zip.");
     }
 
     private static async Task PickImportAsync(MainWindowViewModel shell)
@@ -78,6 +77,15 @@ public static class ShellEventWiring
         if (path is not null)
             apply(path);
         else if (OperatingSystem.IsAndroid())
-            shell.ShowToast("Локальный путь недоступен: для папки нужен WorldTransfer из Core.");
+            shell.ShowToast("Локальный путь недоступен: выберите папку через SAF или архив .zip.");
+    }
+
+    private static async Task PickWorldFolderAsync(MainWindowViewModel shell)
+    {
+        // ImportWorldFolderAsync возвращает локальный путь и на Desktop, и на Android:
+        // SAF-дерево копируется в приватный каталог через IStorageFile/OpenReadAsync.
+        string? path = await shell.Dialogs.ImportWorldFolderAsync("Папка мира", CancellationToken.None);
+        if (path is not null)
+            shell.CreatePage.SetWorldFolder(path);
     }
 }

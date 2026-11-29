@@ -103,8 +103,8 @@ public sealed class AvaloniaDialogService : IDialogService
         if (folders.Count == 0)
             return null;
 
-        // Android SAF: локальный путь не гарантирован. Для импорта мира нужен WorldTransfer
-        // (копирование в приватный каталог), которого пока нет в Core.
+        // Для локальных путей возвращаем путь как есть. Для SAF используйте
+        // ImportWorldFolderAsync: он копирует дерево в приватный каталог через потоки.
         return folders[0].TryGetLocalPath();
     }
 
@@ -134,9 +134,16 @@ public sealed class AvaloniaDialogService : IDialogService
         return file?.TryGetLocalPath();
     }
 
-    public async Task<Stream?> PickFileStreamAsync(string title, CancellationToken ct)
+    public Task<Stream?> PickFileStreamAsync(string title, CancellationToken ct)
+        => PickFileStreamAsync(title, "*.bsbuild", "Архив построек", ct);
+
+    public async Task<Stream?> PickFileStreamAsync(string title, string filterPattern, CancellationToken ct)
+        => await PickFileStreamAsync(title, filterPattern, "Архив", ct);
+
+    async Task<Stream?> PickFileStreamAsync(string title, string filterPattern, string typeName,
+        CancellationToken ct)
     {
-        IStorageFile? file = await PickStorageFileAsync(title, "*.bsbuild");
+        IStorageFile? file = await PickStorageFileAsync(title, filterPattern, typeName);
         if (file is null)
             return null;
 
@@ -171,10 +178,92 @@ public sealed class AvaloniaDialogService : IDialogService
         return await file.OpenWriteAsync();
     }
 
+    public async Task<Stream?> SaveWorldArchiveStreamAsync(string suggestedName, CancellationToken ct)
+    {
+        IStorageProvider? storage = GetStorage();
+        if (storage is not { CanSave: true })
+            return null;
+
+        IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Экспорт мира в архив",
+            SuggestedFileName = suggestedName,
+            DefaultExtension = "zip",
+            FileTypeChoices = new[]
+            {
+                new FilePickerFileType("Архив мира") { Patterns = new[] { "*.zip" } }
+            }
+        });
+        if (file is null)
+            return null;
+
+        string? local = file.TryGetLocalPath();
+        return local is not null
+            ? new FileStream(local, FileMode.Create, FileAccess.Write, FileShare.None)
+            : await file.OpenWriteAsync();
+    }
+
+    public async Task<string?> ImportWorldFolderAsync(string title, CancellationToken ct)
+    {
+        IStorageProvider? storage = GetStorage();
+        if (storage is not { CanOpen: true })
+            return null;
+
+        IReadOnlyList<IStorageFolder> folders = await storage.OpenFolderPickerAsync(
+            new FolderPickerOpenOptions { Title = title, AllowMultiple = false });
+        if (folders.Count == 0)
+            return null;
+
+        IStorageFolder folder = folders[0];
+        string? local = folder.TryGetLocalPath();
+        if (local is not null && Directory.Exists(local))
+            return local;
+
+        // SAF: локального пути нет. Копируем дерево в приватный каталог через потоки,
+        // после чего Core работает с обычным локальным путём.
+        string root = WorldWorkspace.CreateImportRoot(folder.Name);
+        await CopyFolderAsync(folder, root, ct);
+        return root;
+    }
+
+    static async Task CopyFolderAsync(IStorageFolder source, string destination, CancellationToken ct)
+    {
+        await foreach (IStorageItem item in source.GetItemsAsync())
+        {
+            ct.ThrowIfCancellationRequested();
+            string name = SafeName(item.Name);
+            if (name.Length == 0)
+                continue;
+
+            string target = Path.Combine(destination, name);
+            if (item is IStorageFolder subfolder)
+            {
+                Directory.CreateDirectory(target);
+                await CopyFolderAsync(subfolder, target, ct);
+                continue;
+            }
+
+            if (item is IStorageFile file)
+            {
+                await using Stream input = await file.OpenReadAsync();
+                await using var output = new FileStream(target, FileMode.CreateNew,
+                    FileAccess.Write, FileShare.None);
+                await input.CopyToAsync(output, ct);
+            }
+        }
+    }
+
+    static string SafeName(string name)
+    {
+        string trimmed = Path.GetFileName(name?.Trim() ?? string.Empty);
+        return trimmed is "." or ".." ? string.Empty : trimmed;
+    }
+
     private static IStorageProvider? GetStorage() =>
         Owner is null ? null : TopLevel.GetTopLevel(Owner)?.StorageProvider;
 
-    private async Task<IStorageFile?> PickStorageFileAsync(string title, string filterPattern)
+    private async Task<IStorageFile?> PickStorageFileAsync(string title, string filterPattern,
+        string typeName = "Архив построек")
     {
         IStorageProvider? storage = GetStorage();
         if (storage is not { CanOpen: true })
@@ -186,7 +275,7 @@ public sealed class AvaloniaDialogService : IDialogService
             AllowMultiple = false,
             FileTypeFilter = new[]
             {
-                new FilePickerFileType("Архив построек") { Patterns = new[] { filterPattern } }
+                new FilePickerFileType(typeName) { Patterns = new[] { filterPattern } }
             }
         });
 
