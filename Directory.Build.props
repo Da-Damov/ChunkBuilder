@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    Системный ANDROID_HOME может быть read-only. Если в домашнем каталоге установлен
+    локальный SDK, используем его для всех проектов с target net11.0-android.
+    Явный -p:AndroidSdkDirectory=... всегда имеет приоритет.
+  -->
+  <PropertyGroup Condition="'$(AndroidSdkDirectory)' == '' and Exists('$(HOME)/.android-sdk')">
+    <AndroidSdkDirectory>$(HOME)/.android-sdk</AndroidSdkDirectory>
+  </PropertyGroup>
+</Project>
