@@ -49,6 +49,7 @@ internal static class Program
                 "restore" => RunRestore(rest),
                 "sign" => RunSign(rest),
                 "chest" => RunChest(rest),
+                "world" => RunWorld(rest),
                 "config" => RunConfig(rest),
                 "recent" => RunRecent(rest),
                 "-h" or "--help" or "help" => PrintHelp(),
@@ -103,7 +104,11 @@ internal static class Program
         "  chest show --world <dir> [--at \"(X, Y, Z)\" | --x N --y N --z N] [--json]\n" +
         "  chest create|add|set|remove --world <dir> [--at \"(X, Y, Z)\" | --x N --y N --z N]\n" +
         "      [--name <text> --data 0..255 --count 0..4294967295] [--slot N] [--yes] [--dry-run] [--json]\n" +
-        "  chest verify --world <dir> [--json]\n" +
+        "  world meta show --world <dir> [--json]\n" +
+        "  world meta set --world <dir> [--mode Story|Survival|Hardcore|Exploring]\n" +
+        "      [--seed <text>] [--time <float>] [--spawn-x N --spawn-y N --spawn-z N]\n" +
+        "      [--set-version 2] [--beds N] [--plants N] [--force-unknown-meta]\n" +
+        "      [--dry-run] [--yes] [--json]\n" +
         "  chunk-info --file <path> [--json]\n" +
         "  config get --key <name> [--json]\n" +
         "  config set --key <name> --value <text> [--json]\n" +
@@ -1705,6 +1710,293 @@ internal static class Program
         return 0;
     }
 
+    // ---------------------------------------------------------------- world meta
+
+    static int RunWorld(string[] args)
+    {
+        if (args.Length == 0)
+            return ArgError("Использование: world <meta> ...");
+        string sub = args[0];
+        if (!string.Equals(sub, "meta", StringComparison.OrdinalIgnoreCase))
+            return ArgError("Неизвестная подкоманда world: " + sub);
+        string[] rest = args[1..];
+        if (rest.Length == 0)
+            return ArgError("Использование: world meta <show|set> ...");
+
+        string action = rest[0];
+        return action switch
+        {
+            "show" => RunWorldMetaShow(rest[1..]),
+            "set" => RunWorldMetaSet(rest[1..]),
+            _ => ArgError("Неизвестная подкоманда world meta: " + action)
+        };
+    }
+
+    static int RunWorldMetaShow(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null) return ArgError(parseError);
+        Flags f = flags!;
+
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrWhiteSpace(worldArg)) return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+        if (!Directory.Exists(world))
+            return Fail(f.Has("--json"), "world/meta/show", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        WorldMetaReadResult read = WorldMetaReader.Read(world);
+        WorldMetaInfo meta = read.Info;
+        sw.Stop();
+
+        if (f.Has("--json"))
+        {
+            var output = new
+            {
+                schemaVersion = 1,
+                ok = true,
+                command = "world/meta/show",
+                exitCode = 0,
+                world,
+                meta = new
+                {
+                    version = meta.Version,
+                    mode = meta.Mode,
+                    seed = meta.Seed,
+                    time = meta.Time,
+                    spawnWorldX = meta.SpawnWorldX,
+                    spawnWorldY = meta.SpawnWorldY,
+                    spawnWorldZ = meta.SpawnWorldZ,
+                    beds = meta.Beds,
+                    plants = meta.Plants,
+                    warnings = meta.Warnings,
+                    invalidFields = meta.InvalidFields
+                },
+                files = read.Files.Select(item => new
+                {
+                    field = item.Field,
+                    path = item.Path,
+                    size = item.Size,
+                    exists = item.Exists,
+                    valid = item.Valid,
+                    invalidSize = item.InvalidSize,
+                    value = item.Value,
+                    error = item.Error
+                }).ToList(),
+                durationMs = sw.ElapsedMilliseconds
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("version: " + meta.Version);
+            Console.WriteLine("mode: " + meta.Mode);
+            Console.WriteLine("seed: " + meta.Seed);
+            Console.WriteLine("time: " + meta.Time.ToString("R", CultureInfo.InvariantCulture));
+            Console.WriteLine("last.pos (мир XYZ): " + meta.SpawnWorldX + ", " + meta.SpawnWorldY + ", " + meta.SpawnWorldZ);
+            Console.WriteLine("beds: " + meta.Beds.ToString(CultureInfo.InvariantCulture));
+            Console.WriteLine("Plants: " + meta.Plants.ToString(CultureInfo.InvariantCulture));
+            foreach (WorldMetaFileState item in read.Files)
+                Console.WriteLine("  " + item.Field + ": " + item.Size.ToString(CultureInfo.InvariantCulture)
+                                  + " байт, valid " + item.Valid);
+            foreach (string warning in meta.Warnings)
+                Console.WriteLine("warning: " + warning);
+            foreach (string invalid in meta.InvalidFields)
+                Console.WriteLine("invalid: " + invalid);
+        }
+
+        return 0;
+    }
+
+    static bool TryWorldMetaEdit(Flags f, out WorldMetaEdit edit, out string? error)
+    {
+        edit = new WorldMetaEdit();
+        error = null;
+
+        string? mode = f.Single("--mode");
+        if (mode != null)
+        {
+            if (!WorldMetaReader.IsValidMode(mode))
+            {
+                error = "--mode: только Story | Survival | Hardcore | Exploring.";
+                return false;
+            }
+            edit = edit with { Mode = mode };
+        }
+
+        string? seed = f.Single("--seed");
+        if (seed != null)
+            edit = edit with { Seed = seed };
+
+        string? timeText = f.Single("--time");
+        if (timeText != null)
+        {
+            if (!float.TryParse(timeText, NumberStyles.Float, CultureInfo.InvariantCulture, out float time)
+                || !float.IsFinite(time))
+            {
+                error = "--time должно быть конечным числом (инвариантная культура).";
+                return false;
+            }
+            edit = edit with { Time = time };
+        }
+
+        string? spawnX = f.Single("--spawn-x");
+        string? spawnY = f.Single("--spawn-y");
+        string? spawnZ = f.Single("--spawn-z");
+        if (spawnX != null || spawnY != null || spawnZ != null)
+        {
+            if (!TryIntFlag(f, "--spawn-x", 0, out int x, out error)
+                || !TryIntFlag(f, "--spawn-y", 0, out int y, out error)
+                || !TryIntFlag(f, "--spawn-z", 0, out int z, out error))
+            {
+                error ??= "--spawn-x/y/z должны быть целыми числами.";
+                return false;
+            }
+            if (spawnX == null || spawnY == null || spawnZ == null)
+            {
+                error = "Нужны все три координаты --spawn-x --spawn-y --spawn-z в порядке HUD.";
+                return false;
+            }
+            edit = edit with { SpawnHud = new HudPoint(x, y, z) };
+        }
+
+        string? version = f.Single("--set-version");
+        if (version != null)
+        {
+            if (version != "2")
+            {
+                error = "--set-version поддерживает только 2.";
+                return false;
+            }
+            edit = edit with { SetVersion = true };
+        }
+
+        if (!TryIntFlag(f, "--beds", 0, out int beds, out error) || f.Single("--beds") == null)
+        {
+            if (error != null)
+                return false;
+        }
+        else
+        {
+            edit = edit with { Beds = beds };
+        }
+
+        if (!TryIntFlag(f, "--plants", 0, out int plants, out error) || f.Single("--plants") == null)
+        {
+            if (error != null)
+                return false;
+        }
+        else
+        {
+            edit = edit with { Plants = plants };
+        }
+
+        if (f.Has("--force-unknown-meta"))
+            edit = edit with { ForceUnknownMeta = true };
+
+        return true;
+    }
+
+    static int RunWorldMetaSet(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null) return ArgError(parseError);
+        Flags f = flags!;
+
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrWhiteSpace(worldArg)) return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+        if (!Directory.Exists(world))
+            return Fail(json, "world/meta/set", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        if (!TryWorldMetaEdit(f, out WorldMetaEdit edit, out string? editError))
+            return ArgError(editError ?? "Неверные параметры мета-файлов.");
+
+        var service = new WorldMetaService(ResolveDataPaths(f));
+        OperationPlan plan = service.PlanMetaEdit(world, edit);
+        if (plan.Errors.Count > 0)
+            return Fail(json, "world/meta/set", world, 1, plan.Errors, plan.Warnings);
+
+        bool write = yes && !dryRun;
+        OperationResult result = service.ApplyMetaEdit(world, edit, Shutdown.Token,
+            json || !write ? null : new ConsoleProgress(), dryRun: !write);
+        if (!json && write)
+            Console.Error.WriteLine();
+        sw.Stop();
+
+        int exitCode = ExitCodeFor(result);
+        if (json)
+        {
+            WorldMetaInfo after = service.ReadMeta(world);
+            var output = new
+            {
+                schemaVersion = 1,
+                ok = exitCode == 0,
+                command = "world/meta/set",
+                exitCode,
+                world,
+                plan = plan.ToDto(),
+                result = new
+                {
+                    written = result.Written,
+                    skipped = plan.Skip.Count,
+                    failed = result.Failed,
+                    cancelled = result.Cancelled,
+                    notWritten = result.NotWritten
+                },
+                metaAfter = new
+                {
+                    version = after.Version,
+                    mode = after.Mode,
+                    seed = after.Seed,
+                    time = after.Time,
+                    spawnWorldX = after.SpawnWorldX,
+                    spawnWorldY = after.SpawnWorldY,
+                    spawnWorldZ = after.SpawnWorldZ,
+                    beds = after.Beds,
+                    plants = after.Plants,
+                    invalidFields = after.InvalidFields
+                },
+                errors = result.Errors.Select(e => (object)new { file = "", message = e }).ToList(),
+                warnings = result.Warnings,
+                backupPath = string.IsNullOrEmpty(result.BackupPath) ? null : result.BackupPath,
+                operationId = result.OpId,
+                durationMs = sw.ElapsedMilliseconds,
+                status = result.Status
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine(plan.Description);
+            foreach (string error in result.Errors)
+                Console.WriteLine("error: " + error);
+            foreach (string warning in result.Warnings)
+                Console.WriteLine("warning: " + warning);
+            if (write)
+            {
+                Console.WriteLine("Записано: " + result.Written + ", ошибок: " + result.Failed
+                                  + ", отменено: " + result.Cancelled + ", статус: " + result.Status);
+                if (!string.IsNullOrEmpty(result.BackupPath))
+                    Console.WriteLine("Бэкап: " + result.BackupPath);
+                Console.WriteLine("Операция: " + result.OpId);
+            }
+            else
+            {
+                Console.WriteLine(dryRun ? "dry-run: записей нет." : "Без --yes: только план, записей нет.");
+            }
+        }
+
+        return exitCode;
+    }
+
     // ---------------------------------------------------------------- config / recent
 
     static readonly string[] ConfigKeys =
@@ -2073,7 +2365,7 @@ internal static class Program
                 return null;
             }
 
-            if (token is "--yes" or "--dry-run" or "--json")
+            if (token is "--yes" or "--dry-run" or "--json" or "--force-unknown-meta")
             {
                 flags.AddSwitch(token);
                 i++;
@@ -2084,6 +2376,8 @@ internal static class Program
                 or "--backup" or "--backup-root" or "--out" or "--source-world" or "--target-world"
                 or "--offset-cx" or "--offset-cy" or "--offset-cz" or "--chunk-conflict" or "--chest-conflict"
                 or "--x" or "--y" or "--z" or "--text" or "--at" or "--name" or "--count" or "--slot"
+                or "--mode" or "--seed" or "--time" or "--spawn-x" or "--spawn-y" or "--spawn-z"
+                or "--set-version" or "--beds" or "--plants"
                 or "--key" or "--value"))
             {
                 error = "Неизвестный флаг: " + token;

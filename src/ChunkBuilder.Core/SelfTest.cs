@@ -173,6 +173,10 @@ public static partial class SelfTest
         if (stage10 != "ok")
             return stage10;
 
+        string worldMeta = CheckWorldMeta();
+        if (worldMeta != "ok")
+            return worldMeta;
+
         return "ok";
     }
 

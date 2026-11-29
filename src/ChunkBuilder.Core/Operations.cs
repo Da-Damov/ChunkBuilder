@@ -10,7 +10,8 @@ public enum OperationType
     CreateWorld,
     Restore,
     Backup,
-    Chest
+    Chest,
+    Meta
 }
 
 public enum PlanAction
