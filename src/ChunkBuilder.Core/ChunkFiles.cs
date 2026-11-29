@@ -183,6 +183,10 @@ public readonly record struct HudPoint(int ScreenX, int ScreenY, int ScreenZ)
     public int WorldY => ScreenZ;
     public int WorldZ => ScreenY;
 
+    /// <summary>World XYZ (for example last.pos) → HUD screen (X, Y, Z).</summary>
+    public static HudPoint FromWorld(int worldX, int worldY, int worldZ)
+        => new(worldX, worldZ, worldY);
+
     public int ChunkX => ChunkFiles.ChunkIndex(WorldX);
     public int ChunkY => ChunkFiles.ChunkIndex(WorldY);
     public int ChunkZ => ChunkFiles.ChunkIndex(WorldZ);

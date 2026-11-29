@@ -177,6 +177,10 @@ public static partial class SelfTest
         if (worldMeta != "ok")
             return worldMeta;
 
+        string coreApi = CheckCoreApi();
+        if (coreApi != "ok")
+            return coreApi;
+
         return "ok";
     }
 

@@ -291,4 +291,9 @@ public sealed class WorldMetaService
     public OperationResult ApplyMetaEdit(string worldRoot, WorldMetaEdit edit, CancellationToken ct,
         IProgress<OperationProgress>? progress = null, bool dryRun = false)
         => editor.ApplyMetaEdit(worldRoot, edit, ct, progress, dryRun);
+
+    /// <summary>Applies an already built plan without asking the UI to rebuild it from strings.</summary>
+    public OperationResult ApplyMetaEdit(OperationPlan plan, WorldMetaEdit edit, CancellationToken ct,
+        IProgress<OperationProgress>? progress = null, bool dryRun = false)
+        => editor.ApplyMetaEdit(plan, edit, ct, progress, dryRun);
 }

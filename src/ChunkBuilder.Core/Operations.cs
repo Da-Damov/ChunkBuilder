@@ -51,8 +51,8 @@ public sealed class OperationPlan
     public List<string> Errors { get; } = new();
 
     public string WorldName => WorldPaths.WorldName(WorldPath);
-    public HudPoint? HudFrom => Span is { } span ? new HudPoint(span.OriginX, span.OriginZ, span.OriginY) : null;
-    public HudPoint? HudTo => Span is { } span ? new HudPoint(span.LastX, span.LastZ, span.LastY) : null;
+    public HudPoint? HudFrom => Span is { } span ? HudPoint.FromWorld(span.OriginX, span.OriginY, span.OriginZ) : null;
+    public HudPoint? HudTo => Span is { } span ? HudPoint.FromWorld(span.LastX, span.LastY, span.LastZ) : null;
     public int WorldOriginX => Span?.OriginX ?? 0;
     public int WorldOriginY => Span?.OriginY ?? 0;
     public int WorldOriginZ => Span?.OriginZ ?? 0;
