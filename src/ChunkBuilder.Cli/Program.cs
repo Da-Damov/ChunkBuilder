@@ -49,6 +49,8 @@ internal static class Program
                 "restore" => RunRestore(rest),
                 "sign" => RunSign(rest),
                 "chest" => RunChest(rest),
+                "config" => RunConfig(rest),
+                "recent" => RunRecent(rest),
                 "-h" or "--help" or "help" => PrintHelp(),
                 _ => Unknown(command)
             };
@@ -103,6 +105,12 @@ internal static class Program
         "      [--name <text> --data 0..255 --count 0..4294967295] [--slot N] [--yes] [--dry-run] [--json]\n" +
         "  chest verify --world <dir> [--json]\n" +
         "  chunk-info --file <path> [--json]\n" +
+        "  config get --key <name> [--json]\n" +
+        "  config set --key <name> --value <text> [--json]\n" +
+        "  config list [--json]\n" +
+        "  recent list [--json]\n" +
+        "  recent add --world <dir> [--json]\n" +
+        "  recent remove --world <dir> [--json]\n" +
         "  selftest";
 
     static int PrintHelp()
@@ -290,13 +298,7 @@ internal static class Program
                 command = "fill",
                 exitCode,
                 world,
-                plan = new
-                {
-                    create = plan.Create,
-                    overwrite = plan.Overwrite,
-                    delete = plan.Delete,
-                    skip = plan.Skip
-                },
+                plan = plan.ToDto(),
                 result = new
                 {
                     written = result.Written,
@@ -788,13 +790,7 @@ internal static class Program
                 exitCode,
                 world,
                 file,
-                plan = new
-                {
-                    create = plan.Create,
-                    overwrite = plan.Overwrite,
-                    delete = plan.Delete,
-                    skip = plan.Skip
-                },
+                plan = plan.ToDto(),
                 result = new
                 {
                     written = result.Written,
@@ -1709,6 +1705,310 @@ internal static class Program
         return 0;
     }
 
+    // ---------------------------------------------------------------- config / recent
+
+    static readonly string[] ConfigKeys =
+    {
+        "recentWorlds", "lastWorld", "backupRoot", "backupLimitPerWorld", "defaultLighting",
+        "defaultChunkConflict", "defaultChestConflict", "bufferChunks", "killLayerEnabled",
+        "lastBlockId", "lastData", "language"
+    };
+
+    static string? ResolveConfigKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return null;
+        string normalized = key.Trim().ToLowerInvariant();
+        normalized = normalized switch
+        {
+            "recent-worlds" => "recentworlds",
+            "world" => "lastworld",
+            "backup-root" => "backuproot",
+            "backup-limit" => "backuplimitperworld",
+            "lighting" => "defaultlighting",
+            "chunk-conflict" => "defaultchunkconflict",
+            "chest-conflict" => "defaultchestconflict",
+            "buffer" => "bufferchunks",
+            "kill-layer" => "killlayerenabled",
+            "block" => "lastblockid",
+            "data" => "lastdata",
+            "lang" => "language",
+            _ => normalized
+        };
+        return Array.Find(ConfigKeys, k => string.Equals(k, normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
+    static string ConfigText(Settings settings, string key)
+    {
+        if (string.Equals(key, "recentWorlds", StringComparison.Ordinal))
+            return JsonSerializer.Serialize(settings.RecentWorlds, JsonOptions);
+        if (string.Equals(key, "lastWorld", StringComparison.Ordinal))
+            return settings.LastWorld ?? "";
+        if (string.Equals(key, "backupRoot", StringComparison.Ordinal))
+            return settings.BackupRoot ?? "";
+        if (string.Equals(key, "backupLimitPerWorld", StringComparison.Ordinal))
+            return settings.BackupLimitPerWorld.ToString(CultureInfo.InvariantCulture);
+        if (string.Equals(key, "defaultLighting", StringComparison.Ordinal))
+            return settings.DefaultLighting;
+        if (string.Equals(key, "defaultChunkConflict", StringComparison.Ordinal))
+            return settings.DefaultChunkConflict;
+        if (string.Equals(key, "defaultChestConflict", StringComparison.Ordinal))
+            return settings.DefaultChestConflict;
+        if (string.Equals(key, "bufferChunks", StringComparison.Ordinal))
+            return settings.BufferChunks.ToString(CultureInfo.InvariantCulture);
+        if (string.Equals(key, "killLayerEnabled", StringComparison.Ordinal))
+            return settings.KillLayerEnabled ? "true" : "false";
+        if (string.Equals(key, "lastBlockId", StringComparison.Ordinal))
+            return settings.LastBlockId?.ToString(CultureInfo.InvariantCulture) ?? "";
+        if (string.Equals(key, "lastData", StringComparison.Ordinal))
+            return settings.LastData?.ToString(CultureInfo.InvariantCulture) ?? "";
+        return settings.Language;
+    }
+
+    static bool TryApplyConfig(Settings source, string key, string raw, out Settings updated, out string? error)
+    {
+        updated = source;
+        error = null;
+        if (string.Equals(key, "recentWorlds", StringComparison.Ordinal))
+        {
+            error = "Список недавних миров меняется командами recent add/remove.";
+            return false;
+        }
+
+        switch (key)
+        {
+            case "lastWorld":
+                updated = source with { LastWorld = NullOrTrim(raw) };
+                return true;
+            case "backupRoot":
+                updated = source with { BackupRoot = NullOrTrim(raw) };
+                return true;
+            case "backupLimitPerWorld":
+                if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int limit) || limit < 0)
+                {
+                    error = "--value должно быть неотрицательным целым числом.";
+                    return false;
+                }
+                updated = source with { BackupLimitPerWorld = limit };
+                return true;
+            case "defaultLighting":
+                updated = source with { DefaultLighting = raw.Trim() };
+                return true;
+            case "defaultChunkConflict":
+                updated = source with { DefaultChunkConflict = raw.Trim() };
+                return true;
+            case "defaultChestConflict":
+                updated = source with { DefaultChestConflict = raw.Trim() };
+                return true;
+            case "bufferChunks":
+                if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int buffer) || buffer < 0)
+                {
+                    error = "--value должно быть неотрицательным целым числом.";
+                    return false;
+                }
+                updated = source with { BufferChunks = buffer };
+                return true;
+            case "killLayerEnabled":
+                if (!bool.TryParse(raw, out bool enabled))
+                {
+                    error = "--value должно быть true или false.";
+                    return false;
+                }
+                updated = source with { KillLayerEnabled = enabled };
+                return true;
+            case "lastBlockId":
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    updated = source with { LastBlockId = null };
+                    return true;
+                }
+                if (!ushort.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out ushort id))
+                {
+                    error = "--value должно быть id блока (0..65535).";
+                    return false;
+                }
+                updated = source with { LastBlockId = id };
+                return true;
+            case "lastData":
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    updated = source with { LastData = null };
+                    return true;
+                }
+                if (!byte.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte data))
+                {
+                    error = "--value должно быть 0..255.";
+                    return false;
+                }
+                updated = source with { LastData = data };
+                return true;
+            case "language":
+                updated = source with { Language = raw.Trim() };
+                return true;
+            default:
+                error = "Неизвестный ключ настройки: " + key;
+                return false;
+        }
+    }
+
+    static string? NullOrTrim(string value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    static int RunConfig(string[] args)
+    {
+        if (args.Length == 0)
+            return ArgError("Использование: config <get|set|list> ...");
+        string sub = args[0].ToLowerInvariant();
+        var flags = ParseFlags(args[1..], out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+        bool json = f.Has("--json");
+
+        string? rawKey = f.Single("--key");
+        string? key = ResolveConfigKey(rawKey);
+        var settingsService = new SettingsService();
+        Settings settings = settingsService.GetCurrent();
+
+        if ((sub is "get" or "set") && key == null)
+            return ArgError("Нужен --key <name>.");
+
+        if (sub == "get")
+        {
+            string value = ConfigText(settings, key!);
+            if (json)
+            {
+                Console.WriteLine(JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    command = "config/get",
+                    exitCode = 0,
+                    key,
+                    value
+                }, JsonOptions));
+            }
+            else
+            {
+                Console.WriteLine(key + " = " + value);
+            }
+            return 0;
+        }
+
+        if (sub == "set")
+        {
+            string? rawValue = f.Single("--value");
+            if (rawValue == null)
+                return ArgError("Нужен --value <text>.");
+            if (!TryApplyConfig(settings, key!, rawValue, out _, out string? error))
+                return ArgError(error ?? "Неверное значение настройки.");
+
+            settingsService.Update(current =>
+                TryApplyConfig(current, key!, rawValue, out Settings next, out _) ? next : current);
+            string applied = ConfigText(settingsService.GetCurrent(), key!);
+            if (json)
+            {
+                Console.WriteLine(JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    command = "config/set",
+                    exitCode = 0,
+                    key,
+                    value = applied
+                }, JsonOptions));
+            }
+            else
+            {
+                Console.WriteLine(key + " = " + applied);
+            }
+            return 0;
+        }
+
+        if (sub == "list")
+        {
+            if (json)
+            {
+                var items = ConfigKeys.Select(k => new { key = k, value = ConfigText(settings, k) }).ToList();
+                Console.WriteLine(JsonSerializer.Serialize(new
+                {
+                    ok = true,
+                    command = "config/list",
+                    exitCode = 0,
+                    count = items.Count,
+                    settings = items
+                }, JsonOptions));
+            }
+            else
+            {
+                foreach (string k in ConfigKeys)
+                    Console.WriteLine(k + " = " + ConfigText(settings, k));
+            }
+            return 0;
+        }
+
+        return ArgError("Неизвестная подкоманда config: " + sub);
+    }
+
+    static int RunRecent(string[] args)
+    {
+        if (args.Length == 0)
+            return ArgError("Использование: recent <list|add|remove> ...");
+        string sub = args[0].ToLowerInvariant();
+        var flags = ParseFlags(args[1..], out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+        bool json = f.Has("--json");
+
+        string? worldArg = f.Single("--world");
+        if (sub != "list" && string.IsNullOrWhiteSpace(worldArg))
+            return ArgError("Нужен --world <dir>.");
+
+        var settings = new SettingsService();
+        var service = new RecentWorldsService(settings: settings);
+        List<WorldInfo> list;
+        if (sub == "add")
+            list = service.Add(BlockResolver.CleanPath(worldArg!));
+        else if (sub == "remove")
+            list = service.Remove(BlockResolver.CleanPath(worldArg!));
+        else if (sub == "list")
+            list = service.GetRecentWorlds();
+        else
+            return ArgError("Неизвестная подкоманда recent: " + sub);
+
+        if (json)
+        {
+            var items = list.Select(w => new
+            {
+                name = w.Name,
+                fullPath = w.FullPath,
+                lastOpenedUtc = w.LastOpenedUtc.ToString("o", CultureInfo.InvariantCulture),
+                exists = w.Exists
+            }).ToList();
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                ok = true,
+                command = "recent/" + sub,
+                exitCode = 0,
+                count = list.Count,
+                worlds = items
+            }, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Недавних миров: " + list.Count);
+            foreach (WorldInfo info in list)
+            {
+                Console.WriteLine((info.Exists ? "  " : "! ") + info.LastOpenedUtc.ToString("o", CultureInfo.InvariantCulture)
+                                  + "  " + info.FullPath + "  " + info.Name);
+            }
+        }
+        return 0;
+    }
+
     static int ArgError(string message)
     {
         Console.Error.WriteLine(message);
@@ -1783,7 +2083,8 @@ internal static class Program
             if (token is not ("--world" or "--from" or "--to" or "--block" or "--data" or "--light" or "--file"
                 or "--backup" or "--backup-root" or "--out" or "--source-world" or "--target-world"
                 or "--offset-cx" or "--offset-cy" or "--offset-cz" or "--chunk-conflict" or "--chest-conflict"
-                or "--x" or "--y" or "--z" or "--text" or "--at" or "--name" or "--count" or "--slot"))
+                or "--x" or "--y" or "--z" or "--text" or "--at" or "--name" or "--count" or "--slot"
+                or "--key" or "--value"))
             {
                 error = "Неизвестный флаг: " + token;
                 return null;

@@ -169,6 +169,10 @@ public static partial class SelfTest
         if (chest != "ok")
             return chest;
 
+        string stage10 = CheckStage10Settings();
+        if (stage10 != "ok")
+            return stage10;
+
         return "ok";
     }
 
