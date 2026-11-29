@@ -55,8 +55,8 @@ public static class WorldMetaNames
 /// <summary>
 /// Read-only meta reader. Never looks outside the given world folder and never writes files.
 /// Text files are reported verbatim (BOM/newlines are warnings, not silent fixes).
-/// Binary files with an unexpected size are reported in InvalidFields, except Plants:
-/// that file is never validated and is decoded only when it is exactly four bytes.
+/// Binary files with an unexpected size are reported in InvalidFields, except Beds and Plants:
+/// those files are never validated and are decoded only when they are exactly four bytes.
 /// </summary>
 public static class WorldMetaReader
 {
@@ -75,7 +75,7 @@ public static class WorldMetaReader
 
     public static int? ExpectedSize(string field) => field switch
     {
-        WorldMetaNames.Time or WorldMetaNames.Beds or WorldMetaNames.Plants => BinarySize,
+        WorldMetaNames.Time => BinarySize,
         WorldMetaNames.Spawn => SpawnSize,
         _ => null
     };
@@ -98,7 +98,7 @@ public static class WorldMetaReader
             if (!File.Exists(path))
             {
                 files.Add(new WorldMetaFileState(name, path, 0, false, false, false, null, "отсутствует"));
-                if (name != WorldMetaNames.Plants)
+                if (name is not (WorldMetaNames.Beds or WorldMetaNames.Plants))
                 {
                     warnings.Add(name == WorldMetaNames.Seed
                         ? "Нет seed.txt: похоже, это не папка мира."
@@ -120,7 +120,8 @@ public static class WorldMetaReader
             }
 
             int? expected = ExpectedSize(name);
-            bool valid = name == WorldMetaNames.Plants || expected == null || bytes.Length == expected.Value;
+            bool valid = name is WorldMetaNames.Beds or WorldMetaNames.Plants
+                         || expected == null || bytes.Length == expected.Value;
             string? value;
             if (!valid)
             {
@@ -144,15 +145,12 @@ public static class WorldMetaReader
             {
                 value = string.Join(", ", ReadWorldSpawn(bytes, warnings).Select(v => v.ToString(CultureInfo.InvariantCulture)));
             }
-            else if (name == WorldMetaNames.Plants)
+            else
             {
+                // Beds and Plants have no size check: only a four-byte file yields a value.
                 value = bytes.Length == BinarySize
                     ? BinaryPrimitives.ReadInt32LittleEndian(bytes).ToString(CultureInfo.InvariantCulture)
                     : null;
-            }
-            else
-            {
-                value = BinaryPrimitives.ReadInt32LittleEndian(bytes).ToString(CultureInfo.InvariantCulture);
             }
 
             files.Add(new WorldMetaFileState(name, path, bytes.Length, true, valid, !valid && expected != null, value,
@@ -214,7 +212,7 @@ public static class WorldMetaReader
         try
         {
             byte[] bytes = File.ReadAllBytes(state.Path);
-            // Plants has no size check: only a four-byte file yields a value.
+            // Beds and Plants have no size check: only a four-byte file yields a value.
             return bytes.Length == BinarySize ? BinaryPrimitives.ReadInt32LittleEndian(bytes) : 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
