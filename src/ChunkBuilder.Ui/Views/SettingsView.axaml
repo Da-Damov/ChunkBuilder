@@ -1,0 +1,103 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
+             x:Class="ChunkBuilder.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+
+    <ScrollViewer Classes="page">
+        <StackPanel Spacing="10" MaxWidth="1180" HorizontalAlignment="Stretch" Margin="0,0,4,0">
+
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                        <TextBlock Grid.Column="0" Classes="h2" Text="Недавние миры" />
+                        <Button Grid.Column="1" Classes="ghost" Content="Очистить историю"
+                                Command="{Binding ClearHistoryCommand}" />
+                    </Grid>
+                    <TextBlock Classes="sub" Text="Список хранится в Core (config/recent-worlds.json). Отсутствующие пути не ищутся автоматически." />
+                    <ItemsControl Name="RecentList" ItemsSource="{Binding RecentWorlds}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:RecentWorldRow">
+                                <Border Classes="rowline">
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="10">
+                                        <TextBlock Grid.Column="0" Text="📌" FontSize="13"
+                                                   IsVisible="{Binding IsPinned}" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Spacing="2">
+                                            <TextBlock Classes="mono" Text="{Binding Name}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Classes="sub" Text="{Binding ExistenceText}" IsVisible="{Binding !Exists}" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Classes="sub" Text="{Binding LastOpenedText}"
+                                                   VerticalAlignment="Center" />
+                                        <Button Grid.Column="3" Classes="ghost" FontSize="11"
+                                                Content="{Binding PinLabel}"
+                                                Command="{Binding #RecentList.DataContext.TogglePinCommand}"
+                                                CommandParameter="{Binding}" />
+                                        <Button Grid.Column="4" Classes="ghost" FontSize="11" Content="Открыть"
+                                                Command="{Binding #RecentList.DataContext.OpenWorldCommand}"
+                                                CommandParameter="{Binding}" />
+                                        <Button Grid.Column="5" Classes="ghost" FontSize="11" Content="Убрать"
+                                                Foreground="{DynamicResource DangerBrush}"
+                                                Command="{Binding #RecentList.DataContext.RemoveRecentCommand}"
+                                                CommandParameter="{Binding}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Classes="muted" Text="История пуста."
+                               IsVisible="{Binding !HasRecentWorlds}" />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="h2" Text="Настройки" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Папка бэкапов (вне папки мира)" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <TextBox Grid.Column="0" Classes="mono" IsReadOnly="True" Text="{Binding BackupDirectory}" />
+                            <Button Grid.Column="1" Content="Обзор…" Command="{Binding PickBackupDirectoryCommand}" />
+                        </Grid>
+                    </StackPanel>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                        <StackPanel Grid.Column="0" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Лимит бэкапов на мир" />
+                            <NumericUpDown Minimum="1" Maximum="100" Value="{Binding BackupLimit, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Буферные чанки" />
+                            <NumericUpDown Minimum="0" Maximum="32" Value="{Binding BufferChunks, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                        <StackPanel Grid.Column="0" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Свет по умолчанию" />
+                            <ComboBox ItemsSource="{Binding DefaultLights}" SelectedItem="{Binding DefaultLight, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Конфликт чанков" />
+                            <ComboBox ItemsSource="{Binding DefaultCollisions}" SelectedItem="{Binding DefaultCollision, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Конфликт сундуков" />
+                        <ComboBox ItemsSource="{Binding DefaultCollisions}" SelectedItem="{Binding DefaultChestCollision, Mode=TwoWay}"
+                                  HorizontalAlignment="Left" MinWidth="180" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="34" IsVisible="{Binding IsDesktop}">
+                        <CheckBox Classes="switch" IsChecked="{Binding DragDropEnabled}" />
+                        <TextBlock Text="Разрешить drag&amp;drop файлов .bsbuild" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="34">
+                        <CheckBox Classes="switch" IsChecked="{Binding KillLayerEnabled}" />
+                        <TextBlock Text="Защитный слой при создании мира" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Classes="muted" Text="Язык интерфейса: русский (Core Settings.Language = ru)." />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

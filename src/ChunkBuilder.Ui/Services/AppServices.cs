@@ -1,0 +1,54 @@
+namespace ChunkBuilder.Services;
+
+/// <summary>
+/// Единственная точка создания Core-сервисов для UI. Бизнес-логика не дублируется:
+/// ViewModel'ы работают только с публичными контрактами ChunkBuilder.Core.
+/// </summary>
+public sealed class AppServices
+{
+    public AppServices()
+    {
+        ConfigPaths = ConfigPaths.FromEnvironment();
+        Settings = new SettingsService(ConfigPaths);
+        string? configuredRoot = Settings.GetCurrent().BackupRoot;
+        DataPaths = string.IsNullOrWhiteSpace(configuredRoot)
+            ? DataPaths.FromEnvironment()
+            : new DataPaths(configuredRoot);
+
+        RecentWorlds = new RecentWorldsService(ConfigPaths, Settings);
+        ApplyDataPaths();
+        DataPaths.EnsureCreated();
+        ConfigPaths.EnsureCreated();
+        DataPaths.CleanupStaleTemp();
+    }
+
+    public ConfigPaths ConfigPaths { get; }
+    public SettingsService Settings { get; }
+    public RecentWorldsService RecentWorlds { get; }
+    public DataPaths DataPaths { get; private set; }
+    public BackupService Backups { get; private set; } = null!;
+    public RestoreService Restore { get; private set; } = null!;
+    public OperationRunner Runner { get; private set; } = null!;
+
+    /// <summary>Пересоздаёт сервисы данных после смены папки бэкапов в настройках.</summary>
+    public void UseBackupRoot(string? root)
+    {
+        Settings.Update(s => s.BackupRoot = string.IsNullOrWhiteSpace(root) ? null : root.Trim());
+        DataPaths = string.IsNullOrWhiteSpace(root) ? DataPaths.FromEnvironment() : new DataPaths(root.Trim());
+        ApplyDataPaths();
+        DataPaths.EnsureCreated();
+    }
+
+    public void ReloadSettings()
+    {
+        Settings.Reload();
+        UseBackupRoot(Settings.GetCurrent().BackupRoot);
+    }
+
+    private void ApplyDataPaths()
+    {
+        Backups = new BackupService(DataPaths);
+        Restore = new RestoreService(DataPaths);
+        Runner = new OperationRunner(DataPaths);
+    }
+}

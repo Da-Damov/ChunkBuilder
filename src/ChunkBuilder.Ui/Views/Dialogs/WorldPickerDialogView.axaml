@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels.Dialogs"
+             xmlns:models="using:ChunkBuilder.Models"
+             x:Class="ChunkBuilder.Views.Dialogs.WorldPickerDialogView"
+             x:DataType="vm:WorldPickerDialogViewModel">
+
+    <StackPanel Spacing="14">
+        <TextBlock Text="{Binding Title}" FontSize="13.75" FontWeight="SemiBold" />
+        <TextBlock Classes="sub" Text="Автопоиск отключён. Выберите папку вручную." />
+
+        <ItemsControl Name="RecentList" ItemsSource="{Binding RecentWorlds}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="models:RecentWorldRow">
+                    <Border Classes="rowline">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                            <TextBlock Grid.Column="0" Text="📁" FontSize="16" />
+                            <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Name}"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <Button Grid.Column="2" Classes="primary" Content="Открыть" Padding="12,0"
+                                    Command="{Binding #RecentList.DataContext.SelectCommand}"
+                                    CommandParameter="{Binding}" />
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+            <Button Content="Отмена" Command="{Binding CancelCommand}" />
+            <Button Classes="primary" Content="Выбрать папку…" IsVisible="{Binding ShowFolderPicker}"
+                    Command="{Binding PickFolderCommand}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

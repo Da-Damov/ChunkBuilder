@@ -1,0 +1,30 @@
+using ChunkBuilder.Models;
+
+namespace ChunkBuilder.Services;
+
+/// <summary>Модальные диалоги и системные пикеры поверх приложения (свой Window, не MessageBox).</summary>
+public interface IDialogService
+{
+    Task<bool> ConfirmAsync(string title, string message, CancellationToken ct,
+        string confirmLabel = "Продолжить", bool danger = false);
+
+    Task ShowReportAsync(OperationReportUi report, CancellationToken ct);
+
+    /// <summary>Папка мира или иной каталог. Возвращает путь только если он локальный.</summary>
+    Task<string?> PickFolderAsync(string title, CancellationToken ct);
+
+    /// <summary>.bsbuild: возвращает локальный путь либо null (Android SAF — через потоки).</summary>
+    Task<string?> PickFileAsync(string title, string filterPattern, CancellationToken ct);
+
+    /// <summary>Диалог сохранения .bsbuild с локальным путём, если он доступен.</summary>
+    Task<string?> PickSaveFileAsync(string suggestedName, CancellationToken ct);
+
+    /// <summary>Поток .bsbuild для Android SAF, когда TryGetLocalPath() вернул null.</summary>
+    Task<Stream?> PickFileStreamAsync(string title, CancellationToken ct);
+
+    /// <summary>Поток для сохранения .bsbuild через SAF.</summary>
+    Task<Stream?> SaveFileStreamAsync(string suggestedName, CancellationToken ct);
+
+    /// <summary>Выбор мира из недавних Core-записей или через StorageProvider.</summary>
+    Task<string?> PickWorldAsync(string title, IReadOnlyList<RecentWorldRow> recents, CancellationToken ct);
+}

@@ -1,9 +1,9 @@
 <Solution>
-  <Project Path="ChunkBuilder.Android/ChunkBuilder.Android.csproj">
+  <Project Path="src/ChunkBuilder.Android/ChunkBuilder.Android.csproj">
     <Deploy />
   </Project>
-  <Project Path="ChunkBuilder.Desktop/ChunkBuilder.Desktop.csproj" />
+  <Project Path="src/ChunkBuilder.Desktop/ChunkBuilder.Desktop.csproj" />
+  <Project Path="src/ChunkBuilder.Ui/ChunkBuilder.Ui.csproj" />
   <Project Path="src/ChunkBuilder.Core/ChunkBuilder.Core.csproj" />
   <Project Path="src/ChunkBuilder.Cli/ChunkBuilder.Cli.csproj" />
-  <Project Path="ChunkBuilder/ChunkBuilder.csproj" />
 </Solution>

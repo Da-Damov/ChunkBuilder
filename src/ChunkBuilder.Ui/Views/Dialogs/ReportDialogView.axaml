@@ -1,0 +1,60 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels.Dialogs"
+             x:Class="ChunkBuilder.Views.Dialogs.ReportDialogView"
+             x:DataType="vm:ReportDialogViewModel">
+
+    <StackPanel Spacing="12">
+        <TextBlock Text="Отчёт по файлам" FontSize="13.75" FontWeight="SemiBold" />
+        <TextBlock Classes="sub" Text="{Binding SuccessText}" TextWrapping="Wrap" />
+        <TextBlock Classes="sub" Text="{Binding SummaryText}" TextWrapping="Wrap" />
+
+        <Grid ColumnDefinitions="*" ColumnSpacing="8" Margin="6,0,6,0">
+            <TextBlock Grid.Column="0" Classes="th" Text="ФАЙЛ" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Report.Files}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Classes="rowline">
+                        <TextBlock Classes="mono" Text="{Binding}"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Classes="muted" Text="Файлов в отчёте нет."
+                   IsVisible="{Binding !HasFiles}" />
+
+        <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding BackupText}" />
+
+        <Border Classes="callout" IsVisible="{Binding HasWarnings}">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Предупреждения" FontWeight="SemiBold" />
+                <ItemsControl ItemsSource="{Binding Report.Warnings}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding, StringFormat=• {0}}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <Border Classes="callout err" IsVisible="{Binding HasErrors}">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Ошибки" FontWeight="SemiBold" />
+                <ItemsControl ItemsSource="{Binding Report.Errors}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding, StringFormat=• {0}}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+            <Button Classes="primary" Content="Готово" MinWidth="100" Command="{Binding CloseCommand}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

@@ -1,0 +1,101 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
+             x:Class="ChunkBuilder.Views.BackupsView"
+             x:DataType="vm:BackupsViewModel">
+
+    <ScrollViewer Classes="page">
+        <StackPanel Spacing="10" MaxWidth="1180" HorizontalAlignment="Stretch" Margin="0,0,4,0">
+
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                        <StackPanel Grid.Column="0" Spacing="4">
+                            <TextBlock Classes="h2" Text="Бэкапы" />
+                            <TextBlock Classes="sub" Text="{Binding WorldPath}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button Content="Обновить" Command="{Binding RefreshCommand}" />
+                            <Button Classes="primary" Content="🛡 Создать бэкап"
+                                    Command="{Binding CreateBackupCommand}" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" />
+
+                    <Grid ColumnDefinitions="1.1*,1.1*,1.2*,0.7*,Auto" ColumnSpacing="6" Margin="6,0,6,0">
+                        <TextBlock Grid.Column="0" Classes="th" Text="ОПЕРАЦИЯ" />
+                        <TextBlock Grid.Column="1" Classes="th" Text="ДАТА" />
+                        <TextBlock Grid.Column="2" Classes="th" Text="СНИМОК" />
+                        <TextBlock Grid.Column="3" Classes="th" Text="РАЗМЕР" />
+                    </Grid>
+                    <ItemsControl Name="BackupList" ItemsSource="{Binding Backups}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:BackupRow">
+                                <Border Classes="rowline">
+                                    <Grid ColumnDefinitions="1.1*,1.1*,1.2*,0.7*,Auto,Auto" ColumnSpacing="6">
+                                        <TextBlock Grid.Column="0" Classes="mono" Text="{Binding OperationType}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Classes="mono" Text="{Binding CreatedAtText}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="2" Classes="mono" Text="{Binding Range}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="3" Text="{Binding SizeBytes, Converter={StaticResource FileSizeConverter}}"
+                                                   VerticalAlignment="Center" />
+                                        <Button Grid.Column="4" Content="operation.json" Padding="10,0"
+                                                Command="{Binding #BackupList.DataContext.ViewJsonCommand}"
+                                                CommandParameter="{Binding}" />
+                                        <Button Grid.Column="5" Classes="danger" Content="Восстановить" Padding="12,0"
+                                                Command="{Binding #BackupList.DataContext.RestoreCommand}"
+                                                CommandParameter="{Binding}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Журнал операций" />
+                    <Grid ColumnDefinitions="1*,1.2*,1.6*,Auto" ColumnSpacing="6" Margin="6,0,6,0">
+                        <TextBlock Grid.Column="0" Classes="th" Text="ВРЕМЯ" />
+                        <TextBlock Grid.Column="1" Classes="th" Text="ОПЕРАЦИЯ" />
+                        <TextBlock Grid.Column="2" Classes="th" Text="ДИАПАЗОН / ФАЙЛ" />
+                        <TextBlock Grid.Column="3" Classes="th" Text="СТАТУС" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Journal}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:JournalRow">
+                                <Border Classes="rowline">
+                                    <Grid ColumnDefinitions="1*,1.2*,1.6*,Auto" ColumnSpacing="6">
+                                        <TextBlock Grid.Column="0" Classes="mono" Text="{Binding Time}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Operation}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="2" Classes="mono" Text="{Binding Range}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <Border Grid.Column="3" Classes="badge" HorizontalAlignment="Left"
+                                                BorderBrush="{Binding StatusText, Converter={StaticResource StatusBrushConverter}}">
+                                            <TextBlock Text="{Binding StatusText}"
+                                                       Foreground="{Binding StatusText, Converter={StaticResource StatusBrushConverter}}" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="operation.json выбранного снимка" />
+                    <TextBox Classes="mono" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                             MinHeight="90" MaxHeight="260" Text="{Binding OperationJson}" />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
