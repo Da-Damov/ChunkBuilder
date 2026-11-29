@@ -1,0 +1,44 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ChunkBuilder.ViewModels.Dialogs"
+        xmlns:models="using:ChunkBuilder.Models"
+        x:Class="ChunkBuilder.Views.Dialogs.WorldPickerDialog"
+        x:DataType="vm:WorldPickerDialogViewModel"
+        Title="{Binding Title}"
+        Width="560" MinWidth="420" MaxHeight="620"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner">
+
+    <StackPanel Margin="18" Spacing="14">
+        <TextBlock Classes="muted" TextWrapping="Wrap"
+                   Text="Автопоиск отключён. Выберите папку вручную или откройте один из недавних миров." />
+
+        <Border Classes="card">
+            <StackPanel Spacing="6">
+                <TextBlock Classes="h2" Text="Недавние миры" />
+                <ListBox Name="RecentList" ItemsSource="{Binding RecentWorlds}" MaxHeight="280">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="models:RecentWorld">
+                            <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                                <TextBlock Grid.Column="0" Text="📁" Margin="0,0,10,0" />
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                    <TextBlock Classes="mono muted" Text="{Binding Path}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <Button Grid.Column="2" Content="Открыть"
+                                        Command="{Binding #RecentList.DataContext.SelectCommand}"
+                                        CommandParameter="{Binding}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+            <Button Content="Отмена" Command="{Binding CancelCommand}" />
+            <Button Classes="primary" Content="Выбрать папку…" Command="{Binding PickFolderCommand}"
+                    IsVisible="{Binding ShowFolderPicker}" />
+        </StackPanel>
+    </StackPanel>
+</Window>

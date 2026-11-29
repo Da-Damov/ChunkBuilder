@@ -1,0 +1,57 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using ChunkBuilder.ViewModels;
+
+namespace ChunkBuilder.Views;
+
+public partial class ImportView : UserControl
+{
+    public ImportView()
+    {
+        InitializeComponent();
+
+        DragDrop.SetAllowDrop(DropZone, true);
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
+        AddHandler(DragDrop.DropEvent, OnDrop);
+    }
+
+    private bool DropsEnabled => DataContext is ImportViewModel vm && vm.AllowDropFiles;
+
+    private void OnDropZoneTapped(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is ImportViewModel vm && vm.PickFileCommand.CanExecute(null))
+            vm.PickFileCommand.Execute(null);
+    }
+
+    private void OnDragOver(object? sender, DragEventArgs e)
+    {
+        if (!DropsEnabled || e.DataTransfer.TryGetFiles() is not { Length: > 0 })
+        {
+            e.DragEffects = DragDropEffects.None;
+            return;
+        }
+
+        e.DragEffects = DragDropEffects.Copy;
+        if (!DropZone.Classes.Contains("over")) DropZone.Classes.Add("over");
+    }
+
+    private void OnDragLeave(object? sender, DragEventArgs e)
+    {
+        DropZone.Classes.Remove("over");
+    }
+
+    private void OnDrop(object? sender, DragEventArgs e)
+    {
+        DropZone.Classes.Remove("over");
+        if (!DropsEnabled) return;
+
+        string? path = e.DataTransfer.TryGetFiles()?.FirstOrDefault()?.TryGetLocalPath();
+        if (path is not null && DataContext is ImportViewModel vm)
+            vm.AcceptDroppedFile(path);
+
+        e.Handled = true;
+    }
+}

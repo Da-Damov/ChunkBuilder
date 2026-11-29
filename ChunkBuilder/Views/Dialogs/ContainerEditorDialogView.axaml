@@ -1,0 +1,66 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels.Dialogs"
+             xmlns:models="using:ChunkBuilder.Models"
+             x:Class="ChunkBuilder.Views.Dialogs.ContainerEditorDialogView"
+             x:DataType="vm:ContainerEditorDialogViewModel">
+
+    <StackPanel Spacing="14">
+        <TextBlock Text="{Binding Title}" FontSize="13.75" FontWeight="SemiBold" />
+
+        <!-- Сундук -->
+        <StackPanel Spacing="10" IsVisible="{Binding IsChest}">
+            <Grid ColumnDefinitions="*,80,70,44" ColumnSpacing="8" Margin="6,0,6,0">
+                <TextBlock Grid.Column="0" Classes="th" Text="Блок" />
+                <TextBlock Grid.Column="1" Classes="th" Text="Кол-во" />
+                <TextBlock Grid.Column="2" Classes="th" Text="data" />
+            </Grid>
+            <ItemsControl Name="ItemsList" ItemsSource="{Binding Items}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="models:ChestItem">
+                        <Border Classes="rowline">
+                            <Grid ColumnDefinitions="*,80,70,44" ColumnSpacing="8">
+                                <ComboBox Grid.Column="0" Classes="mono"
+                                          ItemsSource="{Binding #ItemsList.DataContext.BlockNames}"
+                                          SelectedItem="{Binding BlockName}" />
+                                <TextBox Grid.Column="1" Classes="mono" Text="{Binding Count}" />
+                                <TextBox Grid.Column="2" Classes="mono" Text="{Binding Data}" />
+                                <Button Grid.Column="3" Classes="ghost" Content="✕" Padding="4,0"
+                                        Foreground="{DynamicResource DangerBrush}"
+                                        Command="{Binding #ItemsList.DataContext.RemoveItemCommand}"
+                                        CommandParameter="{Binding}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Content="＋ Добавить предмет" HorizontalAlignment="Left"
+                    Command="{Binding AddItemCommand}" />
+        </StackPanel>
+
+        <!-- Табличка -->
+        <StackPanel Spacing="8" IsVisible="{Binding !IsChest}">
+            <StackPanel Spacing="4">
+                <TextBlock Classes="field-label" Text="Строка 1" />
+                <TextBox Text="{Binding SignLines[0]}" MaxLength="32" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Classes="field-label" Text="Строка 2" />
+                <TextBox Text="{Binding SignLines[1]}" MaxLength="32" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Classes="field-label" Text="Строка 3" />
+                <TextBox Text="{Binding SignLines[2]}" MaxLength="32" />
+            </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Classes="field-label" Text="Строка 4" />
+                <TextBox Text="{Binding SignLines[3]}" MaxLength="32" />
+            </StackPanel>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+            <Button Content="Отмена" Command="{Binding CancelCommand}" />
+            <Button Classes="primary" Content="Сохранить" Command="{Binding SaveCommand}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

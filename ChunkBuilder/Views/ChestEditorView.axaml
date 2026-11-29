@@ -1,0 +1,81 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
+             x:Class="ChunkBuilder.Views.ChestEditorView"
+             x:DataType="vm:ChestEditorViewModel">
+
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="12" Spacing="10" MaxWidth="1180" HorizontalAlignment="Left">
+
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Файлы сундуков" />
+                    <TextBlock Classes="muted mono" Text="{Binding WorldPath}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Обновить список" Command="{Binding LoadCommand}" />
+                    </StackPanel>
+                    <ItemsControl Name="ChestList" ItemsSource="{Binding ChestFiles}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="rowline">
+                                    <TextBlock Classes="mono" Text="{Binding}" TextTrimming="CharacterEllipsis" />
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Проверка чанка" />
+                    <Grid ColumnDefinitions="*,*,*,Auto" ColumnSpacing="8">
+                        <TextBox Grid.Column="0" Classes="mono" Text="{Binding NewX}" PlaceholderText="X" />
+                        <TextBox Grid.Column="1" Classes="mono" Text="{Binding NewY}" PlaceholderText="Y" />
+                        <TextBox Grid.Column="2" Classes="mono" Text="{Binding NewZ}" PlaceholderText="Z" />
+                        <Button Grid.Column="3" Content="Проверить" Command="{Binding CheckChunkCommand}" />
+                    </Grid>
+                    <Border Classes="badge" HorizontalAlignment="Left">
+                        <TextBlock Text="{Binding ChunkExists, StringFormat=Файл чанка: {0}}" />
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="h2" Text="Содержимое сундука" />
+                    <Grid ColumnDefinitions="2*,90,90,Auto" ColumnSpacing="8">
+                        <TextBox Grid.Column="0" Classes="mono" Text="{Binding ItemName}" PlaceholderText="блок (англ.)" />
+                        <TextBox Grid.Column="1" Classes="mono" Text="{Binding ItemCount}" PlaceholderText="кол-во" />
+                        <TextBox Grid.Column="2" Classes="mono" Text="{Binding ItemData}" PlaceholderText="data" />
+                        <Button Grid.Column="3" Content="＋ Добавить" Command="{Binding AddItemCommand}" />
+                    </Grid>
+                    <ItemsControl Name="ItemsList" ItemsSource="{Binding Items}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:ChestItem">
+                                <Border Classes="rowline">
+                                    <Grid ColumnDefinitions="*,90,80,44" ColumnSpacing="8">
+                                        <TextBlock Grid.Column="0" Classes="mono" Text="{Binding BlockName}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Count}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="2" Classes="mono" Text="{Binding Data}" VerticalAlignment="Center" />
+                                        <Button Grid.Column="3" Content="✕" Classes="chip"
+                                                Command="{Binding #ItemsList.DataContext.RemoveItemCommand}"
+                                                CommandParameter="{Binding}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Classes="primary" Content="Сохранить сундук" Command="{Binding CreateChestCommand}" />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <TextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" />
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

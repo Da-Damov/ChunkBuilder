@@ -1,0 +1,18 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels.Dialogs"
+             x:Class="ChunkBuilder.Views.Dialogs.ConfirmationDialogView"
+             x:DataType="vm:ConfirmationDialogViewModel">
+
+    <StackPanel Spacing="14">
+        <TextBlock Text="{Binding Title}" FontSize="13.75" FontWeight="SemiBold" />
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+            <Button Content="Отмена" Command="{Binding CancelCommand}" MinWidth="90" />
+            <Button Classes="primary" Content="{Binding ConfirmLabel}" MinWidth="110"
+                    Command="{Binding ConfirmCommand}" IsVisible="{Binding !Danger}" />
+            <Button Classes="danger" Content="{Binding ConfirmLabel}" MinWidth="110"
+                    Command="{Binding ConfirmCommand}" IsVisible="{Binding Danger}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ChunkEditor — линейка макетов (ПК / мобильный)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/fontsource/css/inter@latest/index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/fontsource/css/jetbrains-mono@latest/index.css">
+<style>
+:root{--bg:#E9ECF0;--surface:#FBFCFD;--surface2:#EFF1F4;--text:#101418;--muted:#5A6472;--border:#D6DAE0;--accent:#0F62FE;--on-accent:#fff;--ok:#198038;--danger:#DA1E28;--warn:#B98900;--radius:6px;--ctrl:34px;--pad:12px;--gap:10px;--font:12.5px;--vieww:1180px;--shadow:none;}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:'Inter',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;overflow:hidden}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,select{font:inherit;color:inherit}
+
+/* ---------- Панель витрины ---------- */
+#showcase{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:8px 14px;background:#15181d;border-bottom:1px solid #2a2f37;font-size:12.5px;z-index:100}
+#showcase .grp{display:flex;gap:6px;align-items:center}
+#showcase .lbl{color:#8b94a3;margin-right:2px}
+#showcase button{height:28px;padding:0 12px;border-radius:14px;border:1px solid #333a45;background:#1d222a;color:#cfd6e0}
+#showcase button.on{background:#e8ecf1;color:#15181d;border-color:#e8ecf1;font-weight:600}
+#showcase .title{font-weight:700;letter-spacing:.02em;color:#fff;margin-right:8px}
+#showcase .hint{color:#6b7482;margin-left:auto}
+
+/* ---------- Сцена ---------- */
+#stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:14px;position:relative}
+.device{width:402px;height:min(802px,100%);border:10px solid #23272e;border-radius:42px;background:#000;box-shadow:0 24px 60px rgba(0,0,0,.6);position:relative;flex:none}
+.device::before{content:"";position:absolute;top:6px;left:50%;transform:translateX(-50%);width:90px;height:14px;background:#23272e;border-radius:8px;z-index:5}
+.device.landscape{width:min(860px,100%);height:420px}
+.device-screen{position:absolute;inset:0;border-radius:32px;overflow:hidden;background:#fff}
+.device .app{position:absolute;inset:0;width:auto;height:auto}
+
+/* ---------- Каркас приложения ---------- */
+.app{position:relative;display:flex;flex-direction:column;width:100%;height:100%;background:var(--bg);color:var(--text);font-size:var(--font);overflow:hidden}
+.spacer{flex:1}
+.appbody{flex:1;display:flex;min-height:0}
+nav.side{display:flex;flex-direction:column;gap:4px;padding:10px 8px;background:var(--surface);border-right:1px solid var(--border);flex:none;width:212px;overflow:auto}
+body.platform-mobile nav.side{display:none}
+.navbtn{display:flex;align-items:center;gap:10px;height:var(--ctrl);padding:0 12px;border:0;border-radius:var(--radius);background:transparent;color:var(--muted);font-size:1em;text-align:left;white-space:nowrap}
+.navbtn .ico{font-size:1.15em;width:22px;text-align:center;flex:none}
+.navbtn:hover{background:var(--surface2);color:var(--text)}
+.navbtn.active{background:var(--accent);color:var(--on-accent);font-weight:600}
+.view{flex:1;min-width:0;overflow:auto;padding:var(--pad);scrollbar-width:thin}
+.viewinner{max-width:var(--vieww);margin:0 auto;display:flex;flex-direction:column;gap:var(--gap)}
+.bottomnav{display:none;height:62px;border-top:1px solid var(--border);background:var(--surface);flex:none;padding-bottom:env(safe-area-inset-bottom)}
+body.platform-mobile .bottomnav{display:flex}
+.bnbtn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:transparent;color:var(--muted);font-size:10.5px}
+.bnbtn .ico{font-size:20px}
+.bnbtn.active{color:var(--accent);font-weight:600}
+
+/* ---------- Компоненты ---------- */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:10px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px}
+.card h2{font-size:1.05em;font-weight:600;display:flex;align-items:center;gap:8px}
+.card .sub{color:var(--muted);font-size:.9em}
+.btn{height:var(--ctrl);padding:0 16px;border-radius:var(--radius);border:1px solid var(--border);background:var(--surface);color:var(--text);display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:1em;flex:none}
+.btn:hover{background:var(--surface2)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--accent)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.wide{width:100%}
+.btnrow{display:flex;flex-wrap:wrap;gap:10px}
+.inp{height:var(--ctrl);border:1px solid var(--border);border-radius:calc(var(--radius) - 2px);background:var(--surface);padding:0 10px;color:var(--text);width:100%;min-width:0}
+.inp::placeholder{color:var(--muted)}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label{font-size:.85em;color:var(--muted)}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+body.platform-mobile .grid2.stack{grid-template-columns:1fr}
+.seg{display:flex;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.seg button{flex:1;height:var(--ctrl);border:0;background:var(--surface);color:var(--muted);font-size:.95em;border-right:1px solid var(--border)}
+.seg button:last-child{border-right:0}
+.seg button.active{background:var(--accent);color:var(--on-accent);font-weight:600}
+.swrow{display:flex;align-items:center;gap:10px;min-height:var(--ctrl)}
+.sw{position:relative;width:46px;height:26px;flex:none}
+.sw input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.sw i{position:absolute;inset:0;border-radius:999px;background:var(--border);transition:.15s}
+.sw i::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.15s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.sw input:checked + i{background:var(--accent)}
+.sw input:checked + i::after{left:23px}
+.sw input:focus-visible + i{outline:2px solid var(--accent);outline-offset:2px}
+.callout{border:1px solid var(--warn);background:color-mix(in srgb,var(--warn) 12%,transparent);border-radius:var(--radius);padding:10px 12px;font-size:.92em;display:flex;gap:8px;align-items:flex-start}
+.callout.err{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent)}
+.rangebox{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.tbl{width:100%;border-collapse:collapse;font-size:.95em}
+.tbl th{color:var(--muted);font-weight:600;text-align:left;font-size:.85em;text-transform:uppercase;letter-spacing:.04em}
+.tbl td,.tbl th{padding:4px 6px;border-bottom:1px solid var(--border);vertical-align:middle}
+.rowline{display:flex;align-items:center;gap:10px;min-height:var(--ctrl);padding:6px 0;border-bottom:1px solid var(--border)}
+.rowline:last-child{border-bottom:0}
+.rowline .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:var(--surface2);border:1px solid var(--border);color:var(--muted);font-size:.8em;flex:none}
+.badge.ok{color:var(--ok);border-color:var(--ok)}
+.badge.err{color:var(--danger);border-color:var(--danger)}
+.badge.warn{color:var(--warn);border-color:var(--warn)}
+.swatch{width:18px;height:18px;border-radius:4px;border:1px solid rgba(0,0,0,.25);flex:none}
+.empty{display:flex;flex-direction:column;align-items:center;gap:14px;padding:36px 20px;text-align:center;color:var(--muted)}
+.empty .big{font-size:44px}
+.dropzone{border:2px dashed var(--border);border-radius:var(--radius);padding:22px;text-align:center;color:var(--muted);transition:.15s}
+.dropzone.over{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.dock{display:none;align-items:center;gap:12px;padding:10px 14px;background:var(--surface);border-top:1px solid var(--border);flex:none;z-index:6}
+.dock.on{display:flex}
+.bar{flex:1;height:8px;border-radius:4px;background:var(--surface2);border:1px solid var(--border);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .1s linear}
+.overlay{position:absolute;inset:0;background:rgba(5,8,12,.5);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px;animation:fade .15s}
+@keyframes fade{from{opacity:0}}
+.modal{width:min(600px,100%);max-height:88%;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:calc(var(--radius) + 4px);padding:18px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 60px rgba(0,0,0,.35);animation:pop .18s}
+@keyframes pop{from{transform:scale(.97);opacity:.5}}
+.modal h3{font-size:1.1em}
+.modal .mbtns{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+body.platform-mobile .overlay{align-items:flex-end;padding:0}
+body.platform-mobile .modal{width:100%;max-height:82%;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));animation:slide .22s}
+body.platform-mobile .modal::before{content:"";width:44px;height:4px;border-radius:2px;background:var(--border);margin:0 auto 6px}
+@keyframes slide{from{transform:translateY(40px);opacity:.6}}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:86px;background:var(--text);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:.92em;z-index:70;box-shadow:0 8px 24px rgba(0,0,0,.3);animation:fade .2s;max-width:86%;text-align:center}
+body.platform-desktop .toast{bottom:26px}
+.kbd{font-size:.85em;border:1px solid var(--border);border-bottom-width:2px;border-radius:5px;padding:1px 6px;background:var(--surface2)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:5px;border:3px solid transparent;background-clip:content-box}
+</style>
+</head>
+<body class="platform-desktop">
+
+<div id="showcase">
+  <span class="title">🧊 ChunkEditor · витрина макетов</span>
+  <span class="grp"><span class="lbl">Платформа:</span>
+    <button id="pfDesk" class="on" onclick="setPlatform('desktop')">ПК</button>
+    <button id="pfMob" onclick="setPlatform('mobile')">Мобильный</button>
+  </span>
+  <span class="grp" id="orientGrp" style="display:none"><span class="lbl">Ориентация:</span>
+    <button id="orP" class="on" onclick="setOrient('portrait')">Портрет</button>
+    <button id="orL" onclick="setOrient('landscape')">Ландшафт</button>
+  </span>
+  <span class="hint">без бэкенда: все данные демонстрационные</span>
+</div>
+
+<div id="stage">
+  <div class="device" id="device" style="display:none"><div class="device-screen" id="deviceScreen"></div></div>
+</div>
+
+<div class="app" id="app">
+  <div class="appbody">
+    <nav class="side" id="sideNav" aria-label="Разделы"></nav>
+    <main class="view" id="view"></main>
+  </div>
+
+  <div class="dock" id="dock">
+    <span id="dockLabel" style="flex:none;font-weight:600"></span>
+    <div class="bar" aria-label="Прогресс операции"><i id="dockBar"></i></div>
+    <span id="dockCount" class="mono" style="flex:none;color:var(--muted)"></span>
+    <button class="btn danger" data-action="cancel-progress">Отмена</button>
+  </div>
+
+  <nav class="bottomnav" id="bottomNav" aria-label="Нижняя навигация"></nav>
+  <div id="modalRoot"></div>
+  <div id="toastRoot"></div>
+</div>
+
+<script>
+/* ================= ДАННЫЕ (демо) ================= */
+const BLOCKS=[
+ {id:'air',n:'Воздух',c:'#DDE7F5',air:true},{id:'stone',n:'Камень',c:'#8D8D8D'},
+ {id:'cobble',n:'Булыжник',c:'#7A7A7A'},{id:'grass',n:'Трава',c:'#79B942'},
+ {id:'dirt',n:'Земля',c:'#9B6B47'},{id:'planks',n:'Доски дуба',c:'#C09A5B'},
+ {id:'leaves',n:'Листва дуба',c:'#4E9C2E'},{id:'glass',n:'Стекло',c:'#BEE3EE'},
+ {id:'sand',n:'Песок',c:'#E4D79B'},{id:'sandst',n:'Песчаник',c:'#D9C78A'},
+ {id:'iron',n:'Жел. руда',c:'#D8AF93'},{id:'gold',n:'Зол. руда',c:'#FCEE4B'},
+ {id:'diamond',n:'Алмаз. руда',c:'#5DECDF'},{id:'coal',n:'Угол. руда',c:'#3A3A3A'},
+ {id:'bedrock',n:'Бедрок',c:'#565656'},{id:'water',n:'Вода',c:'#3F76E4'},
+ {id:'lava',n:'Лава',c:'#D45A12'},{id:'chest',n:'Сундук дуба',c:'#A97D3F'},
+ {id:'sign',n:'Табличка',c:'#C8A25E'},{id:'torch',n:'Факел',c:'#FFD37E'},
+ {id:'shelf',n:'Книжный шкаф',c:'#8B5A2B'},{id:'obsidian',n:'Обсидиан',c:'#1B1430'},
+ {id:'snow',n:'Снежный блок',c:'#F4FAFF'},{id:'pumpkin',n:'Тыква',c:'#E08A1E'}];
+const FOLDERS=[
+ {name:'world_forest',path:'D:\\games\\worlds\\world_forest',ver:'1.20.1'},
+ {name:'castle_map',path:'D:\\games\\worlds\\castle_map',ver:'1.19.4'},
+ {name:'sky_islands',path:'E:\\mc\\sky_islands',ver:'1.20.1'},
+ {name:'creative_plot',path:'E:\\mc\\creative_plot',ver:'1.18.2'}];
+const TEMPLATES=[
+ {id:'custom',n:'Свой'},
+ {id:'forest',n:'Лесной'},
+ {id:'desert',n:'Пустынный'},
+ {id:'mountains',n:'Горный'},
+ {id:'sky',n:'Небесный'},
+ {id:'nether',n:'Незер'}];
+const TEMPLATE_DESC={forest:'Лесной биом, холмистый',desert:'Песчаные дюны',mountains:'Высокие горы и пещеры',sky:'Плавающие острова',nether:'Нижний мир'};
+const S={
+ platform:'desktop',orient:'portrait',screen:'main',
+ world:FOLDERS[0],
+ from:{x:0,y:0,z:0},to:{x:2,y:0,z:1},toEmpty:false,
+ block:BLOCKS[1],blockData:0,airLight:'keep',
+ op:'fill',
+ copyTarget:FOLDERS[1],
+ importFile:null,
+ importCenter:{x:0,y:64,z:0},
+ template:'custom',
+ recents:[
+  {name:'world_forest',path:'D:\\games\\worlds\\world_forest',ver:'1.20.1',last:'26.11.2026',pin:true},
+  {name:'castle_map',path:'D:\\games\\worlds\\castle_map',ver:'1.19.4',last:'21.11.2026',pin:false},
+  {name:'sky_islands',path:'E:\\mc\\sky_islands',ver:'1.20.1',last:'14.11.2026',pin:false}],
+ backups:[
+  {world:'world_forest',date:'26.11.2026 09:12',range:'(0,0,0)–(2,0,1)',size:'4,2 МБ'},
+  {world:'castle_map',date:'19.11.2026 22:40',range:'весь мир',size:'38,7 МБ'}],
+ journal:[
+  {t:'26.11.2026 09:14',op:'Заполнить',range:'(0,0,0)–(2,0,1)',st:'успех'},
+  {t:'25.11.2026 18:02',op:'Импорт .bsbuild',range:'file: hall.bsbuild',st:'успех'}],
+ containers:[
+  {type:'chest',pos:'(12, 64, -3)',items:[{b:'planks',c:64,d:0},{b:'iron',c:12,d:0},{b:'torch',c:32,d:0}]},
+  {type:'chest',pos:'(45, 65, 10)',items:[{b:'diamond',c:3,d:0},{b:'bread',c:18,d:0}]},
+  {type:'sign',pos:'(13, 66, -2)',lines:['Добро пожаловать','в лесной мир','не вырезать!','— лесничий']},
+  {type:'sign',pos:'(48, 66, 12)',lines:['Склад','слева — руда','справа — доски','']}],
+ settings:{confirm:true,dnd:true,backupDir:'D:\\games\\backups'},
+ progress:null,timer:null};
+const NAV=[['main','🌍','Миры'],['create','➕','Создать'],['backups','🛡','Бэкапы'],['import','📥','Импорт'],['settings','⚙','Настройки']];
+const $=q=>document.querySelector(q);
+const esc=s=>String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+const bName=id=>(BLOCKS.find(b=>b.id===id)||{n:id}).n;
+
+/* ================= ВЫЧИСЛЕНИЯ ================= */
+function toVal(){ if(S.toEmpty) return {...S.from}; return S.to; }
+function chunkCount(){ const t=toVal(); return (Math.abs(t.x-S.from.x)+1)*(Math.abs(t.y-S.from.y)+1)*(Math.abs(t.z-S.from.z)+1); }
+function rangeStr(){ const t=toVal(); return `(${S.from.x},${S.from.y},${S.from.z})–(${t.x},${t.y},${t.z})`; }
+
+/* ================= РЕНДЕР ================= */
+function render(){
+ document.body.className=`platform-${S.platform}`;
+ $('#device').style.display=S.platform==='mobile'?'block':'none';
+ $('#orientGrp').style.display=S.platform==='mobile'?'flex':'none';
+ if(S.platform==='mobile'){ if($('#app').parentElement!==$('#deviceScreen')) $('#deviceScreen').appendChild($('#app')); }
+ else { if($('#app').parentElement!==$('#stage')) $('#stage').appendChild($('#app')); }
+ $('#device').classList.toggle('landscape',S.orient==='landscape');
+ $('#sideNav').innerHTML=NAV.map(([k,i,l])=>`<button class="navbtn ${S.screen===k?'active':''}" data-action="nav" data-screen="${k}" aria-label="${l}"><span class="ico">${i}</span><span class="lab">${l}</span></button>`).join('');
+ $('#bottomNav').innerHTML=NAV.map(([k,i,l])=>`<button class="bnbtn ${S.screen===k?'active':''}" data-action="nav" data-screen="${k}"><span class="ico">${i}</span>${l}</button>`).join('');
+ const V={main:viewMain,create:viewCreate,backups:viewBackups,import:viewImport,settings:viewSettings}[S.screen];
+ $('#view').innerHTML=`<div class="viewinner">${V()}</div>`;
+ $('#view').scrollTop=0;
+ syncRangeUI();
+}
+function blockCard(){
+ const air=S.block.air;
+ const opts=BLOCKS.map(b=>`<option value="${b.id}" ${b.id===S.block.id?'selected':''}>${b.n}${b.air?' 💡':''}</option>`).join('');
+ return `<section class="card"><h2>Блок</h2>
+  <div class="field">
+    <label>Тип блока</label>
+    <select class="inp" id="blockSelect">${opts}</select>
+  </div>
+  ${air?`<div class="field"><label>Режим освещения (вместо data)</label>
+    <div class="seg" role="radiogroup" aria-label="Режим освещения">
+     <button class="${S.airLight==='keep'?'active':''}" data-action="air-light" data-v="keep">Сохранить</button>
+     <button class="${S.airLight==='re'?'active':''}" data-action="air-light" data-v="re">Пересчитать</button>
+     <button class="${S.airLight==='night'?'active':''}" data-action="air-light" data-v="night">Ночь</button></div></div>`
+   :`<div class="field"><label>Параметр data (0–15)</label>
+     <input class="inp mono" id="blockData" type="number" min="0" max="15" value="${S.blockData}"></div>`}
+ </section>`;
+}
+function rangeCard(){
+ return `<section class="card"><h2>Диапазон чанков <span class="badge mono" id="cntBadge"></span></h2>
+  <div class="rangebox">
+   <div class="grid3" style="flex:1;min-width:220px">
+    <div class="field"><label>От · X</label><input class="inp mono" id="fx" type="number" value="${S.from.x}"></div>
+    <div class="field"><label>Y</label><input class="inp mono" id="fy" type="number" value="${S.from.y}"></div>
+    <div class="field"><label>Z</label><input class="inp mono" id="fz" type="number" value="${S.from.z}"></div>
+    <div class="field"><label>До · X</label><input class="inp mono" id="tx" type="number" value="${S.toEmpty?'':S.to.x}" placeholder="—"></div>
+    <div class="field"><label>Y</label><input class="inp mono" id="ty" type="number" value="${S.toEmpty?'':S.to.y}" placeholder="—"></div>
+    <div class="field"><label>Z</label><input class="inp mono" id="tz" type="number" value="${S.toEmpty?'':S.to.z}" placeholder="—"></div>
+   </div>
+  </div>
+  <p class="sub">Пустое поле «До» = один чанк. Правка выполняется только целыми чанками 32×32×32.</p>
+ </section>`;
+}
+function containersCard(){
+ return `<section class="card"><h2>Контейнеры в диапазоне</h2>
+  ${S.containers.length===0?`<p class="sub">В указанном диапазоне контейнеров нет.</p>`:''}
+  ${S.containers.map((c,i)=>`<div class="rowline"><span style="font-size:1.3em">${c.type==='chest'?'📦':'🪧'}</span>
+   <b class="grow mono">${c.type==='chest'?'Сундук':'Табличка'} ${c.pos}</b>
+   <span class="sub">${c.type==='chest'?c.items.length+' предмет(ов)':'4 строки'}</span>
+   <button class="btn" data-action="edit-container" data-i="${i}">Правка</button></div>`).join('')}
+  <p class="sub">Правка содержимого — списком; поблочная правка мира недоступна.</p></section>`;
+}
+function viewMain(){
+ const world=S.world?`<section class="card"><h2>Мир</h2>
+   <div class="rowline"><b class="grow mono">${esc(S.world.path)}</b>
+   <button class="btn" data-action="open-world-picker">Сменить</button></div></section>`
+  :`<section class="card"><div class="empty"><span class="big">🗂</span><b>Мир не выбран</b>
+    <span class="sub">Выберите папку мира вручную — автопоиск отключён.</span>
+    <button class="btn primary" data-action="open-world-picker">Выбрать папку мира…</button></div></section>`;
+ const opSelector=`<section class="card"><h2>Действие</h2>
+  <div class="seg" role="tablist">
+    <button class="${S.op==='fill'?'active':''}" data-action="set-op" data-v="fill">Заполнить</button>
+    <button class="${S.op==='cut'?'active':''}" data-action="set-op" data-v="cut">Вырезать</button>
+    <button class="${S.op==='export'?'active':''}" data-action="set-op" data-v="export">Экспорт .bsbuild</button>
+    <button class="${S.op==='copy'?'active':''}" data-action="set-op" data-v="copy">Копировать мир→мир</button>
+  </div></section>`;
+ let body='';
+ if(S.op==='fill'){
+   body=rangeCard()+blockCard()+
+    `<section class="card"><div class="btnrow"><button class="btn primary wide" data-action="run-op" data-op="fill" ${S.world?'':'disabled'}>Начать</button></div></section>`;
+ } else if(S.op==='cut'){
+   body=rangeCard()+containersCard()+
+    `<section class="card"><div class="btnrow"><button class="btn primary wide" data-action="run-op" data-op="cut" ${S.world?'':'disabled'}>Начать</button></div></section>`;
+ } else if(S.op==='export'){
+   body=rangeCard()+containersCard()+
+    `<section class="card"><div class="field"><label>Имя файла .bsbuild</label><input class="inp mono" id="expName" value="${esc(S.exportName||'chunks.bsbuild')}"></div>
+     <div class="swrow"><label class="sw"><input type="checkbox" id="expData" checked><i></i></label><span>Включить data блоков</span></div>
+     <div class="btnrow"><button class="btn primary wide" data-action="run-op" data-op="export" ${S.world?'':'disabled'}>Начать</button></div></section>`;
+ } else if(S.op==='copy'){
+   body=rangeCard()+containersCard()+
+    `<section class="card"><div class="field"><label>Мир-приёмник</label>
+     <div class="btnrow"><button class="btn" data-action="copy-target">${S.copyTarget?esc(S.copyTarget.name):'Выбрать мир…'}</button></div></div>
+     <div class="btnrow"><button class="btn primary wide" data-action="run-op" data-op="copy" ${S.world&&S.copyTarget?'':'disabled'}>Начать</button></div></section>`;
+ }
+ return world+opSelector+body;
+}
+function viewCreate(){
+ const tplOpts=TEMPLATES.map(t=>`<option value="${t.id}" ${S.template===t.id?'selected':''}>${t.n}</option>`).join('');
+ const tplCard=`<section class="card"><h2>Выбор шаблона</h2>
+  <p class="sub">Шаблоны хранятся в папке <b class="mono">Template/</b>. Выберите «Свой», чтобы создать мир с нуля.</p>
+  <div class="field">
+    <label>Шаблон</label>
+    <select class="inp" id="tplSelect">${tplOpts}</select>
+  </div>
+ </section>`;
+ let form='';
+ if(S.template==='custom'){
+   form=`<section class="card"><h2>Создание нового мира</h2>
+    <div class="field"><label>Имя мира</label><input class="inp" id="nwName" placeholder="my_world" value=""></div>
+    <div class="field"><label>Режим</label><div class="seg" id="nwMode">
+      <button class="active" data-v="creative">Творческий</button><button data-v="survival">Выживание</button><button data-v="hardcore">Хардкор</button></div></div>
+    <div class="field"><label>Спавн (x, y, z)</label><div class="grid3">
+      <input class="inp mono" id="sx" type="number" value="0"><input class="inp mono" id="sy" type="number" value="64"><input class="inp mono" id="sz" type="number" value="0"></div></div>
+    <div class="field"><label>Воздушный буфер вокруг постройки: <b id="bufVal">4</b> чанк(ов)</label>
+      <input type="range" id="buf" min="0" max="16" value="4" style="accent-color:var(--accent);height:var(--ctrl)"></div>
+    <div class="swrow"><label class="sw"><input type="checkbox" id="prot" checked><i></i></label>
+      <span>Защитный слой внизу</span><input class="inp mono" id="protN" type="number" min="1" max="8" value="2" style="width:76px;flex:none"></div>
+    <div class="btnrow"><button class="btn primary" data-action="create-world">Создать мир</button>
+     <button class="btn" data-action="nav" data-screen="main">Отмена</button></div></section>`;
+ } else {
+   const t=TEMPLATES.find(x=>x.id===S.template);
+   form=`<section class="card">
+     <h2>Создание мира из шаблона</h2>
+     <div class="rowline"><b class="grow">Шаблон: ${t.n}</b></div>
+     <p class="sub">${TEMPLATE_DESC[t.id]||''}</p>
+     <div class="field"><label>Имя нового мира (будет создан из шаблона)</label>
+       <input class="inp" id="tplName" placeholder="my_world_${t.id}" value=""></div>
+     <div class="btnrow">
+       <button class="btn primary" data-action="create-from-template">Создать из шаблона</button>
+       <button class="btn" data-action="nav" data-screen="main">Отмена</button>
+     </div>
+   </section>`;
+ }
+ return tplCard+form;
+}
+function viewBackups(){
+ return `<section class="card"><h2>Бэкапы</h2>
+  <div class="btnrow"><button class="btn primary" data-action="create-backup">🛡 Создать бэкап</button></div>
+  <table class="tbl"><thead><tr><th>Мир</th><th>Дата</th><th>Диапазон</th><th>Размер</th><th></th></tr></thead><tbody>
+  ${S.backups.map((b,i)=>`<tr><td class="mono">${esc(b.world||'—')}</td><td class="mono">${b.date}</td><td class="mono">${b.range}</td><td>${b.size}</td>
+   <td style="text-align:right"><button class="btn" data-action="restore" data-i="${i}">Восстановить</button></td></tr>`).join('')}
+  </tbody></table></section>
+  <section class="card"><h2>Журнал операций</h2>
+  <table class="tbl"><thead><tr><th>Время</th><th>Операция</th><th>Диапазон / файл</th><th>Статус</th></tr></thead><tbody>
+  ${S.journal.map(j=>`<tr><td class="mono">${j.t}</td><td>${j.op}</td><td class="mono">${esc(j.range)}</td>
+   <td><span class="badge ${j.st==='успех'?'ok':j.st==='отмена'?'warn':'err'}">${j.st}</span></td></tr>`).join('')}
+  </tbody></table></section>`;
+}
+function viewImport(){
+ const file=S.importFile;
+ const worldInfo=S.world
+   ?`<div class="rowline"><span style="font-size:1.3em">📁</span><b class="grow mono">${esc(S.world.path)}</b></div>`
+   :`<div class="callout err">⚠️ Мир не выбран. Откройте раздел «Миры» и выберите папку мира.</div>`;
+ return `<section class="card"><h2>Разместить (центральный чанк)</h2>
+  <div class="field"><label>Целевой мир</label>${worldInfo}</div>
+  <p class="sub">Укажите координаты центрального чанка, относительно которого будет размещена постройка.</p>
+  <div class="grid3">
+    <div class="field"><label>X</label><input class="inp mono" id="icx" type="number" value="${S.importCenter.x}"></div>
+    <div class="field"><label>Y</label><input class="inp mono" id="icy" type="number" value="${S.importCenter.y}"></div>
+    <div class="field"><label>Z</label><input class="inp mono" id="icz" type="number" value="${S.importCenter.z}"></div>
+  </div>
+ </section>
+ ${file?`<div class="card"><div class="callout" style="border-color:var(--ok)">
+   📄 <div><b>${esc(file.name)}</b> · займёт чанков: от 1 до 12 (радиус 2 от центра)</div></div></div>`:''}
+ <section class="card"><h2>Файл импорта</h2>
+  <div class="dropzone" id="dz" tabindex="0" aria-label="Зона перетаскивания файла bsbuild">⤓ Перетащите файл <b>.bsbuild</b> сюда<br><span class="sub">или</span></div>
+  <div class="btnrow"><button class="btn" data-action="pick-file">Обзор…</button>
+  <input type="file" id="fileInp" accept=".bsbuild" hidden></div>
+ </section>
+ <section class="card"><div class="btnrow">
+   <button class="btn primary wide" data-action="run-import" ${S.world&&file?'':'disabled'}>Начать</button>
+ </div></section>`;
+}
+function viewSettings(){
+ return `<section class="card"><h2>Недавние миры</h2>
+  ${S.recents.map((r,i)=>`<div class="rowline"><b class="grow mono">${r.name} ${r.pin?'📌':''}</b><span class="sub">${r.last}</span>
+   <button class="btn ghost" data-action="pin" data-i="${i}" aria-label="Закрепить">${r.pin?'Открепить':'Закрепить'}</button>
+   <button class="btn ghost" style="color:var(--danger)" data-action="rm-recent" data-i="${i}" aria-label="Убрать">Убрать</button></div>`).join('')}
+ </section>
+ <section class="card"><h2>Настройки</h2>
+  <div class="swrow"><label class="sw"><input type="checkbox" ${S.settings.confirm?'checked':''} data-action="set-confirm"><i></i></label><span>Предупреждать перед перезаписью чанков</span></div>
+  <div class="swrow"><label class="sw"><input type="checkbox" ${S.settings.dnd?'checked':''} data-action="set-dnd"><i></i></label><span>Drag&drop файлов .bsbuild</span></div>
+  <div class="field"><label>Папка бэкапов</label><div class="btnrow"><input class="inp mono" readonly value="${esc(S.settings.backupDir)}"><button class="btn" data-action="toast" data-msg="Открыт системный пикер папки (демо)">Обзор…</button></div></div>
+ </section>`;
+}
+
+function syncRangeUI(){
+ const b=$('#cntBadge'); if(b) b.textContent='чанков: '+chunkCount();
+}
+function readRange(){
+ const g=id=>{const e=$('#'+id);return e?e.value:''};
+ S.from={x:+g('fx')||0,y:+g('fy')||0,z:+g('fz')||0};
+ const tx=g('tx'),ty=g('ty'),tz=g('tz');
+ S.toEmpty=(tx===''||ty===''||tz==='');
+ S.to={x:+tx||0,y:+ty||0,z:+tz||0};
+ syncRangeUI();
+}
+
+let modalCB=null;
+function openModal(title,body,btns){
+ modalCB=btns||[];
+ $('#modalRoot').innerHTML=`<div class="overlay" data-action="overlay-click"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+  <h3>${title}</h3><div class="mbody" style="display:flex;flex-direction:column;gap:12px">${body}</div>
+  <div class="mbtns">${(btns||[]).map((b,i)=>`<button class="btn ${b.cls||''}" data-action="modal-btn" data-i="${i}">${b.label}</button>`).join('')}</div></div></div>`;
+}
+function closeModal(){ $('#modalRoot').innerHTML=''; }
+function confirmBox(msg,yes,cb,danger=true){
+ openModal('Подтверждение',`<p>${msg}</p>`,[{label:yes,cls:danger?'danger':'primary',cb},{label:'Отмена',cb:closeModal}]);
+}
+function toast(msg){
+ const t=document.createElement('div');t.className='toast';t.textContent=msg;
+ $('#toastRoot').appendChild(t);setTimeout(()=>t.remove(),2600);
+}
+
+function now(){const d=new Date();return d.toLocaleDateString('ru-RU')+' '+d.toLocaleTimeString('ru-RU').slice(0,5);}
+function startProgress(label){
+ const N=chunkCount(); S.progress={i:0,N,label};
+ $('#dock').classList.add('on'); $('#dockLabel').textContent=label;
+ updDock();
+ S.timer=setInterval(()=>{
+   S.progress.i=Math.min(S.progress.N,S.progress.i+Math.max(1,Math.round(S.progress.N/50)));
+   updDock();
+   if(S.progress.i>=S.progress.N){clearInterval(S.timer);S.timer=null;S.progress=null;$('#dock').classList.remove('on');report(label,N);}
+ },90);
+}
+function updDock(){ $('#dockBar').style.width=(100*S.progress.i/S.progress.N)+'%';
+ $('#dockCount').textContent=`Чанк ${S.progress.i} из ${S.progress.N}`; }
+function report(label,N){
+ const t=toVal(); const files=[]; const n=Math.min(4,Math.max(1,Math.ceil(N/2)));
+ for(let i=0;i<n;i++) files.push({f:`r.${S.from.x+i}.${S.from.z}.mca`,c:Math.max(1,Math.round(N/n)),st:'OK'});
+ const warns=N>3?['2 чанка: регион-файл был заблокирован — пропущены','Чанк (1,0,0): неизвестный id 255 заменён на воздух']:(N>1?['Чанк (0,0,0): найдены контейнеры вне диапазона правки']:[]);
+ S.journal.unshift({t:now(),op:label,range:rangeStr(),st:'успех'});
+ openModal('Отчёт по файлам',
+  `<table class="tbl"><thead><tr><th>Файл</th><th>Чанков</th><th>Статус</th></tr></thead><tbody>
+   ${files.map(f=>`<tr><td class="mono">${f.f}</td><td>${f.c}</td><td><span class="badge ok">${f.st}</span></td></tr>`).join('')}</tbody></table>
+   ${warns.length?`<div class="callout">⚠️ <div>${warns.map(w=>`<div>• ${w}</div>`).join('')}</div></div>`:''}
+   <p class="sub">Операция «${label}» завершена: ${rangeStr()}.</p>`,
+  [{label:'Готово',cls:'primary',cb:closeModal}]);
+ toast('Операция завершена');
+ render();
+}
+function runOp(op){
+ if(!S.world){toast('Сначала выберите папку мира');return;}
+ const labels={fill:'Заполнить',cut:'Вырезать',copy:'Копировать',export:'Экспорт .bsbuild'};
+ if(op==='export'){const e=$('#expName');if(e)S.exportName=e.value||'chunks.bsbuild';}
+ const go=()=>startProgress(labels[op]);
+ if(S.settings.confirm&&(op==='fill'||op==='copy')){
+   const dst=op==='copy'?`в мире-приёмнике <b class="mono">${esc(S.copyTarget?.name||'—')}</b>`:'в текущем мире';
+   confirmBox(`Перезаписать чанки ${dst}?<br>Диапазон <b class="mono">${rangeStr()}</b> (${chunkCount()} шт.) будет изменён.`, 'Перезаписать', ()=>{closeModal();go();});
+ } else if(op==='cut'){
+   confirmBox(`Вырезать диапазон <b class="mono">${rangeStr()}</b>?<br>Чанки станут <b>воздухом</b>.`,'Вырезать',()=>{closeModal();go();});
+ } else go();
+}
+
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-action]'); if(!el) return;
+ const a=el.dataset.action;
+ if(a==='nav'){S.screen=el.dataset.screen;render();}
+ else if(a==='open-world-picker'){
+   openModal('Выбор папки мира',
+    `<p class="sub" style="color:var(--muted)">Автопоиск отключён. Выберите папку вручную.</p>
+     ${FOLDERS.map((f,i)=>`<div class="rowline"><span style="font-size:1.2em">📁</span><b class="grow mono">${f.name}</b>
+      <button class="btn primary" data-action="select-world" data-i="${i}">Открыть</button></div>`).join('')}`,
+    [{label:'Отмена',cb:closeModal}]);
+ }
+ else if(a==='select-world'){S.world=FOLDERS[+el.dataset.i];closeModal();toast('Мир открыт: '+S.world.name);render();}
+ else if(a==='recents-menu'){
+   openModal('Недавние миры',
+    S.recents.map((r,i)=>`<div class="rowline"><b class="grow mono">${r.name} ${r.pin?'📌':''}</b><span class="sub">${r.last}</span>
+     <button class="btn" data-action="open-recent" data-i="${i}">Открыть</button></div>`).join(''),
+    [{label:'Закрыть',cb:closeModal}]);
+ }
+ else if(a==='open-recent'){const r=S.recents[+el.dataset.i];S.world={name:r.name,path:r.path,ver:r.ver};closeModal();render();}
+ else if(a==='select-block'){S.block=BLOCKS[+el.dataset.i];closeModal();render();}
+ else if(a==='air-light'){S.airLight=el.dataset.v;render();}
+ else if(a==='set-op'){S.op=el.dataset.v;render();}
+ else if(a==='copy-target'){
+   openModal('Мир-приёмник',S.recents.map((r,i)=>`<div class="rowline"><b class="grow mono">${r.name}</b>
+     <button class="btn primary" data-action="set-copy-target" data-i="${i}">Выбрать</button></div>`).join(''),
+    [{label:'Отмена',cb:closeModal}]);
+ }
+ else if(a==='set-copy-target'){S.copyTarget=S.recents[+el.dataset.i];closeModal();render();}
+ else if(a==='run-op'){runOp(el.dataset.op);}
+ else if(a==='run-import'){
+   if(!S.world){toast('Сначала выберите папку мира');return;}
+   if(!S.importFile){toast('Выберите файл .bsbuild');return;}
+   const cx=S.importCenter.x,cy=S.importCenter.y,cz=S.importCenter.z;
+   confirmBox(`Разместить постройку из файла <b class="mono">${esc(S.importFile.name)}</b> относительно центрального чанка <b class="mono">(${cx},${cy},${cz})</b>?<br>Постройка займёт чанков: <b>от 1 до 12</b>.<br>Целевой мир: <b class="mono">${esc(S.world.path)}</b>`,'Разместить',()=>{
+     closeModal();
+     S.journal.unshift({t:now(),op:'Импорт .bsbuild',range:`${S.importFile.name} → (${cx},${cy},${cz})`,st:'успех'});
+     startProgress('Импорт .bsbuild');
+   });
+ }
+ else if(a==='pick-file'){ $('#fileInp')?$('#fileInp').click():0; }
+ else if(a==='cancel-progress'){ if(S.timer){clearInterval(S.timer);S.timer=null;S.progress=null;$('#dock').classList.remove('on');
+    S.journal.unshift({t:now(),op:'Отмена',range:rangeStr(),st:'отмена'});toast('Операция отменена');render();} }
+ else if(a==='create-backup'){
+    S.backups.unshift({world:S.world?S.world.name:'—',date:now(),range:rangeStr(),size:(chunkCount()*1.4).toFixed(1).replace('.',',')+' МБ'});
+    S.journal.unshift({t:now(),op:'Бэкап',range:rangeStr(),st:'успех'});toast('Бэкап создан');render(); }
+ else if(a==='restore'){ const b=S.backups[+el.dataset.i];
+    confirmBox(`Восстановить бэкап от <b>${b.date}</b> для мира <b>${esc(b.world)}</b>?<br>Текущие чанки <b class="mono">${b.range}</b> будут заменены.`,'Восстановить',()=>{
+      closeModal();S.journal.unshift({t:now(),op:'Восстановление',range:b.range,st:'успех'});toast('Бэкап восстановлен');render();}); }
+ else if(a==='edit-container'){ openContainer(+el.dataset.i); }
+ else if(a==='add-item'){ const c=S.containers[S.editIdx];c.items.push({b:'stone',c:1,d:0});openContainer(S.editIdx); }
+ else if(a==='del-item'){ const c=S.containers[S.editIdx];c.items.splice(+el.dataset.i,1);openContainer(S.editIdx); }
+ else if(a==='create-world'){
+    const n=$('#nwName')?.value.trim(); if(!n){toast('Укажите имя мира');return;}
+    const mode=$('#nwMode .active')?.dataset.v||'creative';
+    FOLDERS.push({name:n,path:'D:\\games\\worlds\\'+n,ver:'1.20.1'});
+    S.recents.unshift({name:n,path:'D:\\games\\worlds\\'+n,ver:'1.20.1',last:now().slice(0,10),pin:false});
+    S.world={name:n,path:'D:\\games\\worlds\\'+n,ver:'1.20.1'};
+    S.journal.unshift({t:now(),op:'Создание мира',range:`${n} · ${mode} · буфер ${$('#buf')?.value||0} · слой ${$('#prot')?.checked?($('#protN')?.value||1):0}`,st:'успех'});
+    toast('Мир создан: '+n);S.screen='main';render(); }
+ else if(a==='create-from-template'){
+    const t=TEMPLATES.find(x=>x.id===S.template);
+    const inp=$('#tplName');
+    const n=(inp?.value.trim()||'')||('world_'+t.id);
+    FOLDERS.push({name:n,path:'D:\\games\\worlds\\'+n,ver:'1.20.1'});
+    S.recents.unshift({name:n,path:'D:\\games\\worlds\\'+n,ver:'1.20.1',last:now().slice(0,10),pin:false});
+    S.world={name:n,path:'D:\\games\\worlds\\'+n,ver:'1.20.1'};
+    S.journal.unshift({t:now(),op:'Создание из шаблона',range:`${n} ← ${t.n}`,st:'успех'});
+    toast('Мир создан из шаблона «'+t.n+'»: '+n);S.screen='main';render(); }
+ else if(a==='pin'){const r=S.recents[+el.dataset.i];r.pin=!r.pin;render();}
+ else if(a==='rm-recent'){S.recents.splice(+el.dataset.i,1);render();}
+ else if(a==='modal-btn'){const b=modalCB[+el.dataset.i];b&&b.cb&&b.cb();}
+ else if(a==='overlay-click'){ if(e.target===el) closeModal(); }
+ else if(a==='toast'){ toast(el.dataset.msg); }
+});
+document.addEventListener('input',e=>{
+ if(['fx','fy','fz','tx','ty','tz'].includes(e.target.id)) readRange();
+ if(e.target.id==='blockData'){S.blockData=Math.max(0,Math.min(15,+e.target.value||0));}
+ if(e.target.id==='buf'){const o=$('#bufVal');if(o)o.textContent=e.target.value;}
+ if(e.target.id==='fileInp'&&e.target.files[0]){S.importFile={name:e.target.files[0].name};render();}
+ if(e.target.id==='blockSelect'){
+   const newBlock=BLOCKS.find(b=>b.id===e.target.value);
+   if(newBlock){S.block=newBlock;render();}
+ }
+ if(e.target.id==='tplSelect'){S.template=e.target.value;render();}
+ if(['icx','icy','icz'].includes(e.target.id)){
+   const g=id=>{const el=$('#'+id);return el?(+el.value||0):0;};
+   S.importCenter={x:g('icx'),y:g('icy'),z:g('icz')};
+ }
+});
+document.addEventListener('change',e=>{
+ if(e.target.dataset.action==='set-confirm'){S.settings.confirm=e.target.checked;toast(S.settings.confirm?'Подтверждение перезаписи включено':'Подтверждение перезаписи отключено');}
+ if(e.target.dataset.action==='set-dnd'){S.settings.dnd=e.target.checked;}
+});
+document.addEventListener('click',e=>{ // seg-режимы без data-action
+ const m=e.target.closest('#nwMode button'); if(m){[...m.parentElement.children].forEach(b=>b.classList.remove('active'));m.classList.add('active');}
+});
+document.addEventListener('dragover',e=>{const dz=e.target.closest?.('#dz');if(dz&&S.settings.dnd){e.preventDefault();dz.classList.add('over');}});
+document.addEventListener('dragleave',e=>{const dz=e.target.closest?.('#dz');if(dz)dz.classList.remove('over');});
+document.addEventListener('drop',e=>{const dz=e.target.closest?.('#dz');if(dz&&S.settings.dnd){e.preventDefault();dz.classList.remove('over');
+ S.importFile={name:e.dataTransfer.files[0]?.name||'drop.bsbuild'};toast('Файл принят: '+S.importFile.name);render();}});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape') closeModal();
+ if(e.ctrlKey&&e.key==='o'){e.preventDefault();document.querySelector('[data-action="open-world-picker"]').click();}
+ if(e.ctrlKey&&e.key==='b'){e.preventDefault();S.screen='backups';render();}
+});
+function openContainer(i){
+ S.editIdx=i; const c=S.containers[i];
+ const body=c.type==='chest'
+  ?`<table class="tbl"><thead><tr><th>Блок</th><th>Кол-во</th><th>data</th><th></th></tr></thead><tbody>
+    ${c.items.map((it,idx)=>`<tr class="itrow"><td><select class="inp">${BLOCKS.filter(b=>!b.air).map(b=>`<option value="${b.id}" ${b.id===it.b?'selected':''}>${b.n}</option>`).join('')}</select></td>
+     <td style="width:80px"><input class="inp mono q" type="number" min="1" max="99" value="${it.c}"></td>
+     <td style="width:70px"><input class="inp mono d" type="number" min="0" max="15" value="${it.d}"></td>
+     <td style="width:44px;text-align:right"><button class="btn ghost" style="color:var(--danger)" data-action="del-item" data-i="${idx}" aria-label="Удалить">✕</button></td></tr>`).join('')}
+    </tbody></table>
+    <button class="btn" data-action="add-item">＋ Добавить предмет</button>`
+  :`<div class="field"><label>Строка 1</label><input class="inp sl" value="${esc(c.lines[0]||'')}" maxlength="32"></div>
+    <div class="field"><label>Строка 2</label><input class="inp sl" value="${esc(c.lines[1]||'')}" maxlength="32"></div>
+    <div class="field"><label>Строка 3</label><input class="inp sl" value="${esc(c.lines[2]||'')}" maxlength="32"></div>
+    <div class="field"><label>Строка 4</label><input class="inp sl" value="${esc(c.lines[3]||'')}" maxlength="32"></div>`;
+ const saveAction=()=>{
+    const c=S.containers[S.editIdx];
+    if(c.type==='chest'){ [...$('#modalRoot').querySelectorAll('.itrow')].forEach((row,i)=>{
+        const s=row.querySelectorAll('select');const q=row.querySelector('.q');const d=row.querySelector('.d');
+        if(c.items[i]){c.items[i].b=s[0].value;c.items[i].c=+q.value||1;c.items[i].d=+d.value||0;} }); }
+    else { [...$('#modalRoot').querySelectorAll('.sl')].forEach((inp,i)=>c.lines[i]=inp.value); }
+    S.journal.unshift({t:now(),op:'Правка контейнера',range:c.pos,st:'успех'});
+    closeModal();toast('Сохранено');render();
+ };
+ openModal(`${c.type==='chest'?'Сундук':'Табличка'} ${c.pos}`,body,
+  [{label:'Сохранить',cls:'primary',cb:saveAction},
+   {label:'Отмена',cb:closeModal}]);
+}
+
+function setPlatform(p){S.platform=p;
+ $('#pfDesk').classList.toggle('on',p==='desktop');$('#pfMob').classList.toggle('on',p==='mobile');render();}
+function setOrient(o){S.orient=o;
+ $('#orP').classList.toggle('on',o==='portrait');$('#orL').classList.toggle('on',o==='landscape');render();}
+render();
+</script>
+</body>
+</html>
