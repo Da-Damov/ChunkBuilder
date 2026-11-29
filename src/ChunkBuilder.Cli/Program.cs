@@ -96,7 +96,6 @@ internal static class Program
         "  backup list [--world <dir>] [--backup-root <dir>] [--json]\n" +
         "  restore --backup <dir|snapshot.zip> [--yes] [--dry-run] [--backup-root <dir>] [--json]\n" +
         "  sign list --world <dir> [--from \"(X, Y, Z)\"] [--to \"(X, Y, Z)\"] [--json]\n" +
-        "  sign verify --world <dir> [--json]\n" +
         "  sign add --world <dir> --x N --y N --z N --text <text> [--yes] [--dry-run] [--json]\n" +
         "  sign set --world <dir> --x N --y N --z N --text <text> [--yes] [--dry-run] [--json]\n" +
         "  sign remove --world <dir> --x N --y N --z N [--yes] [--dry-run] [--json]\n" +
@@ -1185,7 +1184,6 @@ internal static class Program
             "set" => RunChestMutate("chest/set", ChestEditKind.Set, rest),
             "add" => RunChestMutate("chest/add", ChestEditKind.Add, rest),
             "remove" => RunChestMutate("chest/remove", ChestEditKind.Remove, rest),
-            "verify" => RunChestVerify(rest),
             _ => ArgError("Неизвестная подкоманда chest: " + sub)
         };
     }
@@ -1285,47 +1283,6 @@ internal static class Program
                 Console.WriteLine("warning: " + warning);
             if (!string.IsNullOrEmpty(detail.Error))
                 Console.WriteLine("error: " + detail.Error);
-        }
-
-        return exitCode;
-    }
-
-    static int RunChestVerify(string[] args)
-    {
-        var flags = ParseFlags(args, out string? parseError);
-        if (parseError != null) return ArgError(parseError);
-        Flags f = flags!;
-        bool json = f.Has("--json");
-        string? worldArg = f.Single("--world");
-        if (string.IsNullOrEmpty(worldArg)) return ArgError("Нужен --world <dir>.");
-        string world = BlockResolver.CleanPath(worldArg);
-        if (!Directory.Exists(world)) return Fail(json, "chest/verify", world, 2, new[] { "Папка мира не найдена: " + world });
-
-        ChestVerifyResult verify = ChestService.Verify(world);
-        int exitCode = verify.Ok ? 0 : 1;
-        if (json)
-        {
-            var output = new
-            {
-                ok = verify.Ok,
-                command = "chest/verify",
-                exitCode,
-                world,
-                files = verify.Files,
-                failed = verify.Failed.Select(e => new { file = e.File, reason = e.Reason, offset = e.Offset, windowHex = e.WindowHex }).ToList(),
-                warnings = verify.Warnings
-            };
-            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
-        }
-        else
-        {
-            Console.WriteLine("Мир: " + world);
-            Console.WriteLine("Файлов .chest: " + verify.Files + ", с ошибками: " + verify.Failed.Count);
-            foreach (ChestVerifyFailure failure in verify.Failed)
-                Console.WriteLine("failed: " + failure.File + ": " + failure.Reason
-                                  + " (offset=" + failure.Offset + " windowHex=" + failure.WindowHex + ")");
-            foreach (string warning in verify.Warnings)
-                Console.WriteLine("warning: " + warning);
         }
 
         return exitCode;
@@ -1494,7 +1451,6 @@ internal static class Program
         return sub switch
         {
             "list" => RunSignList(rest),
-            "verify" => RunSignVerify(rest),
             "add" => RunSignAdd(rest),
             "set" => RunSignSet(rest),
             "remove" => RunSignRemove(rest),
@@ -1546,63 +1502,6 @@ internal static class Program
                 Console.WriteLine(s.WorldX + "," + s.WorldY + "," + s.WorldZ + ": " + s.Text);
         }
         return 0;
-    }
-
-    static int RunSignVerify(string[] args)
-    {
-        var flags = ParseFlags(args, out string? parseError);
-        if (parseError != null) return ArgError(parseError);
-        Flags f = flags!;
-        bool json = f.Has("--json");
-        string? worldArg = f.Single("--world");
-        if (string.IsNullOrEmpty(worldArg)) return ArgError("Нужен --world <dir>.");
-        string world = BlockResolver.CleanPath(worldArg);
-        if (!Directory.Exists(world)) return Fail(json, "sign/verify", world, 2, new[] { "Папка мира не найдена: " + world });
-
-        string signPath = SignFile.SignPath(world);
-        bool exists = File.Exists(signPath);
-        SignReadResult read = exists
-            ? SignFile.ReadFile(signPath)
-            : new SignReadResult(new List<SignEntry>(), false, null, "Sign отсутствует.");
-
-        object? firstDiff = read.FirstDiff == null ? null : new
-        {
-            offset = read.FirstDiff.Offset,
-            expected = read.FirstDiff.Expected,
-            actual = read.FirstDiff.Actual,
-            windowHex = read.FirstDiff.WindowHex
-        };
-
-        if (json)
-        {
-            var output = new
-            {
-                ok = exists && read.CanRewrite,
-                command = "sign/verify",
-                exitCode = exists && read.CanRewrite ? 0 : 1,
-                world,
-                exists,
-                entries = read.Signs.Count,
-                canRewrite = read.CanRewrite,
-                firstDiff,
-                error = read.Error
-            };
-            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
-        }
-        else
-        {
-            Console.WriteLine("Мир: " + world);
-            Console.WriteLine("Sign: " + (exists ? "есть" : "нет"));
-            Console.WriteLine("Записей: " + read.Signs.Count);
-            Console.WriteLine("CanRewrite: " + read.CanRewrite);
-            if (read.FirstDiff != null)
-                Console.WriteLine("firstDiff: offset=" + read.FirstDiff.Offset + " expected=" + read.FirstDiff.Expected
-                                  + " actual=" + read.FirstDiff.Actual + " windowHex=" + read.FirstDiff.WindowHex);
-            if (!string.IsNullOrEmpty(read.Error))
-                Console.WriteLine("error: " + read.Error);
-        }
-
-        return exists && read.CanRewrite ? 0 : 1;
     }
 
     static bool TrySignCoord(Flags f, out int x, out int y, out int z, out string? error)

@@ -8,11 +8,6 @@ public sealed record ChestInfo(string FilePath, int GlobalX, int GlobalY, int Gl
 public sealed record ChestDetail(string FilePath, int GlobalX, int GlobalY, int GlobalZ,
     bool Valid, IReadOnlyList<ChestItem> Items, IReadOnlyList<string> Warnings, string? Error);
 
-public sealed record ChestVerifyFailure(string File, string Reason, int Offset, string WindowHex);
-
-public sealed record ChestVerifyResult(bool Ok, int Files,
-    IReadOnlyList<ChestVerifyFailure> Failed, IReadOnlyList<string> Warnings);
-
 public enum ChestEditKind
 {
     Create,
@@ -193,28 +188,6 @@ public static class ChestService
         warnings.AddRange(operation.Warnings);
         return new ChestEditResult(operation.Ok, operation.Errors.Count > 0 ? string.Join("; ", operation.Errors) : null,
             plan.Kind, plan.FilePath, plan.RawCopy, warnings, operation);
-    }
-
-    /// <summary>Read-only verification for a real world. Gate failures are reported, files are untouched.</summary>
-    public static ChestVerifyResult Verify(string worldRoot)
-    {
-        var failures = new List<ChestVerifyFailure>();
-        var warnings = new List<string>();
-        int files = 0;
-        if (!Directory.Exists(worldRoot))
-            return new ChestVerifyResult(false, 0, failures, new[] { "Папка мира не найдена: " + worldRoot });
-
-        foreach ((string relative, string full, int gx, int gy, int gz) in Enumerate(worldRoot))
-        {
-            files++;
-            ChestReadResult read = ChestFile.ReadFile(full);
-            if (!read.CanRewrite)
-                failures.Add(new ChestVerifyFailure(relative, read.Error ?? "round-trip gate не пройден.",
-                    read.FirstDiff?.Offset ?? -1, read.FirstDiff?.WindowHex ?? ""));
-            warnings.AddRange(WarningsForNoChunk(worldRoot, gx, gy, gz));
-        }
-
-        return new ChestVerifyResult(failures.Count == 0, files, failures, warnings);
     }
 
     /// <summary>Only the presence of the chunk file is checked; chunk contents are never parsed.</summary>

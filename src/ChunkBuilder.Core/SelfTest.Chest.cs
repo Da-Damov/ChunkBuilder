@@ -246,7 +246,7 @@ public static partial class SelfTest
         if (!File.ReadAllBytes(chunk).AsSpan().SequenceEqual(chunkBefore))
             return "chest edit changed chunk";
 
-        // Gate failure: no rewrite, raw-copy warning, verify reports offset + window.
+        // Gate failure: no rewrite, raw-copy warning, file stays untouched.
         byte[] bad = (byte[])first.Clone();
         bad[0] ^= 0xFF;
         File.WriteAllBytes(chest, bad);
@@ -258,14 +258,10 @@ public static partial class SelfTest
             return "chest gate fail run";
         if (!File.ReadAllBytes(chest).AsSpan().SequenceEqual(bad))
             return "chest gate fail modified file";
-
-        ChestVerifyResult verify = ChestService.Verify(world.Root);
-        if (verify.Ok || verify.Files != 1 || verify.Failed.Count != 1)
-            return "chest verify gate fail " + verify.Files + "/" + verify.Failed.Count;
-        ChestVerifyFailure failure = verify.Failed[0];
-        if (failure.Offset < 0 || failure.WindowHex.Length == 0 || failure.WindowHex.Length > 128
-            || failure.File != "0_0_0/40_40_5.chest")
-            return "chest verify failure report";
+        ChestReadResult badRead = ChestFile.ReadFile(chest);
+        if (badRead.CanRewrite || badRead.FirstDiff == null || badRead.FirstDiff.Offset < 0
+            || badRead.FirstDiff.WindowHex.Length == 0 || badRead.FirstDiff.WindowHex.Length > 128)
+            return "chest gate fail read report";
         if (ChestService.ListChests(world.Root).Any(c => c.Valid))
             return "chest gate fail marked valid";
         if (!File.ReadAllBytes(chunk).AsSpan().SequenceEqual(chunkBefore))
@@ -275,9 +271,9 @@ public static partial class SelfTest
         string orphan = ChestFile.ChestPath(world.Root, 200, 5, 40);
         Directory.CreateDirectory(Path.GetDirectoryName(orphan)!);
         File.WriteAllBytes(orphan, ChestFile.Build(new[] { new ChestItem("stick", 1, 1) }));
-        ChestVerifyResult withOrphan = ChestService.Verify(world.Root);
-        if (!withOrphan.Warnings.Any(w => w.Contains("без чанка", StringComparison.Ordinal)))
-            return "chest verify orphan warning";
+        ChestDetail orphanDetail = ChestService.ShowChest(world.Root, new HudPoint(200, 40, 5));
+        if (!orphanDetail.Valid || !orphanDetail.Warnings.Any(w => w.Contains("без чанка", StringComparison.Ordinal)))
+            return "chest orphan detail warning";
         if (ChestService.WithoutChunk(world.Root).Count != 1)
             return "chest orphan list";
         return "ok";

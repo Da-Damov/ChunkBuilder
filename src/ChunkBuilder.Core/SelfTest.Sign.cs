@@ -194,8 +194,12 @@ public static partial class SelfTest
             return "sign collision overwrote";
 
         // Target Sign gate fail => no changes
-        File.WriteAllBytes(dstSign, MutateBad(SignFile.Build(after.Signs)));
-        int beforeCount = SignFile.Parse(File.ReadAllBytes(dstSign)).Count;
+        byte[] badSign = MutateBad(SignFile.Build(after.Signs));
+        File.WriteAllBytes(dstSign, badSign);
+        SignReadResult badRead = SignFile.Verify(badSign);
+        if (badRead.CanRewrite || badRead.FirstDiff == null || badRead.FirstDiff.Offset < 0
+            || badRead.FirstDiff.WindowHex.Length == 0 || badRead.FirstDiff.WindowHex.Length > 128)
+            return "sign verify gate fail report";
         OperationPlan plan3 = BsBuildImporter.BuildPlan(dst.Root, read2.Archive!, 0, 0, 0);
         bool hasSignWrite = plan3.Files.Any(f => f.RelativePath == "Sign" && f.Action != PlanAction.Skip);
         if (hasSignWrite)
