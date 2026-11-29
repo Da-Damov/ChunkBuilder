@@ -1,0 +1,16 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ChunkBuilder.Views.ConfirmDialog"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Title="Подтверждение"
+        Width="460">
+  <StackPanel Margin="16">
+    <TextBlock x:Name="textBlock" TextWrapping="Wrap" MaxWidth="420"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+      <Button Content="Да" MinWidth="90" Click="OnYes"/>
+      <Button Content="Нет" MinWidth="90" Margin="8,0,0,0" Click="OnNo"/>
+    </StackPanel>
+  </StackPanel>
+</Window>
