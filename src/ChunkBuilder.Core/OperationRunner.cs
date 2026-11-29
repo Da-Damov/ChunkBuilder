@@ -78,7 +78,7 @@ public sealed class OperationRunner
             if (plan.NeedsBackup)
             {
                 var existing = new List<string>();
-                foreach (string relative in plan.Overwrite.Concat(plan.Delete))
+                foreach (string relative in plan.Overwrite.Concat(plan.Delete).Concat(plan.BackupAlso))
                 {
                     string? safe = WorldPaths.NormalizeRelative(relative);
                     if (safe == null)
@@ -100,7 +100,8 @@ public sealed class OperationRunner
                         {
                             ["description"] = plan.Description,
                             ["chunkCount"] = plan.ChunkCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                        });
+                        },
+                        plan.BackupAlso);
                     backupPath = backup.BackupPath;
                 }
             }

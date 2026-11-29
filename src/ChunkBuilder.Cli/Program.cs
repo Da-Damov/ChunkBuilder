@@ -42,6 +42,7 @@ internal static class Program
                 "chunk-info" => RunChunkInfo(rest),
                 "fill" => RunFill(rest),
                 "export" => RunExport(rest),
+                "cut" => RunCut(rest),
                 "import" => RunImport(rest),
                 "copy" => RunCopy(rest),
                 "backup" => RunBackup(rest),
@@ -80,6 +81,8 @@ internal static class Program
         "ChunkBuilder.Cli <command> [flags]\n" +
         "  fill --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --block <id|name> [--data 0..255] [--light 0..12] [--yes] [--dry-run] [--json]\n" +
         "  export --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --out <file.bsbuild> [--dry-run] [--json]\n" +
+        "  cut --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --out <file.bsbuild> [--light 0..12]\n" +
+        "      [--dry-run] [--yes] [--json] [--backup-root <dir>]\n" +
         "  import --world <dir> --file <file.bsbuild> [--offset-cx N] [--offset-cy N] [--offset-cz N]\n" +
         "         [--chunk-conflict replace|skip] [--chest-conflict skip|replace] [--dry-run] [--yes] [--json]\n" +
         "  copy --source-world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --target-world <dir>\n" +
@@ -494,6 +497,162 @@ internal static class Program
                 foreach (string error in result.Errors)
                     Console.WriteLine("error: " + error);
                 Console.WriteLine("Операция: " + result.OpId);
+            }
+        }
+
+        return exitCode;
+    }
+
+    // ---------------------------------------------------------------- cut
+
+    static int RunCut(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg))
+            return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+
+        string? fromText = f.Single("--from");
+        if (string.IsNullOrEmpty(fromText))
+            return ArgError("Нужен --from \"(X, Y, Z)\".");
+        if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
+            return ArgError(hudError);
+
+        HudPoint to = from;
+        string? toText = f.Single("--to");
+        if (!string.IsNullOrEmpty(toText))
+        {
+            if (!HudPoint.TryParse(toText, out to, out hudError))
+                return ArgError(hudError);
+        }
+
+        string? outArg = f.Single("--out");
+        if (string.IsNullOrEmpty(outArg))
+            return ArgError("Нужен --out <file.bsbuild>.");
+        string outPath = BlockResolver.CleanPath(outArg);
+
+        byte light = CutOperation.DefaultLight;
+        string? lightText = f.Single("--light");
+        if (!string.IsNullOrEmpty(lightText))
+        {
+            if (!byte.TryParse(lightText, NumberStyles.Integer, CultureInfo.InvariantCulture, out light) || light > 12)
+                return ArgError("--light должно быть 0..12.");
+        }
+
+        if (!Directory.Exists(world))
+            return Fail(json, "cut", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        ChunkSpan span = ChunkSpan.Between(from, to);
+        bool write = yes && !dryRun;
+        CutResult outcome = CutOperation.Run(world, span, outPath, light, ResolveDataPaths(f),
+            new OperationOptions
+            {
+                DryRun = !write,
+                CancellationToken = Shutdown.Token,
+                Progress = json || !write ? null : new ConsoleProgress()
+            });
+
+        if (!json && write)
+            Console.Error.WriteLine();
+        sw.Stop();
+
+        int exitCode;
+        if (outcome.Ok)
+            exitCode = 0;
+        else if (outcome.ValidationFailed)
+            exitCode = 1;
+        else if (outcome.Replace != null)
+            exitCode = ExitCodeFor(outcome.Replace);
+        else
+            exitCode = 2;
+
+        if (json)
+        {
+            var output = new
+            {
+                schemaVersion = 1,
+                ok = exitCode == 0,
+                command = "cut",
+                exitCode,
+                world,
+                outPath = Path.GetFullPath(outPath),
+                plan = new
+                {
+                    create = outcome.Plan?.Replace?.Create ?? Array.Empty<string>(),
+                    overwrite = outcome.Plan?.Replace?.Overwrite ?? Array.Empty<string>(),
+                    delete = outcome.Plan?.Replace?.Delete ?? Array.Empty<string>(),
+                    skip = outcome.Plan?.Replace?.Skip ?? Array.Empty<string>()
+                },
+                result = new
+                {
+                    written = outcome.Replace?.Written ?? 0,
+                    deleted = outcome.Replace?.Deleted ?? 0,
+                    skipped = outcome.Plan?.Replace?.Skip.Count ?? 0,
+                    failed = outcome.Replace?.Failed ?? 0,
+                    cancelled = outcome.Replace?.Cancelled ?? 0,
+                    notWritten = outcome.Replace?.NotWritten ?? new List<string>(),
+                    chunks = outcome.Export?.Chunks ?? 0,
+                    chests = outcome.Export?.Chests ?? 0,
+                    bytes = outcome.Export?.Bytes ?? 0
+                },
+                archive = new
+                {
+                    verified = outcome.Verify?.Ok == true,
+                    hasSign = outcome.Verify?.Archive?.HasSign ?? false,
+                    skipped = outcome.Export?.Skipped ?? new List<string>()
+                },
+                errors = outcome.Errors.Select(e => (object)new { file = "", message = e }).ToList(),
+                warnings = outcome.Warnings,
+                backupPath = outcome.BackupPath,
+                operationId = outcome.OperationId,
+                durationMs = sw.ElapsedMilliseconds,
+                status = outcome.Status
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Архив: " + Path.GetFullPath(outPath));
+            Console.WriteLine("Air data (light): " + light.ToString(CultureInfo.InvariantCulture));
+            if (outcome.Plan?.Replace is { } plan)
+            {
+                Console.WriteLine("Чанков: " + plan.ChunkCount);
+                Console.WriteLine("  заменить: " + plan.Overwrite.Count);
+                Console.WriteLine("  создать:  " + plan.Create.Count);
+                Console.WriteLine("  удалить сундуков: " + plan.Delete.Count);
+            }
+
+            foreach (string warning in outcome.Warnings)
+                Console.WriteLine("warning: " + warning);
+            foreach (string error in outcome.Errors)
+                Console.WriteLine("error: " + error);
+            if (write)
+            {
+                Console.WriteLine("Записано: " + (outcome.Replace?.Written ?? 0)
+                                  + ", удалено: " + (outcome.Replace?.Deleted ?? 0)
+                                  + ", ошибок: " + (outcome.Replace?.Failed ?? 0)
+                                  + ", статус: " + outcome.Status);
+                if (!string.IsNullOrEmpty(outcome.BackupPath))
+                    Console.WriteLine("Бэкап: " + outcome.BackupPath);
+                Console.WriteLine("Архив проверен: " + (outcome.Verify?.Ok == true));
+                Console.WriteLine("Операция: " + (outcome.OperationId ?? ""));
+            }
+            else
+            {
+                Console.WriteLine(dryRun ? "dry-run: записей нет." : "Без --yes: только план, записей нет.");
             }
         }
 

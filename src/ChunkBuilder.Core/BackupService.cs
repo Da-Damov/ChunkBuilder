@@ -77,7 +77,8 @@ public sealed class BackupService
         IEnumerable<string> create,
         IEnumerable<string> overwrite,
         IEnumerable<string> delete,
-        IDictionary<string, string>? parameters = null)
+        IDictionary<string, string>? parameters = null,
+        IEnumerable<string>? extraSnapshot = null)
     {
         string worldFull = WorldPaths.NormalizeWorld(worldPath);
         if (!Directory.Exists(worldFull))
@@ -92,11 +93,13 @@ public sealed class BackupService
         var createList = NormalizeList(create);
         var overwriteList = NormalizeList(overwrite);
         var deleteList = NormalizeList(delete);
+        var extraList = NormalizeList(extraSnapshot);
 
-        // Snapshot only files that exist right now among the affected overwrite/delete set.
+        // Snapshot only existing files among the affected overwrite/delete set plus explicitly
+        // requested extras (files that are not modified by the operation).
         var entries = new List<(string Relative, string Full, long Length)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string relative in overwriteList.Concat(deleteList))
+        foreach (string relative in overwriteList.Concat(deleteList).Concat(extraList))
         {
             if (!seen.Add(relative))
                 continue;

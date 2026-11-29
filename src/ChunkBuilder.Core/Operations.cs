@@ -39,6 +39,12 @@ public sealed class OperationPlan
     public int ChunkCount { get; set; }
     public ChunkSpan? Span { get; set; }
     public List<OperationFile> Files { get; } = new();
+
+    /// <summary>
+    /// Existing files that must be included in the backup snapshot but are never written or
+    /// deleted by this operation (for example Sign during cut).
+    /// </summary>
+    public List<string> BackupAlso { get; } = new();
     public List<string> Warnings { get; } = new();
     public List<string> Errors { get; } = new();
 

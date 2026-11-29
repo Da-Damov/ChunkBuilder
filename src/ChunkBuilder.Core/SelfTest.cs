@@ -157,6 +157,10 @@ public static class SelfTest
         if (copyBs != "ok")
             return copyBs;
 
+        string cut = CheckCut();
+        if (cut != "ok")
+            return cut;
+
         return "ok";
     }
 
@@ -1442,6 +1446,216 @@ public static class SelfTest
             return "copy overlap cascade first";
         if (!File.ReadAllBytes(same.ChunkPath(2, 0, 0)).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(9, 4)))
             return "copy overlap cascade second";
+
+        return "ok";
+    }
+
+    // ---------------------------------------------------------------- cut (two phases)
+
+    static string CheckCut()
+    {
+        using TestWorld world = TestWorld.Create("cut");
+        using TestWorld data = TestWorld.Create("cutdata");
+        var paths = new DataPaths(data.Root);
+
+        try
+        {
+            ChunkFiles.WriteFilled(world.Root, 0, 0, 0, 8, 3);
+            ChunkFiles.WriteFilled(world.Root, 1, 0, 0, 9, 4);
+            ChunkFiles.WriteFilled(world.Root, 0, 0, 1, 10, 5);
+            // (1,0,1) is absent: cut must create an Air chunk so nothing regrows.
+            string outsideChunk = ChunkFiles.WriteFilled(world.Root, 2, 0, 0, 11, 6);
+            byte[] outsideBytes = File.ReadAllBytes(outsideChunk);
+
+            byte[] insideChest = { 1, 2, 3, 4 };
+            byte[] outsideChest = { 5, 6, 7, 8 };
+            WriteChest(world.Root, 40, 5, 40, insideChest);
+            WriteChest(world.Root, 200, 5, 40, outsideChest);
+            string chestInside = Path.Combine(world.Root, "0_0_0", "40_5_40.chest");
+            string chestOutside = Path.Combine(world.Root, ChunkFiles.RegionName(6, 0, 1), "200_5_40.chest");
+
+            byte[] signBytes = { 7, 0, 1, 2, 3, 4 };
+            string signPath = Path.Combine(world.Root, "Sign");
+            File.WriteAllBytes(signPath, signBytes);
+
+            Dictionary<string, byte[]> before = SnapshotWorld(world.Root);
+            var originals = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+            {
+                ["0_0_0/0_0_0.chunk"] = File.ReadAllBytes(world.ChunkPath(0, 0, 0)),
+                ["0_0_0/1_0_0.chunk"] = File.ReadAllBytes(world.ChunkPath(1, 0, 0)),
+                ["0_0_0/0_0_1.chunk"] = File.ReadAllBytes(world.ChunkPath(0, 0, 1))
+            };
+
+            if (!HudPoint.TryParse("0, 0, 0", out HudPoint from, out string error))
+                return error;
+            if (!HudPoint.TryParse("63, 63, 31", out HudPoint to, out error))
+                return error;
+            ChunkSpan span = ChunkSpan.Between(from, to);
+            if (span.Count != 4)
+                return "cut span " + span.Count;
+
+            const byte light = 1; // SUN by default
+
+            CutPlan preview = CutOperation.BuildPlan(world.Root, span, Path.Combine(data.Root, "preview.bsbuild"), light);
+            if (!preview.Ok)
+                return "cut plan: " + string.Join("; ", preview.Errors);
+            if (preview.Replace!.Overwrite.Count != 3 || preview.Replace.Create.Count != 1
+                || preview.Replace.Delete.Count != 1)
+                return "cut plan split " + preview.Replace.Overwrite.Count + "/"
+                       + preview.Replace.Create.Count + "/" + preview.Replace.Delete.Count;
+            if (!preview.Warnings.Exists(w => w.Contains("Sign")))
+                return "cut plan has no Sign warning";
+            if (!preview.Replace.BackupAlso.Contains("Sign", StringComparer.Ordinal))
+                return "cut plan backup misses Sign";
+            if (!SameSnapshot(before, SnapshotWorld(world.Root)))
+                return "cut plan changed world";
+            if (File.Exists(Path.Combine(data.Root, "preview.bsbuild")))
+                return "cut plan wrote archive";
+
+            string dryArchive = Path.Combine(data.Root, "dry.bsbuild");
+            CutResult dry = CutOperation.Run(world.Root, span, dryArchive, light, paths,
+                new OperationOptions { DryRun = true });
+            if (!dry.Ok || dry.Replace?.Status != "dry-run")
+                return "cut dry-run " + dry.Status + ": " + string.Join("; ", dry.Errors);
+            if (File.Exists(dryArchive))
+                return "cut dry-run wrote archive";
+            if (!SameSnapshot(before, SnapshotWorld(world.Root)))
+                return "cut dry-run changed world";
+            if (File.Exists(paths.JournalFile))
+                return "cut dry-run wrote journal";
+            if (Directory.Exists(paths.BackupsDir) && Directory.EnumerateFileSystemEntries(paths.BackupsDir).Any())
+                return "cut dry-run wrote backup";
+            if (HasTempFiles(world.Root))
+                return "cut dry-run tmpwrite";
+
+            // Phase A failure: a file where the archive directory should be.
+            string blocker = Path.Combine(data.Root, "not-a-dir");
+            File.WriteAllText(blocker, "x");
+            CutResult failed = CutOperation.Run(world.Root, span, Path.Combine(blocker, "cut.bsbuild"), light,
+                paths, new OperationOptions());
+            if (failed.Ok || failed.Replace != null || failed.Export?.Ok == true)
+                return "failed cut export accepted";
+            if (!SameSnapshot(before, SnapshotWorld(world.Root)))
+                return "failed cut export touched world";
+            if (HasTempFiles(world.Root) || HasTempFiles(data.Root))
+                return "failed cut export tmpwrite";
+            File.Delete(blocker);
+
+            string archive = Path.Combine(data.Root, "cut.bsbuild");
+            CutResult cut = CutOperation.Run(world.Root, span, archive, light, paths, new OperationOptions());
+            if (!cut.Ok || cut.Status != "ok")
+                return "cut result " + cut.Status + ": " + string.Join("; ", cut.Errors);
+            if (cut.Export?.Chunks != 3 || cut.Export.Chests != 1 || !cut.Export.HasSign)
+                return "cut export counts " + cut.Export?.Chunks + "/" + cut.Export?.Chests;
+            if (cut.Verify?.Ok != true || !File.Exists(archive))
+                return "cut archive not verified";
+            if (string.IsNullOrEmpty(cut.BackupPath))
+                return "cut has no backup";
+
+            BsBuildReadResult reread = BsBuildReader.Read(archive);
+            if (!reread.Ok)
+                return "cut archive reread: " + string.Join("; ", reread.Errors);
+            foreach (KeyValuePair<string, byte[]> pair in originals)
+            {
+                string archivePath = "chunks/" + pair.Key;
+                if (!reread.Archive!.Bytes.TryGetValue(archivePath, out byte[]? packed)
+                    || !packed.AsSpan().SequenceEqual(pair.Value))
+                    return "cut archive lost original bytes " + archivePath;
+            }
+
+            if (!reread.Archive!.Bytes.TryGetValue("chests/0_0_0/40_5_40.chest", out byte[]? packedChest)
+                || !packedChest.AsSpan().SequenceEqual(insideChest))
+                return "cut archive lost original chest";
+            if (!reread.Archive.Bytes.TryGetValue("Sign", out byte[]? packedSign)
+                || !packedSign.AsSpan().SequenceEqual(signBytes))
+                return "cut archive lost Sign";
+
+            byte[] air = ChunkFiles.CreatePayload(1, light);
+            foreach ((int cx, int cy, int cz) in span.Enumerate())
+            {
+                string file = world.ChunkPath(cx, cy, cz);
+                if (!File.Exists(file))
+                    return "cut did not create air chunk " + file;
+                byte[] bytes = File.ReadAllBytes(file);
+                if (bytes.Length != 7 || !bytes.AsSpan().SequenceEqual(air))
+                    return "cut chunk bytes " + file;
+            }
+
+            if (!File.ReadAllBytes(outsideChunk).AsSpan().SequenceEqual(outsideBytes))
+                return "cut changed outside chunk";
+            if (File.Exists(chestInside))
+                return "cut left chest in span";
+            if (!File.ReadAllBytes(chestOutside).AsSpan().SequenceEqual(outsideChest))
+                return "cut changed outside chest";
+            if (!File.ReadAllBytes(signPath).AsSpan().SequenceEqual(signBytes))
+                return "cut changed Sign";
+
+            Dictionary<string, byte[]> backup = ReadZip(Path.Combine(cut.BackupPath, "snapshot.zip"));
+            if (backup.Count != 5)
+                return "cut backup entry count " + backup.Count;
+            foreach (KeyValuePair<string, byte[]> pair in originals)
+            {
+                if (!backup.TryGetValue(pair.Key, out byte[]? saved) || !saved.AsSpan().SequenceEqual(pair.Value))
+                    return "cut backup bytes " + pair.Key;
+            }
+
+            if (!backup.TryGetValue("0_0_0/40_5_40.chest", out byte[]? savedChest)
+                || !savedChest.AsSpan().SequenceEqual(insideChest))
+                return "cut backup chest bytes";
+            if (!backup.TryGetValue("Sign", out byte[]? savedSign) || !savedSign.AsSpan().SequenceEqual(signBytes))
+                return "cut backup Sign bytes";
+
+            OperationMetadata? metadata = new BackupService(paths).ReadOperationMetadata(cut.BackupPath);
+            if (metadata == null || !metadata.Files.Contains("Sign", StringComparer.Ordinal))
+                return "cut operation.json misses Sign";
+            if (metadata!.Overwrite.Contains("Sign", StringComparer.Ordinal)
+                || metadata.Delete.Contains("Sign", StringComparer.Ordinal)
+                || metadata.Create.Contains("Sign", StringComparer.Ordinal))
+                return "cut operation.json modifies Sign";
+            if (!metadata.Delete.Contains("0_0_0/40_5_40.chest", StringComparer.Ordinal))
+                return "cut operation.json misses chest delete";
+            if (!metadata.Create.Contains("0_0_0/1_0_1.chunk", StringComparer.Ordinal))
+                return "cut operation.json misses air chunk create";
+
+            // Import the saved archive back at offset 0: the building returns.
+            OperationPlan importPlan = BsBuildImporter.BuildPlan(world.Root, reread.Archive!);
+            if (importPlan.Errors.Count > 0)
+                return "cut import back plan: " + string.Join("; ", importPlan.Errors);
+            OperationResult imported = new OperationRunner(paths).Run(importPlan, new OperationOptions());
+            if (imported.Status != "ok" || imported.Written != 4)
+                return "cut import back " + imported.Status + " " + imported.Written;
+            foreach (KeyValuePair<string, byte[]> pair in originals)
+            {
+                string file = Path.Combine(world.Root, pair.Key.Replace('/', Path.DirectorySeparatorChar));
+                if (!File.ReadAllBytes(file).AsSpan().SequenceEqual(pair.Value))
+                    return "cut import back bytes " + pair.Key;
+            }
+
+            if (!File.ReadAllBytes(chestInside).AsSpan().SequenceEqual(insideChest))
+                return "cut import back chest";
+            if (!File.ReadAllBytes(signPath).AsSpan().SequenceEqual(signBytes))
+                return "cut import back changed Sign";
+
+            // Restore of the pre-phase-B backup returns chunks and chests, including Sign.
+            RestoreResult restored = new RestoreService(paths).Restore(cut.BackupPath, new OperationOptions());
+            if (restored.Status != "ok" || restored.Restored != 5 || restored.Deleted != 1)
+                return "cut restore " + restored.Status + " " + restored.Restored + "/" + restored.Deleted;
+            if (!SameSnapshot(before, SnapshotWorld(world.Root)))
+                return "cut restore did not restore world";
+            if (!File.ReadAllBytes(chestInside).AsSpan().SequenceEqual(insideChest))
+                return "cut restore chest";
+
+            List<JournalRecord> journal = Journal.ReadAll(paths);
+            if (!journal.Exists(j => j.Type == "cut" && j.Status == "ok" && !string.IsNullOrEmpty(j.BackupPath)))
+                return "cut journal record";
+            if (HasTempFiles(world.Root) || HasTempFiles(data.Root))
+                return "cut tmpwrite left";
+        }
+        finally
+        {
+            world.Dispose();
+            data.Dispose();
+        }
 
         return "ok";
     }
