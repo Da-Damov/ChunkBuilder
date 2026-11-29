@@ -242,100 +242,9 @@ public static class BsBuildWriter
             worldLock = WorldLock.Acquire(paths, plan.WorldPath);
             Directory.CreateDirectory(Path.GetDirectoryName(outFull)!);
 
-            string sourceWorldName = plan.WorldName;
-            var manifestFiles = new List<BsBuildFile>();
-            int done = 0;
-
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: false))
             {
-                foreach (BsBuildEntry entry in plan.Entries)
-                {
-                    if (options.CancellationToken.IsCancellationRequested)
-                    {
-                        status = "cancelled";
-                        break;
-                    }
-
-                    options.Progress?.Report(new OperationProgress(plan.Entries.Count, done, entry.ArchivePath));
-
-                    byte[] bytes = File.ReadAllBytes(entry.SourcePath);
-                    if (totalBytes + bytes.Length > MaxUnpackedBytes)
-                        throw new InvalidOperationException("Архив больше лимита " + MaxUnpackedBytes + " байт.");
-
-                    ZipArchiveEntry zipEntry = archive.CreateEntry(entry.ArchivePath, CompressionLevel.Optimal);
-                    zipEntry.LastWriteTime = File.GetLastWriteTimeUtc(entry.SourcePath);
-                    using (Stream target = zipEntry.Open())
-                    {
-                        target.Write(bytes, 0, bytes.Length);
-                    }
-
-                    var info = new BsBuildFile
-                    {
-                        Path = entry.ArchivePath,
-                        Bytes = bytes.Length,
-                        Sha256 = Sha256Hex(bytes),
-                        Format = entry.Format
-                    };
-                    manifestFiles.Add(info);
-                    files.Add(info);
-                    totalBytes += bytes.Length;
-
-                    switch (entry.Kind)
-                    {
-                        case "chunk":
-                            chunks++;
-                            break;
-                        case "chest":
-                            chests++;
-                            break;
-                        case "sign":
-                            hasSign = true;
-                            break;
-                    }
-
-                    done++;
-                }
-
-                if (status == "ok")
-                {
-                    var manifest = new BsBuildManifest
-                    {
-                        FormatVersion = FormatVersion,
-                        Kind = "chunkset",
-                        CreatedAtUtc = DateTime.UtcNow,
-                        Tool = "ChunkBuilder.Cli",
-                        ToolVersion = ToolVersion,
-                        SourceWorldName = sourceWorldName,
-                        ChunkFormat = "bs-code-5",
-                        Origin = new BsBuildOrigin
-                        {
-                            Cx = plan.Span.Cx0,
-                            Cy = plan.Span.Cy0,
-                            Cz = plan.Span.Cz0
-                        },
-                        Size = new BsBuildSize
-                        {
-                            X = plan.Span.Cx1 - plan.Span.Cx0 + 1,
-                            Y = plan.Span.Cy1 - plan.Span.Cy0 + 1,
-                            Z = plan.Span.Cz1 - plan.Span.Cz0 + 1
-                        },
-                        Counts = new BsBuildCounts
-                        {
-                            Chunks = chunks,
-                            Chests = chests,
-                            HasSign = hasSign
-                        },
-                        Files = manifestFiles
-                    };
-
-                    byte[] manifestBytes = SerializeManifest(manifest);
-                    ZipArchiveEntry manifestEntry = archive.CreateEntry(ManifestName, CompressionLevel.Optimal);
-                    using (Stream target = manifestEntry.Open())
-                    {
-                        target.Write(manifestBytes, 0, manifestBytes.Length);
-                    }
-                }
+                status = WriteArchiveCore(plan, stream, options, files, out totalBytes, out chunks, out chests, out hasSign);
             }
 
             if (status == "ok")
@@ -392,6 +301,171 @@ public static class BsBuildWriter
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Writes the same archive to a stream without a file, lock or journal. Used by copy dry-run
+    /// and by Android SAF streams; the caller validates the result with BsBuildReader.
+    /// </summary>
+    public static BsBuildResult WriteToStream(BsBuildPlan plan, Stream destination, OperationOptions? options = null)
+    {
+        if (plan is null)
+            throw new ArgumentNullException(nameof(plan));
+        options ??= new OperationOptions();
+
+        string opId = "op-" + Guid.NewGuid().ToString("N")[..12];
+        var errors = new List<string>(plan.Errors);
+        var warnings = new List<string>(plan.Warnings);
+        var skipped = new List<string>(plan.Skipped);
+        var files = new List<BsBuildFile>();
+
+        if (destination == null || !destination.CanWrite)
+        {
+            errors.Add("Поток архива недоступен для записи.");
+            return Compose(opId, "error", "", 0, 0, false, 0, files, skipped, warnings, errors);
+        }
+
+        if (!plan.Ok)
+            return Compose(opId, "error", "", 0, 0, false, 0, files, skipped, warnings, errors);
+
+        if (options.DryRun)
+            return Compose(opId, "dry-run", "", plan.ChunkCount, plan.ChestCount, plan.HasSign, 0,
+                files, skipped, warnings, errors);
+
+        string status;
+        long totalBytes;
+        int chunks;
+        int chests;
+        bool hasSign;
+        try
+        {
+            status = WriteArchiveCore(plan, destination, options, files, out totalBytes, out chunks, out chests, out hasSign);
+        }
+        catch (OperationCanceledException)
+        {
+            status = "cancelled";
+            totalBytes = 0;
+            chunks = 0;
+            chests = 0;
+            hasSign = false;
+        }
+        catch (InvalidOperationException ex)
+        {
+            status = "error";
+            errors.Add(ex.Message);
+            totalBytes = 0;
+            chunks = 0;
+            chests = 0;
+            hasSign = false;
+        }
+
+        return Compose(opId, status, "", chunks, chests, hasSign, totalBytes, files, skipped, warnings, errors);
+    }
+
+    static string WriteArchiveCore(BsBuildPlan plan, Stream stream, OperationOptions options,
+        List<BsBuildFile> files, out long totalBytes, out int chunks, out int chests, out bool hasSign)
+    {
+        string status = "ok";
+        totalBytes = 0;
+        chunks = 0;
+        chests = 0;
+        hasSign = false;
+        string sourceWorldName = plan.WorldName;
+        var manifestFiles = new List<BsBuildFile>();
+        int done = 0;
+
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (BsBuildEntry entry in plan.Entries)
+            {
+                if (options.CancellationToken.IsCancellationRequested)
+                {
+                    status = "cancelled";
+                    break;
+                }
+
+                options.Progress?.Report(new OperationProgress(plan.Entries.Count, done, entry.ArchivePath));
+
+                byte[] bytes = File.ReadAllBytes(entry.SourcePath);
+                if (totalBytes + bytes.Length > MaxUnpackedBytes)
+                    throw new InvalidOperationException("Архив больше лимита " + MaxUnpackedBytes + " байт.");
+
+                ZipArchiveEntry zipEntry = archive.CreateEntry(entry.ArchivePath, CompressionLevel.Optimal);
+                zipEntry.LastWriteTime = File.GetLastWriteTimeUtc(entry.SourcePath);
+                using (Stream target = zipEntry.Open())
+                {
+                    target.Write(bytes, 0, bytes.Length);
+                }
+
+                var info = new BsBuildFile
+                {
+                    Path = entry.ArchivePath,
+                    Bytes = bytes.Length,
+                    Sha256 = Sha256Hex(bytes),
+                    Format = entry.Format
+                };
+                manifestFiles.Add(info);
+                files.Add(info);
+                totalBytes += bytes.Length;
+
+                switch (entry.Kind)
+                {
+                    case "chunk":
+                        chunks++;
+                        break;
+                    case "chest":
+                        chests++;
+                        break;
+                    case "sign":
+                        hasSign = true;
+                        break;
+                }
+
+                done++;
+            }
+
+            if (status == "ok")
+            {
+                var manifest = new BsBuildManifest
+                {
+                    FormatVersion = FormatVersion,
+                    Kind = "chunkset",
+                    CreatedAtUtc = DateTime.UtcNow,
+                    Tool = "ChunkBuilder.Cli",
+                    ToolVersion = ToolVersion,
+                    SourceWorldName = sourceWorldName,
+                    ChunkFormat = "bs-code-5",
+                    Origin = new BsBuildOrigin
+                    {
+                        Cx = plan.Span.Cx0,
+                        Cy = plan.Span.Cy0,
+                        Cz = plan.Span.Cz0
+                    },
+                    Size = new BsBuildSize
+                    {
+                        X = plan.Span.Cx1 - plan.Span.Cx0 + 1,
+                        Y = plan.Span.Cy1 - plan.Span.Cy0 + 1,
+                        Z = plan.Span.Cz1 - plan.Span.Cz0 + 1
+                    },
+                    Counts = new BsBuildCounts
+                    {
+                        Chunks = chunks,
+                        Chests = chests,
+                        HasSign = hasSign
+                    },
+                    Files = manifestFiles
+                };
+
+                byte[] manifestBytes = SerializeManifest(manifest);
+                ZipArchiveEntry manifestEntry = archive.CreateEntry(ManifestName, CompressionLevel.Optimal);
+                using (Stream target = manifestEntry.Open())
+                {
+                    target.Write(manifestBytes, 0, manifestBytes.Length);
+                }
+            }
+        }
+
+        return status;
     }
 
     static BsBuildResult Compose(string opId, string status, string outPath, int chunks, int chests,

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ChunkBuilder;
 
@@ -131,6 +132,30 @@ public static class SelfTest
         string export = CheckExport();
         if (export != "ok")
             return export;
+
+        string read = CheckBsBuildImport();
+        if (read != "ok")
+            return read;
+
+        string offset = CheckBsBuildImportOffset();
+        if (offset != "ok")
+            return offset;
+
+        string reject = CheckBsBuildReject();
+        if (reject != "ok")
+            return reject;
+
+        string conflicts = CheckBsBuildConflicts();
+        if (conflicts != "ok")
+            return conflicts;
+
+        string importDryRun = CheckBsBuildImportDryRun();
+        if (importDryRun != "ok")
+            return importDryRun;
+
+        string copyBs = CheckBsBuildCopy();
+        if (copyBs != "ok")
+            return copyBs;
 
         return "ok";
     }
@@ -1037,6 +1062,386 @@ public static class SelfTest
             strictWorld.Dispose();
             strictData.Dispose();
         }
+
+        return "ok";
+    }
+
+    // ---------------------------------------------------------------- import / copy (.bsbuild)
+
+    static ChunkSpan SmallSpan() => new(0, 0, 0, 1, 0, 1);
+
+    static string WriteArchive(TestWorld world, TestWorld data, string name, ChunkSpan span, out string path)
+    {
+        path = Path.Combine(data.Root, name + ".bsbuild");
+        BsBuildPlan plan = BsBuildWriter.BuildPlan(world.Root, span);
+        if (!plan.Ok)
+            return "archive plan: " + string.Join("; ", plan.Errors);
+        BsBuildResult result = BsBuildWriter.Write(plan, path, new DataPaths(data.Root), new OperationOptions());
+        return result.Ok ? "ok" : "archive write: " + string.Join("; ", result.Errors);
+    }
+
+    static string CheckBsBuildImport()
+    {
+        using TestWorld src = TestWorld.Create("bsimportsrc");
+        using TestWorld dst = TestWorld.Create("bsimportdst");
+        using TestWorld data = TestWorld.Create("bsimportdata");
+
+        ChunkFiles.WriteFilled(src.Root, 0, 0, 0, 8, 3);
+        ChunkFiles.WriteFilled(src.Root, 1, 0, 0, 9, 4);
+        ChunkFiles.WriteFilled(src.Root, 0, 0, 1, 10, 5);
+        byte[] chestBytes = { 1, 2, 3, 4 };
+        WriteChest(src.Root, 40, 5, 40, chestBytes);
+        byte[] signBytes = { 7, 0, 1, 2, 3, 4 };
+        File.WriteAllBytes(Path.Combine(src.Root, "Sign"), signBytes);
+        string made = WriteArchive(src, data, "roundtrip", SmallSpan(), out string archive);
+        if (made != "ok")
+            return made;
+
+        BsBuildReadResult read = BsBuildReader.Read(archive);
+        if (!read.Ok)
+            return "import read: " + string.Join("; ", read.Errors);
+        using (var stream = File.OpenRead(archive))
+        {
+            BsBuildReadResult streamed = BsBuildReader.Read(stream);
+            if (!streamed.Ok || streamed.Archive!.Files.Count != read.Archive!.Files.Count)
+                return "import stream read: " + string.Join("; ", streamed.Errors);
+        }
+
+        OperationPlan plan = BsBuildImporter.BuildPlan(dst.Root, read.Archive!);
+        if (plan.Errors.Count > 0)
+            return "import plan: " + string.Join("; ", plan.Errors);
+        if (plan.Create.Count != 5 || plan.Overwrite.Count != 0 || plan.ChunkCount != 3)
+            return "import plan split " + plan.Create.Count + "/" + plan.Overwrite.Count + "/" + plan.ChunkCount;
+
+        var paths = new DataPaths(data.Root);
+        OperationResult result = new OperationRunner(paths).Run(plan, new OperationOptions());
+        if (result.Status != "ok" || result.Written != 5 || result.Failed != 0)
+            return "import result " + result.Status + " " + result.Written + "/" + result.Failed;
+
+        if (!File.ReadAllBytes(dst.ChunkPath(0, 0, 0)).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(8, 3)))
+            return "import chunk 0 bytes";
+        if (!File.ReadAllBytes(dst.ChunkPath(1, 0, 0)).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(9, 4)))
+            return "import chunk 1 bytes";
+        if (!File.ReadAllBytes(dst.ChunkPath(0, 0, 1)).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(10, 5)))
+            return "import chunk 2 bytes";
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "0_0_0", "40_5_40.chest")).AsSpan().SequenceEqual(chestBytes))
+            return "import chest bytes";
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "Sign")).AsSpan().SequenceEqual(signBytes))
+            return "import sign bytes";
+        if (HasTempFiles(dst.Root) || HasTempFiles(data.Root))
+            return "import tmpwrite left";
+
+        List<JournalRecord> journal = Journal.ReadAll(paths);
+        if (journal.Count != 2 || journal[0].Type != "export" || journal[1].Type != "import")
+            return "import journal " + journal.Count;
+
+        return "ok";
+    }
+
+    static string CheckBsBuildImportOffset()
+    {
+        using TestWorld src = TestWorld.Create("bsoffsetsrc");
+        using TestWorld dst = TestWorld.Create("bsoffsetdst");
+        using TestWorld data = TestWorld.Create("bsoffsetdata");
+
+        ChunkFiles.WriteFilled(src.Root, 0, 0, 0, 8, 3);
+        ChunkFiles.WriteFilled(src.Root, 16, 0, 0, 9, 4);
+        ChunkFiles.WriteFilled(src.Root, 0, 0, 1, 10, 5);
+        byte[] chestBytes = { 11, 12, 13, 14 };
+        WriteChest(src.Root, 10, 5, 20, chestBytes);
+
+        string made = WriteArchive(src, data, "offset", new ChunkSpan(0, 0, 0, 16, 0, 1), out string archive);
+        if (made != "ok")
+            return made;
+
+        BsBuildReadResult read = BsBuildReader.Read(archive);
+        if (!read.Ok)
+            return "offset read: " + string.Join("; ", read.Errors);
+
+        OperationPlan plan = BsBuildImporter.BuildPlan(dst.Root, read.Archive!, 1, -1, 2);
+        if (plan.Errors.Count > 0)
+            return "offset plan: " + string.Join("; ", plan.Errors);
+        foreach (string expected in new[]
+                 {
+                     "0_-1_0/1_-1_2.chunk",
+                     "1_-1_0/17_-1_2.chunk",
+                     "0_-1_0/1_-1_3.chunk",
+                     "0_-1_0/42_-27_84.chest"
+                 })
+        {
+            if (!plan.Create.Contains(expected, StringComparer.Ordinal))
+                return "offset plan missing " + expected;
+        }
+
+        OperationResult result = new OperationRunner(new DataPaths(data.Root)).Run(plan, new OperationOptions());
+        if (result.Status != "ok" || result.Written != 4)
+            return "offset result " + result.Status + " " + result.Written;
+
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "0_-1_0", "1_-1_2.chunk")).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(8, 3)))
+            return "offset chunk bytes";
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "1_-1_0", "17_-1_2.chunk")).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(9, 4)))
+            return "offset region bytes";
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "0_-1_0", "42_-27_84.chest")).AsSpan().SequenceEqual(chestBytes))
+            return "offset chest bytes";
+
+        return "ok";
+    }
+
+    static string MutateArchive(string source, string target,
+        Action<Dictionary<string, byte[]>, JsonObject> mutate)
+    {
+        Dictionary<string, byte[]> zip = ReadZip(source);
+        JsonObject manifest = JsonNode.Parse(zip[BsBuildWriter.ManifestName])!.AsObject();
+        mutate(zip, manifest);
+        zip[BsBuildWriter.ManifestName] = System.Text.Encoding.UTF8.GetBytes(manifest.ToJsonString());
+
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        using var stream = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: false);
+        foreach (KeyValuePair<string, byte[]> pair in zip)
+        {
+            System.IO.Compression.ZipArchiveEntry entry = archive.CreateEntry(pair.Key);
+            using Stream output = entry.Open();
+            output.Write(pair.Value, 0, pair.Value.Length);
+        }
+
+        return target;
+    }
+
+    static string CheckBsBuildReject()
+    {
+        using TestWorld src = TestWorld.Create("bsrejectsrc");
+        using TestWorld dst = TestWorld.Create("bsrejectdst");
+        using TestWorld data = TestWorld.Create("bsrejectdata");
+
+        ChunkFiles.WriteFilled(src.Root, 0, 0, 0, 8, 3);
+        WriteChest(src.Root, 40, 5, 40, new byte[] { 1, 2, 3, 4 });
+        string made = WriteArchive(src, data, "valid", SmallSpan(), out string valid);
+        if (made != "ok")
+            return made;
+
+        ChunkFiles.WriteFilled(dst.Root, 0, 0, 0, 9, 4);
+        File.WriteAllBytes(Path.Combine(dst.Root, "Sign"), new byte[] { 5, 5, 5 });
+        Dictionary<string, byte[]> before = SnapshotWorld(dst.Root);
+        var paths = new DataPaths(data.Root);
+        int journalBefore = Journal.ReadAll(paths).Count;
+
+        string evil = MutateArchive(valid, Path.Combine(data.Root, "evil.bsbuild"), (zip, manifest) =>
+        {
+            byte[] payload = { 9, 9, 9 };
+            zip["../../evil"] = payload;
+            manifest["files"]!.AsArray().Add(new JsonObject
+            {
+                ["path"] = "../../evil",
+                ["bytes"] = payload.Length,
+                ["sha256"] = BsBuildWriter.Sha256Hex(payload)
+            });
+        });
+        BsBuildReadResult slip = BsBuildReader.Read(evil);
+        if (slip.Ok || !slip.Errors.Exists(e => e.Contains("..")))
+            return "zip-slip accepted: " + string.Join("; ", slip.Errors);
+
+        string badHash = MutateArchive(valid, Path.Combine(data.Root, "badsha.bsbuild"), (zip, _) =>
+        {
+            zip["chunks/0_0_0/0_0_0.chunk"] = ChunkFiles.CreatePayload(9, 3);
+        });
+        BsBuildReadResult hash = BsBuildReader.Read(badHash);
+        if (hash.Ok || !hash.Errors.Exists(e => e.Contains("sha256")))
+            return "bad sha accepted: " + string.Join("; ", hash.Errors);
+
+        string badVersion = MutateArchive(valid, Path.Combine(data.Root, "badversion.bsbuild"), (_, manifest) =>
+        {
+            manifest["formatVersion"] = 99;
+        });
+        BsBuildReadResult version = BsBuildReader.Read(badVersion);
+        if (version.Ok || !version.Errors.Exists(e => e.Contains("Версия")))
+            return "bad version accepted: " + string.Join("; ", version.Errors);
+
+        string badSize = MutateArchive(valid, Path.Combine(data.Root, "badsize.bsbuild"), (zip, manifest) =>
+        {
+            byte[] corrupt = new byte[8];
+            corrupt[0] = 1;
+            zip["chunks/0_0_0/0_0_0.chunk"] = corrupt;
+            foreach (JsonNode? node in manifest["files"]!.AsArray())
+            {
+                if (node is JsonObject file && string.Equals(file["path"]?.GetValue<string>(), "chunks/0_0_0/0_0_0.chunk", StringComparison.Ordinal))
+                {
+                    file["bytes"] = corrupt.Length;
+                    file["sha256"] = BsBuildWriter.Sha256Hex(corrupt);
+                }
+            }
+        });
+        BsBuildReadResult size = BsBuildReader.Read(badSize);
+        if (size.Ok || !size.Errors.Exists(e => e.Contains("размер чанка")))
+            return "bad chunk size accepted: " + string.Join("; ", size.Errors);
+
+        if (!SameSnapshot(before, SnapshotWorld(dst.Root)))
+            return "rejected archive touched world";
+        if (Journal.ReadAll(paths).Count != journalBefore)
+            return "rejected archive wrote journal";
+        if (File.Exists(Path.Combine(dst.Root, "evil")))
+            return "zip-slip file created";
+
+        return "ok";
+    }
+
+    static string CheckBsBuildConflicts()
+    {
+        using TestWorld src = TestWorld.Create("bsconflictsrc");
+        using TestWorld dst = TestWorld.Create("bsconflictdst");
+        using TestWorld data = TestWorld.Create("bsconflictdata");
+
+        ChunkFiles.WriteFilled(src.Root, 0, 0, 0, 8, 3);
+        byte[] sourceChest = { 1, 2, 3, 4 };
+        WriteChest(src.Root, 10, 5, 40, sourceChest);
+        byte[] sourceSign = { 7, 0, 3 };
+        File.WriteAllBytes(Path.Combine(src.Root, "Sign"), sourceSign);
+
+        byte[] oldChunk = ChunkFiles.CreatePayload(9, 4);
+        ChunkFiles.WriteFilled(dst.Root, 0, 0, 0, 9, 4);
+        byte[] oldChest = { 8, 8, 8, 8 };
+        WriteChest(dst.Root, 10, 5, 40, oldChest);
+        byte[] oldSign = { 4, 4, 4 };
+        File.WriteAllBytes(Path.Combine(dst.Root, "Sign"), oldSign);
+
+        string made = WriteArchive(src, data, "conflicts", SmallSpan(), out string archive);
+        if (made != "ok")
+            return made;
+        BsBuildReadResult read = BsBuildReader.Read(archive);
+        if (!read.Ok)
+            return "conflicts read: " + string.Join("; ", read.Errors);
+
+        var paths = new DataPaths(data.Root);
+        OperationPlan plan = BsBuildImporter.BuildPlan(dst.Root, read.Archive!);
+        if (!plan.Overwrite.Contains("0_0_0/0_0_0.chunk", StringComparer.Ordinal))
+            return "default chunk conflict is not replace";
+        if (!plan.Skip.Contains("0_0_0/10_5_40.chest", StringComparer.Ordinal))
+            return "default chest conflict is not skip";
+        if (!plan.Skip.Contains("Sign", StringComparer.Ordinal)
+            || !plan.Warnings.Exists(w => w.Contains("Sign")))
+            return "default sign conflict is not skip+warning";
+
+        OperationResult result = new OperationRunner(paths).Run(plan, new OperationOptions());
+        if (result.Status != "ok" || result.Written != 1 || string.IsNullOrEmpty(result.BackupPath))
+            return "conflicts result " + result.Status + " " + result.Written;
+        if (!File.ReadAllBytes(dst.ChunkPath(0, 0, 0)).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(8, 3)))
+            return "conflicts chunk not replaced";
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "0_0_0", "10_5_40.chest")).AsSpan().SequenceEqual(oldChest))
+            return "conflicts chest changed";
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "Sign")).AsSpan().SequenceEqual(oldSign))
+            return "conflicts Sign changed";
+
+        RestorePlan restorePlan = new RestoreService(paths).BuildPlan(result.BackupPath);
+        if (!restorePlan.Ok)
+            return "conflicts restore plan: " + string.Join("; ", restorePlan.Errors);
+        RestoreResult restored = new RestoreService(paths).Restore(restorePlan, new OperationOptions());
+        if (restored.Status != "ok" || restored.Restored != 1)
+            return "conflicts restore " + restored.Status;
+        if (!File.ReadAllBytes(dst.ChunkPath(0, 0, 0)).AsSpan().SequenceEqual(oldChunk))
+            return "conflicts restore bytes";
+
+        OperationPlan replaceChest = BsBuildImporter.BuildPlan(dst.Root, read.Archive!, 0, 0, 0,
+            new BsBuildConflictOptions { ChestConflict = "replace" });
+        if (!replaceChest.Overwrite.Contains("0_0_0/10_5_40.chest", StringComparer.Ordinal))
+            return "explicit chest replace missing";
+        OperationResult second = new OperationRunner(paths).Run(replaceChest, new OperationOptions());
+        if (second.Status != "ok" || second.Written != 2)
+            return "explicit chest replace result " + second.Status + " " + second.Written;
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "0_0_0", "10_5_40.chest")).AsSpan().SequenceEqual(sourceChest))
+            return "explicit chest replace bytes";
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "Sign")).AsSpan().SequenceEqual(oldSign))
+            return "explicit chest replace changed Sign";
+
+        return "ok";
+    }
+
+    static string CheckBsBuildImportDryRun()
+    {
+        using TestWorld src = TestWorld.Create("bsimportdrysrc");
+        using TestWorld dst = TestWorld.Create("bsimportdrydst");
+        using TestWorld data = TestWorld.Create("bsimportdrydata");
+
+        ChunkFiles.WriteFilled(src.Root, 0, 0, 0, 8, 3);
+        string made = WriteArchive(src, data, "dry", SmallSpan(), out string archive);
+        if (made != "ok")
+            return made;
+
+        BsBuildReadResult read = BsBuildReader.Read(archive);
+        if (!read.Ok)
+            return "import dry read: " + string.Join("; ", read.Errors);
+        OperationPlan plan = BsBuildImporter.BuildPlan(dst.Root, read.Archive!);
+        var paths = new DataPaths(data.Root);
+        int journalBefore = Journal.ReadAll(paths).Count;
+        OperationResult result = new OperationRunner(paths).Run(plan, new OperationOptions { DryRun = true });
+        if (result.Status != "dry-run" || result.Written != 0)
+            return "import dry result " + result.Status + " " + result.Written;
+        if (File.Exists(dst.ChunkPath(0, 0, 0)))
+            return "import dry wrote chunk";
+        if (Journal.ReadAll(paths).Count != journalBefore)
+            return "import dry wrote journal";
+        if (Directory.Exists(paths.BackupsDir) && Directory.EnumerateFileSystemEntries(paths.BackupsDir).Any())
+            return "import dry wrote backup";
+        if (HasTempFiles(dst.Root))
+            return "import dry tmpwrite";
+
+        return "ok";
+    }
+
+    static string CheckBsBuildCopy()
+    {
+        using TestWorld src = TestWorld.Create("bscopyrysrc");
+        using TestWorld dst = TestWorld.Create("bscopyrdst");
+        using TestWorld data = TestWorld.Create("bscopyrdata");
+
+        ChunkFiles.WriteFilled(src.Root, 0, 0, 0, 8, 3);
+        ChunkFiles.WriteFilled(src.Root, 1, 0, 0, 9, 4);
+        byte[] chestBytes = { 1, 2, 3, 4 };
+        WriteChest(src.Root, 10, 5, 20, chestBytes);
+        byte[] signBytes = { 7, 0, 3 };
+        File.WriteAllBytes(Path.Combine(src.Root, "Sign"), signBytes);
+
+        var paths = new DataPaths(data.Root);
+        BsBuildCopyResult run = BsBuildCopier.Run(src.Root, SmallSpan(), dst.Root, 1, -1, 2, paths, new OperationOptions());
+        if (!run.Ok)
+            return "copy result " + (run.Result?.Status ?? "error") + ": " + string.Join("; ", run.Errors);
+        if (run.Result!.Written != 4)
+            return "copy written " + run.Result.Written;
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "0_-1_0", "1_-1_2.chunk")).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(8, 3)))
+            return "copy chunk bytes";
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "0_-1_0", "2_-1_2.chunk")).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(9, 4)))
+            return "copy second chunk bytes";
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "0_-1_0", "42_-27_84.chest")).AsSpan().SequenceEqual(chestBytes))
+            return "copy chest bytes";
+        if (!File.ReadAllBytes(Path.Combine(dst.Root, "Sign")).AsSpan().SequenceEqual(signBytes))
+            return "copy sign bytes";
+        if (Directory.EnumerateFiles(data.Root, "*.bsbuild", SearchOption.AllDirectories).Any())
+            return "copy temp archive left";
+        if (HasTempFiles(dst.Root) || HasTempFiles(src.Root))
+            return "copy tmpwrite left";
+
+        using TestWorld dryTarget = TestWorld.Create("bscopyrdrydst");
+        using TestWorld dryData = TestWorld.Create("bscopyrdrydata");
+        BsBuildCopyResult dry = BsBuildCopier.Run(src.Root, SmallSpan(), dryTarget.Root, 0, 0, 0,
+            new DataPaths(dryData.Root), new OperationOptions { DryRun = true });
+        if (!dry.Ok || dry.Result!.Status != "dry-run" || dry.Result.Written != 0)
+            return "copy dry result " + (dry.Result?.Status ?? "none") + ": " + string.Join("; ", dry.Errors);
+        if (File.Exists(dryTarget.ChunkPath(0, 0, 0)))
+            return "copy dry wrote chunk";
+        if (Directory.EnumerateFiles(dryData.Root, "*.bsbuild", SearchOption.AllDirectories).Any())
+            return "copy dry temp archive left";
+
+        using TestWorld same = TestWorld.Create("bscpyrsame");
+        using TestWorld sameData = TestWorld.Create("bscpyrsamedata");
+        ChunkFiles.WriteFilled(same.Root, 0, 0, 0, 8, 3);
+        ChunkFiles.WriteFilled(same.Root, 1, 0, 0, 9, 4);
+        BsBuildCopyResult overlap = BsBuildCopier.Run(same.Root, SmallSpan(), same.Root, 1, 0, 0,
+            new DataPaths(sameData.Root), new OperationOptions());
+        if (!overlap.Ok)
+            return "copy overlap: " + string.Join("; ", overlap.Errors);
+        if (!File.ReadAllBytes(same.ChunkPath(1, 0, 0)).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(8, 3)))
+            return "copy overlap cascade first";
+        if (!File.ReadAllBytes(same.ChunkPath(2, 0, 0)).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(9, 4)))
+            return "copy overlap cascade second";
 
         return "ok";
     }

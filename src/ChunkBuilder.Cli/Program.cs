@@ -42,6 +42,8 @@ internal static class Program
                 "chunk-info" => RunChunkInfo(rest),
                 "fill" => RunFill(rest),
                 "export" => RunExport(rest),
+                "import" => RunImport(rest),
+                "copy" => RunCopy(rest),
                 "backup" => RunBackup(rest),
                 "restore" => RunRestore(rest),
                 "-h" or "--help" or "help" => PrintHelp(),
@@ -78,6 +80,11 @@ internal static class Program
         "ChunkBuilder.Cli <command> [flags]\n" +
         "  fill --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --block <id|name> [--data 0..255] [--light 0..12] [--yes] [--dry-run] [--json]\n" +
         "  export --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --out <file.bsbuild> [--dry-run] [--json]\n" +
+        "  import --world <dir> --file <file.bsbuild> [--offset-cx N] [--offset-cy N] [--offset-cz N]\n" +
+        "         [--chunk-conflict replace|skip] [--chest-conflict skip|replace] [--dry-run] [--yes] [--json]\n" +
+        "  copy --source-world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --target-world <dir>\n" +
+        "       [--offset-cx N] [--offset-cy N] [--offset-cz N] [--chunk-conflict replace|skip]\n" +
+        "       [--chest-conflict skip|replace] [--dry-run] [--yes] [--json]\n" +
         "  backup list [--world <dir>] [--backup-root <dir>] [--json]\n" +
         "  restore --backup <dir|snapshot.zip> [--yes] [--dry-run] [--backup-root <dir>] [--json]\n" +
         "  chunk-info --file <path> [--json]\n" +
@@ -337,6 +344,7 @@ internal static class Program
         {
             var output = new
             {
+                schemaVersion = 1,
                 ok = false,
                 command,
                 exitCode,
@@ -486,6 +494,307 @@ internal static class Program
                 foreach (string error in result.Errors)
                     Console.WriteLine("error: " + error);
                 Console.WriteLine("Операция: " + result.OpId);
+            }
+        }
+
+        return exitCode;
+    }
+
+    // ---------------------------------------------------------------- import
+
+    static bool TryIntFlag(Flags f, string name, int fallback, out int value, out string? error)
+    {
+        value = fallback;
+        error = null;
+        string? text = f.Single(name);
+        if (string.IsNullOrEmpty(text))
+            return true;
+        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+        {
+            error = name + " должно быть целым числом.";
+            return false;
+        }
+
+        return true;
+    }
+
+    static bool TryImportSettings(Flags f, out int offX, out int offY, out int offZ,
+        out BsBuildConflictOptions conflicts, out string? error)
+    {
+        conflicts = new BsBuildConflictOptions();
+        error = null;
+        offX = 0;
+        offY = 0;
+        offZ = 0;
+        if (!TryIntFlag(f, "--offset-cx", 0, out offX, out error)
+            || !TryIntFlag(f, "--offset-cy", 0, out offY, out error)
+            || !TryIntFlag(f, "--offset-cz", 0, out offZ, out error))
+            return false;
+
+        string chunkPolicy = f.Single("--chunk-conflict") ?? "replace";
+        string chestPolicy = f.Single("--chest-conflict") ?? "skip";
+        if (!BsBuildConflictOptions.IsValid(chunkPolicy))
+        {
+            error = "--chunk-conflict: только replace или skip.";
+            return false;
+        }
+
+        if (!BsBuildConflictOptions.IsValid(chestPolicy))
+        {
+            error = "--chest-conflict: только skip или replace.";
+            return false;
+        }
+
+        conflicts = new BsBuildConflictOptions
+        {
+            ChunkConflict = chunkPolicy.ToLowerInvariant(),
+            ChestConflict = chestPolicy.ToLowerInvariant()
+        };
+        return true;
+    }
+
+    static int RunImport(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg))
+            return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+
+        string? fileArg = f.Single("--file");
+        if (string.IsNullOrEmpty(fileArg))
+            return ArgError("Нужен --file <file.bsbuild>.");
+        string file = BlockResolver.CleanPath(fileArg);
+
+        if (!TryImportSettings(f, out int offX, out int offY, out int offZ, out BsBuildConflictOptions conflicts, out string? settingsError))
+            return ArgError(settingsError ?? "Неверные параметры импорта.");
+
+        if (!Directory.Exists(world))
+            return Fail(json, "import", world, 2, new[] { "Папка мира не найдена: " + world });
+        if (!File.Exists(file))
+            return Fail(json, "import", world, 2, new[] { "Архив не найден: " + file });
+
+        BsBuildReadResult read = BsBuildReader.Read(file);
+        if (!read.Ok)
+            return Fail(json, "import", world, 1, read.Errors, read.Warnings);
+
+        OperationPlan plan = BsBuildImporter.BuildPlan(world, read.Archive!, offX, offY, offZ, conflicts);
+        if (plan.Errors.Count > 0)
+            return Fail(json, "import", world, 1, plan.Errors, plan.Warnings);
+
+        bool write = yes && !dryRun;
+        var runner = new OperationRunner(ResolveDataPaths(f));
+        OperationResult result = runner.Run(plan, new OperationOptions
+        {
+            DryRun = !write,
+            CancellationToken = Shutdown.Token,
+            Progress = json || !write ? null : new ConsoleProgress()
+        });
+
+        if (!json && write)
+            Console.Error.WriteLine();
+        sw.Stop();
+        int exitCode = ExitCodeFor(result);
+
+        if (json)
+        {
+            var output = new
+            {
+                schemaVersion = 1,
+                ok = exitCode == 0,
+                command = "import",
+                exitCode,
+                world,
+                file,
+                plan = new
+                {
+                    create = plan.Create,
+                    overwrite = plan.Overwrite,
+                    delete = plan.Delete,
+                    skip = plan.Skip
+                },
+                result = new
+                {
+                    written = result.Written,
+                    skipped = plan.Skip.Count,
+                    failed = result.Failed,
+                    cancelled = result.Cancelled,
+                    notWritten = result.NotWritten
+                },
+                errors = result.Errors.Select(e => (object)new { file = "", message = e }).ToList(),
+                warnings = result.Warnings,
+                backupPath = string.IsNullOrEmpty(result.BackupPath) ? null : result.BackupPath,
+                operationId = result.OpId,
+                durationMs = sw.ElapsedMilliseconds
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Архив: " + file + " (" + read.Archive!.Files.Count + " файлов)");
+            Console.WriteLine("  создать:  " + plan.Create.Count);
+            Console.WriteLine("  заменить: " + plan.Overwrite.Count);
+            Console.WriteLine("  пропустить: " + plan.Skip.Count);
+            foreach (string warning in result.Warnings)
+                Console.WriteLine("warning: " + warning);
+            if (write)
+            {
+                Console.WriteLine("Записано: " + result.Written + ", ошибок: " + result.Failed
+                                  + ", отменено: " + result.Cancelled + ", статус: " + result.Status);
+                foreach (string error in result.Errors)
+                    Console.WriteLine("error: " + error);
+                if (!string.IsNullOrEmpty(result.BackupPath))
+                    Console.WriteLine("Бэкап: " + result.BackupPath);
+                Console.WriteLine("Операция: " + result.OpId);
+            }
+            else
+            {
+                Console.WriteLine(dryRun ? "dry-run: записей нет." : "Без --yes: только план, записей нет.");
+            }
+        }
+
+        return exitCode;
+    }
+
+    // ---------------------------------------------------------------- copy
+
+    static int RunCopy(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+
+        string? sourceArg = f.Single("--source-world");
+        if (string.IsNullOrEmpty(sourceArg))
+            return ArgError("Нужен --source-world <dir>.");
+        string source = BlockResolver.CleanPath(sourceArg);
+
+        string? targetArg = f.Single("--target-world");
+        if (string.IsNullOrEmpty(targetArg))
+            return ArgError("Нужен --target-world <dir>.");
+        string target = BlockResolver.CleanPath(targetArg);
+
+        string? fromText = f.Single("--from");
+        if (string.IsNullOrEmpty(fromText))
+            return ArgError("Нужен --from \"(X, Y, Z)\".");
+        if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
+            return ArgError(hudError);
+
+        HudPoint to = from;
+        string? toText = f.Single("--to");
+        if (!string.IsNullOrEmpty(toText))
+        {
+            if (!HudPoint.TryParse(toText, out to, out hudError))
+                return ArgError(hudError);
+        }
+
+        if (!TryImportSettings(f, out int offX, out int offY, out int offZ, out BsBuildConflictOptions conflicts, out string? settingsError))
+            return ArgError(settingsError ?? "Неверные параметры копии.");
+
+        ChunkSpan span = ChunkSpan.Between(from, to);
+        BsBuildCopyResult outcome = BsBuildCopier.Run(source, span, target, offX, offY, offZ,
+            ResolveDataPaths(f),
+            new OperationOptions
+            {
+                DryRun = !yes || dryRun,
+                CancellationToken = Shutdown.Token,
+                Progress = json || (!yes || dryRun) ? null : new ConsoleProgress()
+            },
+            conflicts);
+
+        int exitCode;
+        if (outcome.Ok)
+            exitCode = 0;
+        else if (outcome.Result != null)
+            exitCode = ExitCodeFor(outcome.Result);
+        else
+            exitCode = outcome.ValidationFailed ? 1 : 2;
+
+        if (!json && yes && !dryRun)
+            Console.Error.WriteLine();
+        sw.Stop();
+
+        if (json)
+        {
+            var output = new
+            {
+                schemaVersion = 1,
+                ok = exitCode == 0,
+                command = "copy",
+                exitCode,
+                world = target,
+                sourceWorld = source,
+                plan = new
+                {
+                    create = outcome.Plan?.Create ?? Array.Empty<string>(),
+                    overwrite = outcome.Plan?.Overwrite ?? Array.Empty<string>(),
+                    delete = outcome.Plan?.Delete ?? Array.Empty<string>(),
+                    skip = outcome.Plan?.Skip ?? Array.Empty<string>()
+                },
+                result = new
+                {
+                    written = outcome.Result?.Written ?? 0,
+                    skipped = outcome.Result != null ? outcome.Plan?.Skip.Count ?? 0 : 0,
+                    failed = outcome.Result?.Failed ?? 0,
+                    cancelled = outcome.Result?.Cancelled ?? 0,
+                    notWritten = outcome.Result?.NotWritten ?? new List<string>()
+                },
+                errors = outcome.Errors.Select(e => (object)new { file = "", message = e }).ToList(),
+                warnings = outcome.Warnings,
+                backupPath = string.IsNullOrEmpty(outcome.Result?.BackupPath) ? null : outcome.Result.BackupPath,
+                operationId = outcome.Result?.OpId,
+                durationMs = sw.ElapsedMilliseconds,
+                status = outcome.Result?.Status ?? "error"
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Источник: " + source);
+            Console.WriteLine("Цель: " + target);
+            if (outcome.Plan != null)
+            {
+                Console.WriteLine("Чанков: " + outcome.Plan.ChunkCount);
+                Console.WriteLine("  создать:  " + outcome.Plan.Create.Count);
+                Console.WriteLine("  заменить: " + outcome.Plan.Overwrite.Count);
+                Console.WriteLine("  пропустить: " + outcome.Plan.Skip.Count);
+            }
+
+            foreach (string warning in outcome.Warnings)
+                Console.WriteLine("warning: " + warning);
+            foreach (string error in outcome.Errors)
+                Console.WriteLine("error: " + error);
+            if (outcome.Result != null && yes && !dryRun)
+            {
+                Console.WriteLine("Записано: " + outcome.Result.Written + ", ошибок: " + outcome.Result.Failed
+                                  + ", отменено: " + outcome.Result.Cancelled + ", статус: " + outcome.Result.Status);
+                if (!string.IsNullOrEmpty(outcome.Result.BackupPath))
+                    Console.WriteLine("Бэкап: " + outcome.Result.BackupPath);
+                Console.WriteLine("Операция: " + outcome.Result.OpId);
+            }
+            else
+            {
+                Console.WriteLine(dryRun ? "dry-run: записей нет." : "Без --yes: только план, записей нет.");
             }
         }
 
@@ -760,7 +1069,8 @@ internal static class Program
             }
 
             if (token is not ("--world" or "--from" or "--to" or "--block" or "--data" or "--light" or "--file"
-                or "--backup" or "--backup-root" or "--out"))
+                or "--backup" or "--backup-root" or "--out" or "--source-world" or "--target-world"
+                or "--offset-cx" or "--offset-cy" or "--offset-cz" or "--chunk-conflict" or "--chest-conflict"))
             {
                 error = "Неизвестный флаг: " + token;
                 return null;
