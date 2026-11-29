@@ -122,6 +122,10 @@ public static class SelfTest
         if (lockCheck != "ok")
             return lockCheck;
 
+        string continueOnError = CheckContinueOnError();
+        if (continueOnError != "ok")
+            return continueOnError;
+
         return "ok";
     }
 
@@ -606,6 +610,79 @@ public static class SelfTest
         {
             world.Dispose();
             dataRoot.Dispose();
+        }
+
+        return "ok";
+    }
+
+    static string CheckContinueOnError()
+    {
+        TestWorld world = TestWorld.Create("continue");
+        TestWorld dataRoot = TestWorld.Create("continuedata");
+        var paths = new DataPaths(dataRoot.Root);
+        var runner = new OperationRunner(paths);
+
+        try
+        {
+            // Make the first target un-writable by placing a directory where the chunk file should be.
+            string blocked = world.ChunkPath(0, 0, 0);
+            Directory.CreateDirectory(blocked);
+            byte[] payload = ChunkFiles.CreatePayload(8, 0);
+
+            OperationPlan plan = new()
+            {
+                Type = OperationType.Fill,
+                WorldPath = world.Root,
+                NeedsBackup = false,
+                ChunkCount = 2
+            };
+            plan.Files.Add(new OperationFile("0_0_0/0_0_0.chunk", PlanAction.Create, () => payload));
+            plan.Files.Add(new OperationFile("0_0_0/1_0_0.chunk", PlanAction.Create, () => payload));
+
+            OperationResult soft = runner.Run(plan, new OperationOptions { ContinueOnError = true });
+            if (soft.Status != "partial" || soft.Failed != 1 || soft.Written != 1)
+                return "continue-on-error " + soft.Status + " " + soft.Failed + "/" + soft.Written;
+            if (!File.Exists(world.ChunkPath(1, 0, 0)))
+                return "continue-on-error second file missing";
+            if (HasTempFiles(world.Root))
+                return "continue-on-error tmpwrite";
+        }
+        finally
+        {
+            world.Dispose();
+            dataRoot.Dispose();
+        }
+
+        TestWorld strictWorld = TestWorld.Create("strict");
+        TestWorld strictData = TestWorld.Create("strictdata");
+        try
+        {
+            var strictRunner = new OperationRunner(new DataPaths(strictData.Root));
+            string blocked = strictWorld.ChunkPath(0, 0, 0);
+            Directory.CreateDirectory(blocked);
+            byte[] payload = ChunkFiles.CreatePayload(8, 0);
+            OperationPlan plan = new()
+            {
+                Type = OperationType.Fill,
+                WorldPath = strictWorld.Root,
+                NeedsBackup = false,
+                ChunkCount = 2
+            };
+            plan.Files.Add(new OperationFile("0_0_0/0_0_0.chunk", PlanAction.Create, () => payload));
+            plan.Files.Add(new OperationFile("0_0_0/1_0_0.chunk", PlanAction.Create, () => payload));
+
+            OperationResult strict = strictRunner.Run(plan, new OperationOptions { ContinueOnError = false });
+            if (strict.Status != "error" || strict.Written != 0)
+                return "stop-on-error " + strict.Status + " " + strict.Written;
+            if (File.Exists(strictWorld.ChunkPath(1, 0, 0)))
+                return "stop-on-error wrote second file";
+            if (strict.NotWritten.Count != 1)
+                return "stop-on-error not written " + strict.NotWritten.Count;
+        }
+        finally
+        {
+            strictWorld.Dispose();
+            strictData.Dispose();
         }
 
         return "ok";
