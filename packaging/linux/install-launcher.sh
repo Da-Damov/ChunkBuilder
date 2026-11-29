@@ -2,11 +2,11 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-exe="$root/artifacts/linux-x64-self-contained/ChunkBuilderApp"
+exe="$root/artifacts/dist/linux-x64/ChunkBuilderApp"
 
 if [[ ! -x "$exe" ]]; then
     echo "Сначала соберите билд:" >&2
-    echo "  dotnet publish ChunkBuilder.Desktop/ChunkBuilder.Desktop.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -o artifacts/linux-x64-self-contained" >&2
+    echo "  ./packaging/build-artifacts.sh linux" >&2
     exit 1
 fi
 
