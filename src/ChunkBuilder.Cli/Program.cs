@@ -247,8 +247,12 @@ internal static class Program
         OperationResult result = runner.Run(plan, new OperationOptions
         {
             DryRun = !write,
-            CancellationToken = Shutdown.Token
+            CancellationToken = Shutdown.Token,
+            Progress = json || !write ? null : new ConsoleProgress()
         });
+
+        if (!json && write)
+            Console.Error.WriteLine();
 
         sw.Stop();
         int exitCode = ExitCodeFor(result);
@@ -555,6 +559,18 @@ internal static class Program
     {
         Console.Error.WriteLine(message);
         return 5;
+    }
+
+    sealed class ConsoleProgress : IProgress<OperationProgress>
+    {
+        public void Report(OperationProgress progress)
+        {
+            if (progress.TotalFiles <= 0)
+                return;
+            Console.Error.Write("\r" + progress.DoneFiles.ToString(CultureInfo.InvariantCulture) + "/"
+                                + progress.TotalFiles.ToString(CultureInfo.InvariantCulture) + " "
+                                + progress.CurrentFile + "            ");
+        }
     }
 
     static readonly JsonSerializerOptions JsonOptions = new()
