@@ -3,6 +3,7 @@
              xmlns:vm="using:ChunkBuilder.ViewModels"
              xmlns:models="using:ChunkBuilder.Models"
              xmlns:controls="using:ChunkBuilder.Views.Controls"
+             xmlns:infra="using:ChunkBuilder.Infrastructure"
              xmlns:core="using:ChunkBuilder"
              x:Class="ChunkBuilder.Views.WorldPickerView"
              x:DataType="vm:WorldPickerViewModel">
@@ -24,7 +25,9 @@
                         </Grid>
                     </Border>
                     <StackPanel Spacing="14" HorizontalAlignment="Center" IsVisible="{Binding !HasWorld}">
-                        <TextBlock Text="🗂" FontSize="44" HorizontalAlignment="Center" />
+                        <Image Source="{x:Static infra:AppIcons.Folder}" Width="44" Height="44"
+                               Stretch="Uniform" HorizontalAlignment="Center"
+                               RenderOptions.BitmapInterpolationMode="HighQuality" />
                         <TextBlock Text="Мир не выбран" FontWeight="SemiBold" HorizontalAlignment="Center" />
                         <TextBlock Classes="sub" TextWrapping="Wrap" HorizontalAlignment="Center"
                                    Text="Выберите папку мира вручную — автопоиск отключён." />
@@ -127,7 +130,8 @@
                             <DataTemplate DataType="models:ContainerEntry">
                                 <Border Classes="rowline">
                                     <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
-                                        <TextBlock Grid.Column="0" Text="{Binding Icon}" FontSize="17" />
+                                        <Image Grid.Column="0" Source="{Binding IconKey, Converter={StaticResource IconKey}}"
+                                               Width="18" Height="18" Stretch="Uniform" />
                                         <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Title}"
                                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="2" Classes="sub" Text="{Binding Summary}"

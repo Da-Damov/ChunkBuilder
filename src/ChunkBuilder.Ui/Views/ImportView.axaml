@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:infra="using:ChunkBuilder.Infrastructure"
              x:Class="ChunkBuilder.Views.ImportView"
              x:DataType="vm:ImportViewModel">
 
@@ -16,7 +17,8 @@
                         <TextBlock Classes="field-label" Text="Целевой мир" />
                         <Border Classes="rowline" IsVisible="{Binding HasWorld}">
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                                <TextBlock Grid.Column="0" Text="📁" FontSize="17" />
+                                <Image Grid.Column="0" Source="{x:Static infra:AppIcons.Folder}"
+                                       Width="18" Height="18" Stretch="Uniform" />
                                 <TextBlock Grid.Column="1" Classes="mono" Text="{Binding WorldPath}"
                                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 <Button Grid.Column="2" Content="Выбрать папку…" Padding="12,0"
@@ -25,8 +27,12 @@
                         </Border>
                         <Border Classes="callout err" IsVisible="{Binding !HasWorld}">
                             <StackPanel Spacing="8">
-                                <TextBlock TextWrapping="Wrap"
-                                           Text="⚠️ Мир не выбран. Выберите папку мира." />
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                    <Image Grid.Column="0" Source="{x:Static infra:AppIcons.Warning}"
+                                           Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Top" />
+                                    <TextBlock Grid.Column="1" TextWrapping="Wrap"
+                                               Text="Мир не выбран. Выберите папку мира." />
+                                </Grid>
                                 <Button Content="Выбрать папку…" Padding="12,0" HorizontalAlignment="Left"
                                         Command="{Binding OpenWorldPickerCommand}" />
                             </StackPanel>
@@ -65,8 +71,12 @@
                     <Border Name="DropZone" Classes="dropzone" HorizontalAlignment="Stretch"
                             Cursor="Hand" Tapped="OnDropZoneTapped">
                         <StackPanel Spacing="4" HorizontalAlignment="Center">
-                            <TextBlock Text="⤓ Перетащите файл .bsbuild сюда" HorizontalAlignment="Center"
-                                       IsVisible="{Binding AllowDropFiles}" />
+                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center"
+                                        IsVisible="{Binding AllowDropFiles}">
+                                <Image Source="{x:Static infra:AppIcons.Upload}" Width="16" Height="16"
+                                       Stretch="Uniform" />
+                                <TextBlock Text="Перетащите файл .bsbuild сюда" VerticalAlignment="Center" />
+                            </StackPanel>
                             <TextBlock Classes="sub" Text="или" HorizontalAlignment="Center"
                                        IsVisible="{Binding AllowDropFiles}" />
                             <TextBlock Classes="sub" Text="Нажмите для выбора файла" HorizontalAlignment="Center" />

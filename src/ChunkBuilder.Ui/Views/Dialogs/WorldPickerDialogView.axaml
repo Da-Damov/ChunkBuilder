@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ChunkBuilder.ViewModels.Dialogs"
              xmlns:models="using:ChunkBuilder.Models"
+             xmlns:infra="using:ChunkBuilder.Infrastructure"
              x:Class="ChunkBuilder.Views.Dialogs.WorldPickerDialogView"
              x:DataType="vm:WorldPickerDialogViewModel">
 
@@ -14,7 +15,8 @@
                 <DataTemplate DataType="models:RecentWorldRow">
                     <Border Classes="rowline">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                            <TextBlock Grid.Column="0" Text="📁" FontSize="16" />
+                            <Image Grid.Column="0" Source="{x:Static infra:AppIcons.Folder}"
+                                   Width="18" Height="18" Stretch="Uniform" />
                             <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Name}"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             <Button Grid.Column="2" Classes="primary" Content="Открыть" Padding="12,0"

@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ChunkBuilder.ViewModels"
              xmlns:models="using:ChunkBuilder.Models"
+             xmlns:infra="using:ChunkBuilder.Infrastructure"
              x:Class="ChunkBuilder.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
 
@@ -18,8 +19,9 @@
                             <DataTemplate DataType="models:RecentWorldRow">
                                 <Border Classes="rowline">
                                     <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
-                                        <TextBlock Grid.Column="0" Text="📌" FontSize="13"
-                                                   IsVisible="{Binding IsPinned}" VerticalAlignment="Center" />
+                                        <Image Grid.Column="0" Source="{x:Static infra:AppIcons.Pin}"
+                                               Width="14" Height="14" Stretch="Uniform"
+                                               IsVisible="{Binding IsPinned}" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Name}"
                                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="2" Classes="sub" Text="{Binding LastOpenedText}"

@@ -93,17 +93,17 @@ public sealed class MainWindowViewModel : ViewModelBase
         });
         OpenBackupFolderCommand = new RelayCommand(() => BackupFolderOpenRequested?.Invoke());
 
-        var worldItem = Item("world", "Миры", "🌍", WorldPage);
+        var worldItem = Item("world", "Миры", "world", WorldPage);
         worldNavItem = worldItem;
-        containersNavItem = Item("containers", "Контейнеры", "📦", WorldsPage);
+        containersNavItem = Item("containers", "Контейнеры", "chest", WorldsPage);
 
         NavigationItems = new ObservableCollection<NavigationItem>
         {
             worldItem,
-            Item("create", "Создать", "➕", CreatePage),
-            Item("backups", "Бэкапы", "🛡", BackupPage),
-            Item("import", "Импорт", "📥", ImportPage),
-            Item("settings", "Настройки", "⚙", SettingsPage)
+            Item("create", "Создать", "create", CreatePage),
+            Item("backups", "Бэкапы", "backup", BackupPage),
+            Item("import", "Импорт", "import", ImportPage),
+            Item("settings", "Настройки", "settings", SettingsPage)
         };
         MobileTabs = NavigationItems;
 
@@ -329,11 +329,11 @@ public sealed class MainWindowViewModel : ViewModelBase
         await Dispatcher.UIThread.InvokeAsync(() => IsToastVisible = false);
     }
 
-    private NavigationItem Item(string key, string title, string glyph, ViewModelBase page) => new()
+    private NavigationItem Item(string key, string title, string iconKey, ViewModelBase page) => new()
     {
         Key = key,
         Title = title,
-        Glyph = glyph,
+        IconKey = iconKey,
         ViewModel = page,
         Command = NavigateCommand
     };

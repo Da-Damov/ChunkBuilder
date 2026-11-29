@@ -39,7 +39,8 @@
                             <Button Classes="bnbtn" Classes.active="{Binding IsActive}"
                                     Command="{Binding Command}" CommandParameter="{Binding}">
                                 <StackPanel Orientation="Vertical" Spacing="3" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Glyph}" FontSize="20" HorizontalAlignment="Center" />
+                                    <Image Source="{Binding IconKey, Converter={StaticResource IconKey}}"
+                                           Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center" />
                                     <TextBlock Text="{Binding Title}" FontSize="10.5" HorizontalAlignment="Center" />
                                 </StackPanel>
                             </Button>

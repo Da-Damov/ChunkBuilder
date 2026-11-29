@@ -42,7 +42,8 @@
                                 <DataTemplate DataType="models:ContainerEntry">
                                     <Border Classes="rowline">
                                         <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
-                                            <TextBlock Grid.Column="0" Text="{Binding Icon}" FontSize="17" />
+                                            <Image Grid.Column="0" Source="{Binding IconKey, Converter={StaticResource IconKey}}"
+                                                   Width="18" Height="18" Stretch="Uniform" />
                                             <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Title}"
                                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                             <TextBlock Grid.Column="2" Classes="sub" Text="{Binding Summary}"
@@ -165,7 +166,8 @@
                                 <DataTemplate DataType="models:ContainerEntry">
                                     <Border Classes="rowline">
                                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                                            <TextBlock Grid.Column="0" Text="{Binding Icon}" FontSize="17" />
+                                            <Image Grid.Column="0" Source="{Binding IconKey, Converter={StaticResource IconKey}}"
+                                                   Width="18" Height="18" Stretch="Uniform" />
                                             <StackPanel Grid.Column="1" Spacing="4">
                                                 <TextBlock Classes="mono" Text="{Binding Title}" FontWeight="SemiBold" />
                                                 <TextBlock Classes="mono" Text="{Binding Summary}" TextWrapping="Wrap"
