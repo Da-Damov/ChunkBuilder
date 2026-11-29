@@ -138,7 +138,8 @@ public sealed class WorldLock : IDisposable
         string trimmed = worldPath.Trim();
         if (trimmed.Length > 1)
             trimmed = trimmed.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return Path.GetFullPath(trimmed);
+        string full = Path.GetFullPath(trimmed);
+        return OperatingSystem.IsWindows() ? full.ToLowerInvariant() : full;
     }
 
     static string Sha256Hex(string text)
