@@ -132,15 +132,33 @@ public static class CutOperation
                 replace.Files.Add(new OperationFile(entry.ArchivePath["chests/".Length..], PlanAction.Delete));
         }
 
-        // Sign stays as-is until stage 6, but it must be inside the pre-phase-B backup.
-        if (File.Exists(Path.Combine(worldRoot, "Sign")))
+        // Sign: clean entries inside span only when round-trip gate passes.
+        string signPath = SignFile.SignPath(worldRoot);
+        if (File.Exists(signPath))
         {
-            plan.Warnings.Add("Sign не трогается до этапа 6: файл включён в бэкап, но не изменяется.");
-            replace.BackupAlso.Add("Sign");
-        }
-        else
-        {
-            plan.Warnings.Add("Sign не трогается до этапа 6: файл Sign отсутствует.");
+            SignReadResult signRead = SignFile.ReadFile(signPath);
+            if (!signRead.CanRewrite)
+            {
+                plan.Warnings.Add("Sign round-trip gate не пройден, записи области не очищены: "
+                                  + (signRead.FirstDiff == null
+                                      ? (signRead.Error ?? "ошибка")
+                                      : "offset=" + signRead.FirstDiff.Offset + " expected=" + signRead.FirstDiff.Expected
+                                        + " actual=" + signRead.FirstDiff.Actual + " windowHex=" + signRead.FirstDiff.WindowHex));
+                replace.BackupAlso.Add("Sign");
+            }
+            else
+            {
+                List<SignEntry> kept = signRead.Signs.Where(s => !SignFile.IsInsideSpan(s, span)).ToList();
+                if (kept.Count != signRead.Signs.Count)
+                {
+                    byte[] built = SignFile.Build(kept);
+                    replace.Files.Add(new OperationFile("Sign", PlanAction.Overwrite, () => built));
+                }
+                else
+                {
+                    replace.BackupAlso.Add("Sign");
+                }
+            }
         }
 
         return plan;
@@ -248,7 +266,7 @@ public static class CutOperation
             if (!archive.Bytes.TryGetValue(entry.ArchivePath, out byte[]? packed))
                 return "Архив не содержит файл: " + entry.ArchivePath;
 
-            byte[] source = File.ReadAllBytes(entry.SourcePath);
+            byte[] source = entry.Bytes ?? File.ReadAllBytes(entry.SourcePath);
             if (!packed.AsSpan().SequenceEqual(source))
                 return "Архив отличается от исходных байт: " + entry.ArchivePath;
         }

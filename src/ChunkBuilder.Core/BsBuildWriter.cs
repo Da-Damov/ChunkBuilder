@@ -15,6 +15,8 @@ public sealed class BsBuildEntry
     public string SourcePath { get; init; } = "";
     public string Kind { get; init; } = "chunk";
     public string? Format { get; init; }
+    /// <summary>Optional in-memory content. When set, SourcePath may be empty.</summary>
+    public byte[]? Bytes { get; init; }
 }
 
 /// <summary>One entry of manifest.files, exactly as serialised.</summary>
@@ -43,6 +45,7 @@ public sealed class BsBuildPlan
     public int ChunkCount => Entries.Count(e => e.Kind == "chunk");
     public int ChestCount => Entries.Count(e => e.Kind == "chest");
     public bool HasSign => Entries.Any(e => e.Kind == "sign");
+    public bool HasSigns => Entries.Any(e => e.Kind == "signs");
     public bool Ok => Errors.Count == 0;
 }
 
@@ -55,6 +58,7 @@ public sealed class BsBuildResult
     public int Chunks { get; init; }
     public int Chests { get; init; }
     public bool HasSign { get; init; }
+    public bool HasSigns { get; init; }
     public long Bytes { get; init; }
     public List<BsBuildFile> Files { get; init; } = new();
     public List<string> Skipped { get; init; } = new();
@@ -64,15 +68,15 @@ public sealed class BsBuildResult
 }
 
 /// <summary>
-/// Builds a v1 .bsbuild archive: a ZIP with manifest.json, chunks/&lt;region&gt;/&lt;chunk&gt; (1:1),
-/// chests/&lt;region&gt;/&lt;chest&gt; (1:1) and Sign as a whole file. Hashes live only in
-/// manifest.files (sha256), there is no separate checksums.json.
+/// Builds a v1/v2 .bsbuild archive. v1: manifest.json, chunks/&lt;region&gt;/&lt;chunk&gt; (1:1),
+/// chests/&lt;region&gt;/&lt;chest&gt; (1:1) and Sign as a whole file. v2 adds signs.json (world XYZ).
+/// Hashes live only in manifest.files (sha256), there is no separate checksums.json.
 /// Chunk validation: bs-code-5 is packed, md-4 is packed with format="md-4" + warning,
 /// anything else is skipped and reported. The world is only read, never written.
 /// </summary>
 public static class BsBuildWriter
 {
-    public const int FormatVersion = 1;
+    public const int FormatVersion = 2;
     public const string ManifestName = "manifest.json";
     public const long MaxUnpackedBytes = 512L * 1024 * 1024;
 
@@ -188,6 +192,27 @@ public static class BsBuildWriter
                 SourcePath = sign,
                 Kind = "sign"
             });
+
+            SignReadResult signRead = SignFile.ReadFile(sign);
+            if (signRead.CanRewrite)
+            {
+                List<SignEntry> selected = signRead.Signs.Where(s => SignFile.IsInsideSpan(s, span)).ToList();
+                byte[] signsJson = SignJson.Serialize(selected);
+                plan.Entries.Add(new BsBuildEntry
+                {
+                    ArchivePath = "signs.json",
+                    Kind = "signs",
+                    Bytes = signsJson
+                });
+            }
+            else
+            {
+                plan.Warnings.Add("Sign round-trip gate не пройден, signs.json не упакован: "
+                                  + (signRead.FirstDiff == null
+                                      ? (signRead.Error ?? "ошибка")
+                                      : "offset=" + signRead.FirstDiff.Offset + " expected=" + signRead.FirstDiff.Expected
+                                        + " actual=" + signRead.FirstDiff.Actual + " windowHex=" + signRead.FirstDiff.WindowHex));
+            }
         }
 
         if (plan.Entries.Count == 0)
@@ -217,15 +242,15 @@ public static class BsBuildWriter
         if (string.IsNullOrWhiteSpace(outPath))
         {
             errors.Add("Не задан путь архива.");
-            return Compose(opId, "error", "", 0, 0, false, 0, files, skipped, warnings, errors);
+            return Compose(opId, "error", "", 0, 0, false, false, 0, files, skipped, warnings, errors);
         }
 
         string outFull = Path.GetFullPath(outPath);
         if (!plan.Ok)
-            return Compose(opId, "error", outFull, 0, 0, false, 0, files, skipped, warnings, errors);
+            return Compose(opId, "error", outFull, 0, 0, false, false, 0, files, skipped, warnings, errors);
 
         if (options.DryRun)
-            return Compose(opId, "dry-run", outFull, plan.ChunkCount, plan.ChestCount, plan.HasSign, 0, files, skipped, warnings, errors);
+            return Compose(opId, "dry-run", outFull, plan.ChunkCount, plan.ChestCount, plan.HasSign, plan.HasSigns, 0, files, skipped, warnings, errors);
 
         AtomicFile.CleanupStale(Path.GetDirectoryName(outFull));
 
@@ -236,6 +261,7 @@ public static class BsBuildWriter
         int chunks = 0;
         int chests = 0;
         bool hasSign = false;
+        bool hasSigns = false;
 
         try
         {
@@ -244,7 +270,7 @@ public static class BsBuildWriter
 
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
             {
-                status = WriteArchiveCore(plan, stream, options, files, out totalBytes, out chunks, out chests, out hasSign);
+                status = WriteArchiveCore(plan, stream, options, files, out totalBytes, out chunks, out chests, out hasSign, out hasSigns);
             }
 
             if (status == "ok")
@@ -283,7 +309,7 @@ public static class BsBuildWriter
             errors.Add("Архив не создан: " + outFull);
         }
 
-        var result = Compose(opId, status, outFull, chunks, chests, hasSign, totalBytes, files, skipped, warnings, errors);
+        var result = Compose(opId, status, outFull, chunks, chests, hasSign, hasSigns, totalBytes, files, skipped, warnings, errors);
 
         try
         {
@@ -322,14 +348,14 @@ public static class BsBuildWriter
         if (destination == null || !destination.CanWrite)
         {
             errors.Add("Поток архива недоступен для записи.");
-            return Compose(opId, "error", "", 0, 0, false, 0, files, skipped, warnings, errors);
+            return Compose(opId, "error", "", 0, 0, false, false, 0, files, skipped, warnings, errors);
         }
 
         if (!plan.Ok)
-            return Compose(opId, "error", "", 0, 0, false, 0, files, skipped, warnings, errors);
+            return Compose(opId, "error", "", 0, 0, false, false, 0, files, skipped, warnings, errors);
 
         if (options.DryRun)
-            return Compose(opId, "dry-run", "", plan.ChunkCount, plan.ChestCount, plan.HasSign, 0,
+            return Compose(opId, "dry-run", "", plan.ChunkCount, plan.ChestCount, plan.HasSign, plan.HasSigns, 0,
                 files, skipped, warnings, errors);
 
         string status;
@@ -337,9 +363,10 @@ public static class BsBuildWriter
         int chunks;
         int chests;
         bool hasSign;
+        bool hasSigns;
         try
         {
-            status = WriteArchiveCore(plan, destination, options, files, out totalBytes, out chunks, out chests, out hasSign);
+            status = WriteArchiveCore(plan, destination, options, files, out totalBytes, out chunks, out chests, out hasSign, out hasSigns);
         }
         catch (OperationCanceledException)
         {
@@ -348,6 +375,7 @@ public static class BsBuildWriter
             chunks = 0;
             chests = 0;
             hasSign = false;
+            hasSigns = false;
         }
         catch (InvalidOperationException ex)
         {
@@ -357,19 +385,21 @@ public static class BsBuildWriter
             chunks = 0;
             chests = 0;
             hasSign = false;
+            hasSigns = false;
         }
 
-        return Compose(opId, status, "", chunks, chests, hasSign, totalBytes, files, skipped, warnings, errors);
+        return Compose(opId, status, "", chunks, chests, hasSign, hasSigns, totalBytes, files, skipped, warnings, errors);
     }
 
     static string WriteArchiveCore(BsBuildPlan plan, Stream stream, OperationOptions options,
-        List<BsBuildFile> files, out long totalBytes, out int chunks, out int chests, out bool hasSign)
+        List<BsBuildFile> files, out long totalBytes, out int chunks, out int chests, out bool hasSign, out bool hasSigns)
     {
         string status = "ok";
         totalBytes = 0;
         chunks = 0;
         chests = 0;
         hasSign = false;
+        hasSigns = false;
         string sourceWorldName = plan.WorldName;
         var manifestFiles = new List<BsBuildFile>();
         int done = 0;
@@ -386,12 +416,13 @@ public static class BsBuildWriter
 
                 options.Progress?.Report(new OperationProgress(plan.Entries.Count, done, entry.ArchivePath));
 
-                byte[] bytes = File.ReadAllBytes(entry.SourcePath);
+                byte[] bytes = entry.Bytes ?? File.ReadAllBytes(entry.SourcePath);
                 if (totalBytes + bytes.Length > MaxUnpackedBytes)
                     throw new InvalidOperationException("Архив больше лимита " + MaxUnpackedBytes + " байт.");
 
                 ZipArchiveEntry zipEntry = archive.CreateEntry(entry.ArchivePath, CompressionLevel.Optimal);
-                zipEntry.LastWriteTime = File.GetLastWriteTimeUtc(entry.SourcePath);
+                if (!string.IsNullOrEmpty(entry.SourcePath) && File.Exists(entry.SourcePath))
+                    zipEntry.LastWriteTime = File.GetLastWriteTimeUtc(entry.SourcePath);
                 using (Stream target = zipEntry.Open())
                 {
                     target.Write(bytes, 0, bytes.Length);
@@ -418,6 +449,9 @@ public static class BsBuildWriter
                         break;
                     case "sign":
                         hasSign = true;
+                        break;
+                    case "signs":
+                        hasSigns = true;
                         break;
                 }
 
@@ -451,7 +485,8 @@ public static class BsBuildWriter
                     {
                         Chunks = chunks,
                         Chests = chests,
-                        HasSign = hasSign
+                        HasSign = hasSign,
+                        HasSigns = hasSigns
                     },
                     Files = manifestFiles
                 };
@@ -469,7 +504,7 @@ public static class BsBuildWriter
     }
 
     static BsBuildResult Compose(string opId, string status, string outPath, int chunks, int chests,
-        bool hasSign, long bytes, List<BsBuildFile> files, List<string> skipped, List<string> warnings,
+        bool hasSign, bool hasSigns, long bytes, List<BsBuildFile> files, List<string> skipped, List<string> warnings,
         List<string> errors)
         => new()
         {
@@ -479,6 +514,7 @@ public static class BsBuildWriter
             Chunks = chunks,
             Chests = chests,
             HasSign = hasSign,
+            HasSigns = hasSigns,
             Bytes = bytes,
             Files = files,
             Skipped = skipped,
@@ -564,4 +600,5 @@ public sealed class BsBuildCounts
     public int Chunks { get; init; }
     public int Chests { get; init; }
     public bool HasSign { get; init; }
+    public bool HasSigns { get; init; }
 }

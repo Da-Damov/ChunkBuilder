@@ -53,7 +53,14 @@ public static class ChunkFiles
     {
         string name = Path.GetFileName(relativePath);
         if (TryParseChunkName(name, out int cx, out int cy, out int cz))
+        {
             EnsureRegion(worldRoot, cx, cy, cz);
+            return;
+        }
+
+        if (name.EndsWith(".chest", StringComparison.OrdinalIgnoreCase)
+            && ChestFile.TryParseChestName(name, out int gx, out int gy, out int gz))
+            EnsureRegion(worldRoot, ChunkIndex(gx), ChunkIndex(gy), ChunkIndex(gz));
     }
 
     public static List<ChunkMove> PlanCopy(HudPoint sourceFrom, HudPoint sourceTo, HudPoint destination)

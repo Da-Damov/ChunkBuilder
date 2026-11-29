@@ -99,11 +99,24 @@ public static class BsBuildImporter
             }
             else if (file.Kind == "sign")
             {
+                // Prefer signs.json when present: it supports offset/dedup/gate.
+                if (archive.HasSignsJson)
+                {
+                    plan.Files.Add(new OperationFile("Sign", PlanAction.Skip));
+                    plan.Warnings.Add("Sign пропущен: используется signs.json.");
+                    continue;
+                }
+
                 bool exists = File.Exists(Path.Combine(worldRoot, "Sign"));
                 if (exists)
                 {
                     plan.Files.Add(new OperationFile("Sign", PlanAction.Skip));
                     plan.Warnings.Add("Sign уже есть в целевом мире, пропущен: исходный файл не изменён.");
+                }
+                else if (offsetCx != 0 || offsetCy != 0 || offsetCz != 0)
+                {
+                    plan.Files.Add(new OperationFile("Sign", PlanAction.Skip));
+                    plan.Warnings.Add("Sign пропущен: смещение требует signs.json, а его нет в архиве.");
                 }
                 else
                 {
@@ -113,8 +126,7 @@ public static class BsBuildImporter
             }
             else if (file.Kind == "signs")
             {
-                plan.Files.Add(new OperationFile("signs.json", PlanAction.Skip));
-                plan.Warnings.Add("signs.json пропущен: таблички обрабатываются отдельной операцией.");
+                AddSignsPlan(plan, worldRoot, archive, file.Bytes, shiftX, shiftY, shiftZ);
             }
         }
 
@@ -131,6 +143,95 @@ public static class BsBuildImporter
         }
 
         return plan;
+    }
+
+    static void AddSignsPlan(OperationPlan plan, string worldRoot, BsBuildArchive archive, byte[] signsJsonBytes,
+        long shiftX, long shiftY, long shiftZ)
+    {
+        // Raw Sign is kept as backup in archive; signs.json carries editable entries.
+        // If raw Sign was already planned/skipped above, signs.json still drives the merge.
+
+        List<SignEntry>? incoming = SignJson.TryDeserialize(signsJsonBytes, out string? jsonError);
+        if (incoming == null)
+        {
+            plan.Errors.Add(jsonError ?? "signs.json повреждён.");
+            return;
+        }
+
+        var shifted = new List<SignEntry>(incoming.Count);
+        foreach (SignEntry e in incoming)
+        {
+            long nx = e.X + shiftX;
+            long ny = e.Y + shiftY;
+            long nz = e.Z + shiftZ;
+            if (!Fits(nx) || !Fits(ny) || !Fits(nz))
+            {
+                plan.Errors.Add("Смещение выводит табличку за пределы координат: " + e.X + "," + e.Y + "," + e.Z);
+                continue;
+            }
+            shifted.Add(new SignEntry((int)nx, (int)ny, (int)nz, e.Text));
+        }
+
+        if (plan.Errors.Count > 0)
+            return;
+
+        string signPath = SignFile.SignPath(worldRoot);
+        bool exists = File.Exists(signPath);
+        List<SignEntry> targetSigns = new();
+        if (exists)
+        {
+            SignReadResult read = SignFile.ReadFile(signPath);
+            if (!read.CanRewrite)
+            {
+                plan.Files.Add(new OperationFile("Sign", PlanAction.Skip));
+                plan.Warnings.Add("Sign в целевом мире не проходит round-trip gate, signs.json не применён: "
+                                  + (read.FirstDiff == null
+                                      ? (read.Error ?? "ошибка")
+                                      : "offset=" + read.FirstDiff.Offset + " expected=" + read.FirstDiff.Expected
+                                        + " actual=" + read.FirstDiff.Actual + " windowHex=" + read.FirstDiff.WindowHex));
+                return;
+            }
+            targetSigns = read.Signs;
+        }
+
+        var byCoord = new Dictionary<(int, int, int), SignEntry>();
+        foreach (SignEntry e in targetSigns)
+            byCoord[(e.X, e.Y, e.Z)] = e;
+
+        bool changed = false;
+        foreach (SignEntry e in shifted)
+        {
+            var key = (e.X, e.Y, e.Z);
+            if (byCoord.TryGetValue(key, out SignEntry existing))
+            {
+                // Default collision policy for signs: skip.
+                if (string.Equals(existing.Text, e.Text, StringComparison.Ordinal))
+                    continue;
+                plan.Warnings.Add("Sign коллизия, пропущено: " + e.X + "," + e.Y + "," + e.Z);
+                continue;
+            }
+            byCoord[key] = e;
+            changed = true;
+        }
+
+        if (!changed && exists)
+        {
+            if (!plan.Files.Any(f => f.RelativePath == "Sign"))
+                plan.Files.Add(new OperationFile("Sign", PlanAction.Skip));
+            return;
+        }
+
+        List<SignEntry> merged = byCoord.Values
+            .OrderBy(e => e.X).ThenBy(e => e.Y).ThenBy(e => e.Z).ThenBy(e => e.Text, StringComparer.Ordinal)
+            .ToList();
+        byte[] built = SignFile.Build(merged);
+        PlanAction action = exists ? PlanAction.Overwrite : PlanAction.Create;
+        int signIndex = plan.Files.FindIndex(f => f.RelativePath == "Sign");
+        var signFile = new OperationFile("Sign", action, () => built);
+        if (signIndex >= 0)
+            plan.Files[signIndex] = signFile;
+        else
+            plan.Files.Add(signFile);
     }
 
     static bool Fits(long value) => value >= int.MinValue && value <= int.MaxValue;

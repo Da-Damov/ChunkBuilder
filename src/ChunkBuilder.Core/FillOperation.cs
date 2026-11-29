@@ -14,12 +14,6 @@ public sealed class FillPlan
 
 public static class FillOperation
 {
-    // Advisory sets from the world-files skill. Warned, never refused.
-    static readonly ushort[] Underwater = { 39, 42, 65, 154, 161 };
-    static readonly ushort[] DoubleBlock = { 49, 50, 87, 148, 204, 205, 206, 232, 244 };
-    static readonly ushort[] Music = { 238, 239, 240, 241 };
-    static readonly ushort[] Gravity = { 9, 153 };
-
     public static void Validate(string worldRoot, ChunkSpan span, BlockEntry block, List<string> errors, List<string> warnings)
     {
         if (block.Id == 0)
@@ -34,14 +28,8 @@ public static class FillOperation
         if (block.Id >= 251)
             warnings.Add("Блок " + block.Id + " лежит в опасном диапазоне id ≥ 251.");
 
-        if (Array.IndexOf(Underwater, block.Id) >= 0)
-            warnings.Add("Advisory UNDERWATER: блоку нужна вода вокруг или сверху (id " + block.Id + ").");
-        if (Array.IndexOf(DoubleBlock, block.Id) >= 0)
-            warnings.Add("Advisory DOUBLE: блок занимает два блока по высоте (id " + block.Id + ").");
-        if (Array.IndexOf(Music, block.Id) >= 0)
-            warnings.Add("Advisory MUSIC: сильный лаг при массовом размещении (id " + block.Id + ").");
-        if (Array.IndexOf(Gravity, block.Id) >= 0)
-            warnings.Add("Advisory GRAVITY: сыпучий блок, статичен до block update (id " + block.Id + ").");
+        // Advisory sets are data; the same records feed UI hints and fill validation.
+        warnings.AddRange(BlockAdvisories.WarningsFor(block.Id));
     }
 
     /// <summary>Read-only plan. Never writes.</summary>

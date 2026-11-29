@@ -47,6 +47,8 @@ internal static class Program
                 "copy" => RunCopy(rest),
                 "backup" => RunBackup(rest),
                 "restore" => RunRestore(rest),
+                "sign" => RunSign(rest),
+                "chest" => RunChest(rest),
                 "-h" or "--help" or "help" => PrintHelp(),
                 _ => Unknown(command)
             };
@@ -90,6 +92,16 @@ internal static class Program
         "       [--chest-conflict skip|replace] [--dry-run] [--yes] [--json]\n" +
         "  backup list [--world <dir>] [--backup-root <dir>] [--json]\n" +
         "  restore --backup <dir|snapshot.zip> [--yes] [--dry-run] [--backup-root <dir>] [--json]\n" +
+        "  sign list --world <dir> [--from \"(X, Y, Z)\"] [--to \"(X, Y, Z)\"] [--json]\n" +
+        "  sign verify --world <dir> [--json]\n" +
+        "  sign add --world <dir> --x N --y N --z N --text <text> [--yes] [--dry-run] [--json]\n" +
+        "  sign set --world <dir> --x N --y N --z N --text <text> [--yes] [--dry-run] [--json]\n" +
+        "  sign remove --world <dir> --x N --y N --z N [--yes] [--dry-run] [--json]\n" +
+        "  chest list --world <dir> [--from \"(X, Y, Z)\"] [--to \"(X, Y, Z)\"] [--json]\n" +
+        "  chest show --world <dir> [--at \"(X, Y, Z)\" | --x N --y N --z N] [--json]\n" +
+        "  chest create|add|set|remove --world <dir> [--at \"(X, Y, Z)\" | --x N --y N --z N]\n" +
+        "      [--name <text> --data 0..255 --count 0..4294967295] [--slot N] [--yes] [--dry-run] [--json]\n" +
+        "  chest verify --world <dir> [--json]\n" +
         "  chunk-info --file <path> [--json]\n" +
         "  selftest";
 
@@ -1156,6 +1168,547 @@ internal static class Program
         return exitCode;
     }
 
+    // ---------------------------------------------------------------- chest
+
+    static int RunChest(string[] args)
+    {
+        if (args.Length == 0)
+            return ArgError("Использование: chest <list|show|create|set|add|remove|verify> ...");
+        string sub = args[0];
+        string[] rest = args[1..];
+        return sub switch
+        {
+            "list" => RunChestList(rest),
+            "show" => RunChestShow(rest),
+            "create" => RunChestMutate("chest/create", ChestEditKind.Create, rest),
+            "set" => RunChestMutate("chest/set", ChestEditKind.Set, rest),
+            "add" => RunChestMutate("chest/add", ChestEditKind.Add, rest),
+            "remove" => RunChestMutate("chest/remove", ChestEditKind.Remove, rest),
+            "verify" => RunChestVerify(rest),
+            _ => ArgError("Неизвестная подкоманда chest: " + sub)
+        };
+    }
+
+    static int RunChestList(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null) return ArgError(parseError);
+        Flags f = flags!;
+        bool json = f.Has("--json");
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg)) return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+        if (!Directory.Exists(world)) return Fail(json, "chest/list", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        ChunkSpan? filter = null;
+        string? fromText = f.Single("--from");
+        if (!string.IsNullOrEmpty(fromText))
+        {
+            if (!HudPoint.TryParse(fromText, out HudPoint from, out string err)) return ArgError(err);
+            HudPoint to = from;
+            string? toText = f.Single("--to");
+            if (!string.IsNullOrEmpty(toText) && !HudPoint.TryParse(toText, out to, out err)) return ArgError(err);
+            filter = ChunkSpan.Between(from, to);
+        }
+
+        List<ChestInfo> chests = ChestService.ListChests(world, filter);
+        if (json)
+        {
+            var output = new
+            {
+                ok = true,
+                command = "chest/list",
+                exitCode = 0,
+                world,
+                count = chests.Count,
+                chests = chests.Select(c => new
+                {
+                    file = c.FilePath, x = c.GlobalX, y = c.GlobalY, z = c.GlobalZ,
+                    itemCount = c.ItemCount, valid = c.Valid
+                }).ToList()
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Сундуков: " + chests.Count);
+            foreach (ChestInfo c in chests)
+                Console.WriteLine(c.FilePath + ": " + c.GlobalX + "," + c.GlobalY + "," + c.GlobalZ
+                                  + ", предметов " + c.ItemCount + ", valid " + c.Valid);
+        }
+
+        return 0;
+    }
+
+    static int RunChestShow(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null) return ArgError(parseError);
+        Flags f = flags!;
+        bool json = f.Has("--json");
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg)) return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+        if (!Directory.Exists(world)) return Fail(json, "chest/show", world, 2, new[] { "Папка мира не найдена: " + world });
+        if (!TryChestPoint(f, out HudPoint point, out string? coordError)) return ArgError(coordError ?? "Нужны координаты HUD.");
+
+        ChestDetail detail = ChestService.ShowChest(world, point);
+        int exitCode = detail.Valid ? 0 : 1;
+        if (json)
+        {
+            var output = new
+            {
+                ok = detail.Valid,
+                command = "chest/show",
+                exitCode,
+                world,
+                file = detail.FilePath,
+                x = detail.GlobalX, y = detail.GlobalY, z = detail.GlobalZ,
+                valid = detail.Valid,
+                items = detail.Items.Select(i => new { name = i.Name, data = i.Data, count = i.Count }).ToList(),
+                warnings = detail.Warnings,
+                error = detail.Error
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Сундук: " + detail.FilePath + ", valid " + detail.Valid);
+            Console.WriteLine("Предметов: " + detail.Items.Count);
+            for (int i = 0; i < detail.Items.Count; i++)
+                Console.WriteLine("  " + i + ": " + detail.Items[i].Name + ", data " + detail.Items[i].Data
+                                  + ", count " + detail.Items[i].Count);
+            foreach (string warning in detail.Warnings)
+                Console.WriteLine("warning: " + warning);
+            if (!string.IsNullOrEmpty(detail.Error))
+                Console.WriteLine("error: " + detail.Error);
+        }
+
+        return exitCode;
+    }
+
+    static int RunChestVerify(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null) return ArgError(parseError);
+        Flags f = flags!;
+        bool json = f.Has("--json");
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg)) return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+        if (!Directory.Exists(world)) return Fail(json, "chest/verify", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        ChestVerifyResult verify = ChestService.Verify(world);
+        int exitCode = verify.Ok ? 0 : 1;
+        if (json)
+        {
+            var output = new
+            {
+                ok = verify.Ok,
+                command = "chest/verify",
+                exitCode,
+                world,
+                files = verify.Files,
+                failed = verify.Failed.Select(e => new { file = e.File, reason = e.Reason, offset = e.Offset, windowHex = e.WindowHex }).ToList(),
+                warnings = verify.Warnings
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Файлов .chest: " + verify.Files + ", с ошибками: " + verify.Failed.Count);
+            foreach (ChestVerifyFailure failure in verify.Failed)
+                Console.WriteLine("failed: " + failure.File + ": " + failure.Reason
+                                  + " (offset=" + failure.Offset + " windowHex=" + failure.WindowHex + ")");
+            foreach (string warning in verify.Warnings)
+                Console.WriteLine("warning: " + warning);
+        }
+
+        return exitCode;
+    }
+
+    static bool TryChestPoint(Flags f, out HudPoint point, out string? error)
+    {
+        point = default;
+        error = null;
+        string? at = f.Single("--at");
+        if (!string.IsNullOrEmpty(at))
+            return HudPoint.TryParse(at, out point, out error);
+
+        if (!TryIntFlag(f, "--x", 0, out int x, out error) || string.IsNullOrEmpty(f.Single("--x")))
+        {
+            error ??= "Нужен --x (координата HUD X).";
+            return false;
+        }
+        if (!TryIntFlag(f, "--y", 0, out int y, out error) || string.IsNullOrEmpty(f.Single("--y")))
+        {
+            error ??= "Нужен --y (координата HUD Y).";
+            return false;
+        }
+        if (!TryIntFlag(f, "--z", 0, out int z, out error) || string.IsNullOrEmpty(f.Single("--z")))
+        {
+            error ??= "Нужен --z (координата HUD Z).";
+            return false;
+        }
+
+        point = new HudPoint(x, y, z);
+        return true;
+    }
+
+    static int RunChestMutate(string command, ChestEditKind kind, string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null) return ArgError(parseError);
+        Flags f = flags!;
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg)) return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+        if (!Directory.Exists(world)) return Fail(json, command, world, 2, new[] { "Папка мира не найдена: " + world });
+        if (!TryChestPoint(f, out HudPoint point, out string? coordError)) return ArgError(coordError ?? "Нужны координаты HUD.");
+
+        int slot = 0;
+        if (kind is ChestEditKind.Set or ChestEditKind.Remove)
+        {
+            if (!TryIntFlag(f, "--slot", 0, out slot, out string? slotError))
+                return ArgError(slotError ?? "--slot должно быть целым числом.");
+            if (slot < 0) return ArgError("--slot должен быть неотрицательным (индекс с нуля).");
+        }
+
+        ChestItem? item = null;
+        if (kind != ChestEditKind.Remove)
+        {
+            string? name = f.Single("--name");
+            if (kind != ChestEditKind.Create && string.IsNullOrEmpty(name))
+                return ArgError("Нужен --name <text>.");
+            if (!string.IsNullOrEmpty(name))
+            {
+                byte data = 0;
+                string? dataText = f.Single("--data");
+                if (!string.IsNullOrEmpty(dataText)
+                    && !byte.TryParse(dataText, NumberStyles.Integer, CultureInfo.InvariantCulture, out data))
+                    return ArgError("--data должно быть 0..255.");
+                uint count = 1;
+                string? countText = f.Single("--count");
+                if (!string.IsNullOrEmpty(countText)
+                    && !uint.TryParse(countText, NumberStyles.Integer, CultureInfo.InvariantCulture, out count))
+                    return ArgError("--count должно быть 0..4294967295.");
+                item = new ChestItem(name, data, count);
+            }
+        }
+
+        ChestEditPlan plan = ChestService.BuildEdit(world, point, kind, slot, item);
+        if (!plan.Ok)
+            return Fail(json, command, world, 1, new[] { plan.Error ?? "Ошибка плана сундука." }, plan.Warnings);
+
+        bool write = yes && !dryRun;
+        ChestEditResult edit = ChestService.RunEdit(plan, ResolveDataPaths(f), new OperationOptions
+        {
+            DryRun = !write,
+            CancellationToken = Shutdown.Token,
+            Progress = json || !write ? null : new ConsoleProgress()
+        });
+        OperationResult result = edit.Operation!;
+        sw.Stop();
+        int exitCode = ExitCodeFor(result);
+
+        if (json)
+        {
+            OperationPlan preview = plan.Operation!;
+            var output = new
+            {
+                schemaVersion = 1,
+                ok = exitCode == 0,
+                command,
+                exitCode,
+                world,
+                point = new { x = point.ScreenX, y = point.ScreenY, z = point.ScreenZ },
+                file = plan.FilePath,
+                rawCopy = plan.RawCopy,
+                plan = new
+                {
+                    create = preview.Create,
+                    overwrite = preview.Overwrite,
+                    delete = preview.Delete,
+                    skip = preview.Skip
+                },
+                result = new
+                {
+                    written = result.Written,
+                    skipped = preview.Skip.Count,
+                    failed = result.Failed,
+                    cancelled = result.Cancelled,
+                    notWritten = result.NotWritten
+                },
+                errors = result.Errors.Select(e => (object)new { file = "", message = e }).ToArray(),
+                warnings = edit.Warnings,
+                backupPath = string.IsNullOrEmpty(result.BackupPath) ? null : result.BackupPath,
+                operationId = result.OpId,
+                durationMs = sw.ElapsedMilliseconds
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            OperationPlan preview = plan.Operation!;
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Сундук: " + plan.FilePath + ", координаты HUD " + point.ScreenX + "," + point.ScreenY + "," + point.ScreenZ);
+            Console.WriteLine("  создать: " + preview.Create.Count + ", заменить: " + preview.Overwrite.Count
+                              + ", пропустить: " + preview.Skip.Count);
+            foreach (string warning in edit.Warnings)
+                Console.WriteLine("warning: " + warning);
+            if (write)
+            {
+                Console.WriteLine("Записано: " + result.Written + ", ошибок: " + result.Failed
+                                  + ", отменено: " + result.Cancelled + ", статус: " + result.Status);
+                foreach (string error in result.Errors)
+                    Console.WriteLine("error: " + error);
+                if (!string.IsNullOrEmpty(result.BackupPath))
+                    Console.WriteLine("Бэкап: " + result.BackupPath);
+                Console.WriteLine("Операция: " + result.OpId);
+            }
+            else
+            {
+                Console.WriteLine(dryRun ? "dry-run: записей нет." : "Без --yes: только план, записей нет.");
+            }
+        }
+
+        return exitCode;
+    }
+
+    // ---------------------------------------------------------------- sign
+
+    static int RunSign(string[] args)
+    {
+        if (args.Length == 0)
+            return ArgError("Использование: sign <list|verify|add|set|remove> ...");
+        string sub = args[0];
+        string[] rest = args[1..];
+        return sub switch
+        {
+            "list" => RunSignList(rest),
+            "verify" => RunSignVerify(rest),
+            "add" => RunSignAdd(rest),
+            "set" => RunSignSet(rest),
+            "remove" => RunSignRemove(rest),
+            _ => ArgError("Неизвестная подкоманда sign: " + sub)
+        };
+    }
+
+    static int RunSignList(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null) return ArgError(parseError);
+        Flags f = flags!;
+        bool json = f.Has("--json");
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg)) return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+        if (!Directory.Exists(world)) return Fail(json, "sign/list", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        ChunkSpan? filter = null;
+        string? fromText = f.Single("--from");
+        string? toText = f.Single("--to");
+        if (!string.IsNullOrEmpty(fromText))
+        {
+            if (!HudPoint.TryParse(fromText, out HudPoint from, out string err)) return ArgError(err);
+            HudPoint to = from;
+            if (!string.IsNullOrEmpty(toText) && !HudPoint.TryParse(toText, out to, out err)) return ArgError(err);
+            filter = ChunkSpan.Between(from, to);
+        }
+
+        List<SignInfo> signs = SignService.ListSigns(world, filter);
+        if (json)
+        {
+            var output = new
+            {
+                ok = true,
+                command = "sign/list",
+                exitCode = 0,
+                world,
+                count = signs.Count,
+                signs = signs.Select(s => new { x = s.WorldX, y = s.WorldY, z = s.WorldZ, text = s.Text }).ToList()
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Табличек: " + signs.Count);
+            foreach (SignInfo s in signs)
+                Console.WriteLine(s.WorldX + "," + s.WorldY + "," + s.WorldZ + ": " + s.Text);
+        }
+        return 0;
+    }
+
+    static int RunSignVerify(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null) return ArgError(parseError);
+        Flags f = flags!;
+        bool json = f.Has("--json");
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg)) return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+        if (!Directory.Exists(world)) return Fail(json, "sign/verify", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        string signPath = SignFile.SignPath(world);
+        bool exists = File.Exists(signPath);
+        SignReadResult read = exists
+            ? SignFile.ReadFile(signPath)
+            : new SignReadResult(new List<SignEntry>(), false, null, "Sign отсутствует.");
+
+        object? firstDiff = read.FirstDiff == null ? null : new
+        {
+            offset = read.FirstDiff.Offset,
+            expected = read.FirstDiff.Expected,
+            actual = read.FirstDiff.Actual,
+            windowHex = read.FirstDiff.WindowHex
+        };
+
+        if (json)
+        {
+            var output = new
+            {
+                ok = exists && read.CanRewrite,
+                command = "sign/verify",
+                exitCode = exists && read.CanRewrite ? 0 : 1,
+                world,
+                exists,
+                entries = read.Signs.Count,
+                canRewrite = read.CanRewrite,
+                firstDiff,
+                error = read.Error
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Sign: " + (exists ? "есть" : "нет"));
+            Console.WriteLine("Записей: " + read.Signs.Count);
+            Console.WriteLine("CanRewrite: " + read.CanRewrite);
+            if (read.FirstDiff != null)
+                Console.WriteLine("firstDiff: offset=" + read.FirstDiff.Offset + " expected=" + read.FirstDiff.Expected
+                                  + " actual=" + read.FirstDiff.Actual + " windowHex=" + read.FirstDiff.WindowHex);
+            if (!string.IsNullOrEmpty(read.Error))
+                Console.WriteLine("error: " + read.Error);
+        }
+
+        return exists && read.CanRewrite ? 0 : 1;
+    }
+
+    static bool TrySignCoord(Flags f, out int x, out int y, out int z, out string? error)
+    {
+        x = y = z = 0; error = null;
+        if (!TryIntFlag(f, "--x", 0, out x, out error) || string.IsNullOrEmpty(f.Single("--x"))) { error ??= "Нужен --x."; return false; }
+        if (!TryIntFlag(f, "--y", 0, out y, out error) || string.IsNullOrEmpty(f.Single("--y"))) { error ??= "Нужен --y."; return false; }
+        if (!TryIntFlag(f, "--z", 0, out z, out error) || string.IsNullOrEmpty(f.Single("--z"))) { error ??= "Нужен --z."; return false; }
+        return true;
+    }
+
+    static int RunSignAdd(string[] args) => RunSignMutate("sign/add", args, (signs, x, y, z, text) =>
+    {
+        if (signs.Any(s => s.X == x && s.Y == y && s.Z == z))
+            return (false, "Табличка уже существует: " + x + "," + y + "," + z);
+        signs.Add(new SignEntry(x, y, z, text ?? ""));
+        return (true, null);
+    }, requireText: true);
+
+    static int RunSignSet(string[] args) => RunSignMutate("sign/set", args, (signs, x, y, z, text) =>
+    {
+        int idx = signs.FindIndex(s => s.X == x && s.Y == y && s.Z == z);
+        if (idx < 0)
+            return (false, "Табличка не найдена: " + x + "," + y + "," + z);
+        signs[idx] = new SignEntry(x, y, z, text ?? "");
+        return (true, null);
+    }, requireText: true);
+
+    static int RunSignRemove(string[] args) => RunSignMutate("sign/remove", args, (signs, x, y, z, _) =>
+    {
+        int removed = signs.RemoveAll(s => s.X == x && s.Y == y && s.Z == z);
+        if (removed == 0)
+            return (false, "Табличка не найдена: " + x + "," + y + "," + z);
+        return (true, null);
+    }, requireText: false);
+
+    static int RunSignMutate(string command, string[] args,
+        Func<List<SignEntry>, int, int, int, string?, (bool ok, string? error)> mutate, bool requireText)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null) return ArgError(parseError);
+        Flags f = flags!;
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg)) return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+        if (!Directory.Exists(world)) return Fail(json, command, world, 2, new[] { "Папка мира не найдена: " + world });
+        if (!TrySignCoord(f, out int x, out int y, out int z, out string? coordError)) return ArgError(coordError ?? "Нужны --x --y --z.");
+        string? text = f.Single("--text");
+        if (requireText && text == null) return ArgError("Нужен --text <text>.");
+
+        string signPath = SignFile.SignPath(world);
+        bool exists = File.Exists(signPath);
+        List<SignEntry> signs = new();
+        if (exists)
+        {
+            SignReadResult read = SignFile.ReadFile(signPath);
+            if (!read.CanRewrite)
+            {
+                string msg = "Sign round-trip gate не пройден, файл не изменён: "
+                             + (read.FirstDiff == null
+                                 ? (read.Error ?? "ошибка")
+                                 : "offset=" + read.FirstDiff.Offset + " expected=" + read.FirstDiff.Expected
+                                   + " actual=" + read.FirstDiff.Actual + " windowHex=" + read.FirstDiff.WindowHex);
+                return Fail(json, command, world, 1, new[] { msg });
+            }
+            signs = read.Signs.ToList();
+        }
+
+        var (ok, mError) = mutate(signs, x, y, z, text);
+        if (!ok) return Fail(json, command, world, 1, new[] { mError ?? "Ошибка изменения Sign." });
+
+        byte[] built = SignFile.Build(signs.OrderBy(e => e.X).ThenBy(e => e.Y).ThenBy(e => e.Z).ThenBy(e => e.Text, StringComparer.Ordinal).ToList());
+        bool write = yes && !dryRun;
+        if (write)
+        {
+            string tmp = signPath + ".tmpwrite";
+            File.WriteAllBytes(tmp, built);
+            File.Move(tmp, signPath, overwrite: true);
+        }
+
+        sw.Stop();
+        if (json)
+        {
+            var output = new
+            {
+                ok = true,
+                command,
+                exitCode = 0,
+                world,
+                dryRun = !write,
+                entries = signs.Count,
+                durationMs = sw.ElapsedMilliseconds
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine(write ? "OK: " + command : (dryRun ? "dry-run: записей нет." : "Без --yes: только план, записей нет."));
+            Console.WriteLine("Записей: " + signs.Count);
+        }
+        return 0;
+    }
+
     static int ArgError(string message)
     {
         Console.Error.WriteLine(message);
@@ -1229,7 +1782,8 @@ internal static class Program
 
             if (token is not ("--world" or "--from" or "--to" or "--block" or "--data" or "--light" or "--file"
                 or "--backup" or "--backup-root" or "--out" or "--source-world" or "--target-world"
-                or "--offset-cx" or "--offset-cy" or "--offset-cz" or "--chunk-conflict" or "--chest-conflict"))
+                or "--offset-cx" or "--offset-cy" or "--offset-cz" or "--chunk-conflict" or "--chest-conflict"
+                or "--x" or "--y" or "--z" or "--text" or "--at" or "--name" or "--count" or "--slot"))
             {
                 error = "Неизвестный флаг: " + token;
                 return null;

@@ -9,7 +9,8 @@ public enum OperationType
     Cut,
     CreateWorld,
     Restore,
-    Backup
+    Backup,
+    Chest
 }
 
 public enum PlanAction

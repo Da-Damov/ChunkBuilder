@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace ChunkBuilder;
 
-public static class SelfTest
+public static partial class SelfTest
 {
     public static string Run()
     {
@@ -161,6 +161,14 @@ public static class SelfTest
         if (cut != "ok")
             return cut;
 
+        string sign = CheckSign();
+        if (sign != "ok")
+            return sign;
+
+        string chest = CheckChest();
+        if (chest != "ok")
+            return chest;
+
         return "ok";
     }
 
@@ -204,7 +212,7 @@ public static class SelfTest
                 }
             }
 
-            File.WriteAllBytes(Path.Combine(world.Root, "Sign"), new byte[] { 7, 0, 1, 2, 3, 4 });
+            File.WriteAllBytes(Path.Combine(world.Root, "Sign"), SignFile.Build(new[] { new SignEntry(40, 5, 40, "export-sign") }));
             byte[] chestBytes = { 0, 0, 0, 0 };
             WriteChest(world.Root, 40, 5, 40, chestBytes);
             WriteChest(world.Root, 200, 5, 40, new byte[] { 9, 9, 9, 9 }); // outside span
@@ -229,8 +237,8 @@ public static class SelfTest
             BsBuildResult result = BsBuildWriter.Write(plan, outPath, paths, new OperationOptions());
             if (!result.Ok)
                 return "export write: " + string.Join("; ", result.Errors);
-            if (result.Chunks != 4 || result.Chests != 1 || !result.HasSign)
-                return "export result counts " + result.Chunks + "/" + result.Chests + "/" + result.HasSign;
+            if (result.Chunks != 4 || result.Chests != 1 || !result.HasSign || !result.HasSigns)
+                return "export result counts " + result.Chunks + "/" + result.Chests + "/" + result.HasSign + "/" + result.HasSigns;
 
             if (!File.Exists(outPath))
                 return "export archive missing";
@@ -240,7 +248,7 @@ public static class SelfTest
             Dictionary<string, byte[]> zip = ReadZip(outPath);
             if (!zip.TryGetValue("manifest.json", out byte[]? manifestBytes))
                 return "export manifest missing";
-            if (zip.Count != 7)
+            if (zip.Count != 8)
                 return "export zip entry count " + zip.Count;
 
             foreach (KeyValuePair<string, byte[]> pair in expected)
@@ -254,10 +262,13 @@ public static class SelfTest
                 return "export chest bytes";
             if (zip.ContainsKey("chests/0_0_0/200_5_40.chest"))
                 return "export outside chest packed";
-            if (!zip.TryGetValue("Sign", out byte[]? signPacked) || !signPacked.AsSpan().SequenceEqual(new byte[] { 7, 0, 1, 2, 3, 4 }))
+            byte[] expectedSign = SignFile.Build(new[] { new SignEntry(40, 5, 40, "export-sign") });
+            if (!zip.TryGetValue("Sign", out byte[]? signPacked) || !signPacked.AsSpan().SequenceEqual(expectedSign))
                 return "export sign bytes";
 
-            string manifestError = CheckManifest(manifestBytes, zip, world.Root, expected.Count, 1, true);
+            if (!zip.ContainsKey("signs.json"))
+                return "export signs.json missing";
+            string manifestError = CheckManifest(manifestBytes, zip, world.Root, expected.Count, 1, true, hasSigns: true);
             if (manifestError != "ok")
                 return manifestError;
 
@@ -396,13 +407,16 @@ public static class SelfTest
     }
 
     static string CheckManifest(byte[] manifestBytes, Dictionary<string, byte[]> zip, string worldRoot,
-        int chunks, int chests, bool hasSign, bool md4Expected = false)
+        int chunks, int chests, bool hasSign, bool md4Expected = false, bool hasSigns = false)
     {
         using JsonDocument document = JsonDocument.Parse(manifestBytes);
         JsonElement root = document.RootElement;
 
-        if (root.GetProperty("formatVersion").GetInt32() != 1)
+        int formatVersion = root.GetProperty("formatVersion").GetInt32();
+        if (formatVersion != 1 && formatVersion != 2)
             return "manifest version";
+        if (hasSigns && formatVersion < 2)
+            return "manifest version for signs";
         if (root.GetProperty("kind").GetString() != "chunkset")
             return "manifest kind";
         if (root.GetProperty("chunkFormat").GetString() != "bs-code-5")
@@ -420,10 +434,14 @@ public static class SelfTest
             return "manifest chests " + counts.GetProperty("chests").GetInt32();
         if (counts.GetProperty("hasSign").GetBoolean() != hasSign)
             return "manifest hasSign";
+        bool actualHasSigns = counts.TryGetProperty("hasSigns", out JsonElement hs) && hs.GetBoolean();
+        if (actualHasSigns != hasSigns)
+            return "manifest hasSigns " + actualHasSigns;
 
         JsonElement files = root.GetProperty("files");
-        if (files.GetArrayLength() != chunks + chests + (hasSign ? 1 : 0))
-            return "manifest file count " + files.GetArrayLength();
+        int expectedFiles = chunks + chests + (hasSign ? 1 : 0) + (hasSigns ? 1 : 0);
+        if (files.GetArrayLength() != expectedFiles)
+            return "manifest file count " + files.GetArrayLength() + " expected " + expectedFiles;
 
         string absoluteRoot = Path.GetFullPath(worldRoot);
         bool sawMd4 = false;
@@ -1401,7 +1419,7 @@ public static class SelfTest
         ChunkFiles.WriteFilled(src.Root, 1, 0, 0, 9, 4);
         byte[] chestBytes = { 1, 2, 3, 4 };
         WriteChest(src.Root, 10, 5, 20, chestBytes);
-        byte[] signBytes = { 7, 0, 3 };
+        byte[] signBytes = SignFile.Build(new[] { new SignEntry(10, 5, 20, "copy-sign") });
         File.WriteAllBytes(Path.Combine(src.Root, "Sign"), signBytes);
 
         var paths = new DataPaths(data.Root);
@@ -1416,7 +1434,8 @@ public static class SelfTest
             return "copy second chunk bytes";
         if (!File.ReadAllBytes(Path.Combine(dst.Root, "0_-1_0", "42_-27_84.chest")).AsSpan().SequenceEqual(chestBytes))
             return "copy chest bytes";
-        if (!File.ReadAllBytes(Path.Combine(dst.Root, "Sign")).AsSpan().SequenceEqual(signBytes))
+        SignReadResult copySign = SignFile.ReadFile(Path.Combine(dst.Root, "Sign"));
+        if (!copySign.CanRewrite || !copySign.Signs.Any(s => s.X == 42 && s.Y == -27 && s.Z == 84 && s.Text == "copy-sign"))
             return "copy sign bytes";
         if (Directory.EnumerateFiles(data.Root, "*.bsbuild", SearchOption.AllDirectories).Any())
             return "copy temp archive left";
@@ -1474,7 +1493,12 @@ public static class SelfTest
             string chestInside = Path.Combine(world.Root, "0_0_0", "40_5_40.chest");
             string chestOutside = Path.Combine(world.Root, ChunkFiles.RegionName(6, 0, 1), "200_5_40.chest");
 
-            byte[] signBytes = { 7, 0, 1, 2, 3, 4 };
+            var signEntries = new List<SignEntry>
+            {
+                new SignEntry(40, 5, 40, "inside"),
+                new SignEntry(200, 5, 40, "outside"),
+            };
+            byte[] signBytes = SignFile.Build(signEntries);
             string signPath = Path.Combine(world.Root, "Sign");
             File.WriteAllBytes(signPath, signBytes);
 
@@ -1499,14 +1523,14 @@ public static class SelfTest
             CutPlan preview = CutOperation.BuildPlan(world.Root, span, Path.Combine(data.Root, "preview.bsbuild"), light);
             if (!preview.Ok)
                 return "cut plan: " + string.Join("; ", preview.Errors);
-            if (preview.Replace!.Overwrite.Count != 3 || preview.Replace.Create.Count != 1
+            if (preview.Replace!.Overwrite.Count != 4 || preview.Replace.Create.Count != 1
                 || preview.Replace.Delete.Count != 1)
                 return "cut plan split " + preview.Replace.Overwrite.Count + "/"
                        + preview.Replace.Create.Count + "/" + preview.Replace.Delete.Count;
-            if (!preview.Warnings.Exists(w => w.Contains("Sign")))
-                return "cut plan has no Sign warning";
-            if (!preview.Replace.BackupAlso.Contains("Sign", StringComparer.Ordinal))
-                return "cut plan backup misses Sign";
+            if (!preview.Replace.Overwrite.Contains("Sign", StringComparer.Ordinal))
+                return "cut plan missing Sign overwrite";
+            if (preview.Warnings.Exists(w => w.Contains("не трогается до этапа 6")))
+                return "cut plan still has old stage6 warning";
             if (!SameSnapshot(before, SnapshotWorld(world.Root)))
                 return "cut plan changed world";
             if (File.Exists(Path.Combine(data.Root, "preview.bsbuild")))
@@ -1587,8 +1611,9 @@ public static class SelfTest
                 return "cut left chest in span";
             if (!File.ReadAllBytes(chestOutside).AsSpan().SequenceEqual(outsideChest))
                 return "cut changed outside chest";
-            if (!File.ReadAllBytes(signPath).AsSpan().SequenceEqual(signBytes))
-                return "cut changed Sign";
+            SignReadResult cutSignRead = SignFile.ReadFile(signPath);
+            if (!cutSignRead.CanRewrite || cutSignRead.Signs.Count != 1 || cutSignRead.Signs[0].Text != "outside")
+                return "cut sign not cleaned";
 
             Dictionary<string, byte[]> backup = ReadZip(Path.Combine(cut.BackupPath, "snapshot.zip"));
             if (backup.Count != 5)
@@ -1608,21 +1633,20 @@ public static class SelfTest
             OperationMetadata? metadata = new BackupService(paths).ReadOperationMetadata(cut.BackupPath);
             if (metadata == null || !metadata.Files.Contains("Sign", StringComparer.Ordinal))
                 return "cut operation.json misses Sign";
-            if (metadata!.Overwrite.Contains("Sign", StringComparer.Ordinal)
-                || metadata.Delete.Contains("Sign", StringComparer.Ordinal)
-                || metadata.Create.Contains("Sign", StringComparer.Ordinal))
-                return "cut operation.json modifies Sign";
+            if (!metadata.Overwrite.Contains("Sign", StringComparer.Ordinal))
+                return "cut operation.json should mark Sign overwrite";
             if (!metadata.Delete.Contains("0_0_0/40_5_40.chest", StringComparer.Ordinal))
                 return "cut operation.json misses chest delete";
             if (!metadata.Create.Contains("0_0_0/1_0_1.chunk", StringComparer.Ordinal))
                 return "cut operation.json misses air chunk create";
 
-            // Import the saved archive back at offset 0: the building returns.
+            // Import the saved archive back at offset 0: chunks/chests return.
+            // signs.json merges entries by dedup (skip existing coords); cleaned inside sign can be restored.
             OperationPlan importPlan = BsBuildImporter.BuildPlan(world.Root, reread.Archive!);
             if (importPlan.Errors.Count > 0)
                 return "cut import back plan: " + string.Join("; ", importPlan.Errors);
             OperationResult imported = new OperationRunner(paths).Run(importPlan, new OperationOptions());
-            if (imported.Status != "ok" || imported.Written != 4)
+            if (imported.Status != "ok")
                 return "cut import back " + imported.Status + " " + imported.Written;
             foreach (KeyValuePair<string, byte[]> pair in originals)
             {
@@ -1633,8 +1657,9 @@ public static class SelfTest
 
             if (!File.ReadAllBytes(chestInside).AsSpan().SequenceEqual(insideChest))
                 return "cut import back chest";
-            if (!File.ReadAllBytes(signPath).AsSpan().SequenceEqual(signBytes))
-                return "cut import back changed Sign";
+            SignReadResult afterImportBack = SignFile.ReadFile(signPath);
+            if (!afterImportBack.CanRewrite || !afterImportBack.Signs.Any(s => s.Text == "inside"))
+                return "cut import back sign merge";
 
             // Restore of the pre-phase-B backup returns chunks and chests, including Sign.
             RestoreResult restored = new RestoreService(paths).Restore(cut.BackupPath, new OperationOptions());

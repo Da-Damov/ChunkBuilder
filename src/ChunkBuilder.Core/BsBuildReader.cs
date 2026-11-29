@@ -315,7 +315,7 @@ public static class BsBuildReader
         }
 
         if (manifest.Counts.Chunks != chunkCount || manifest.Counts.Chests != chestCount
-            || manifest.Counts.HasSign != hasSign)
+            || manifest.Counts.HasSign != hasSign || manifest.Counts.HasSigns != hasSigns)
             result.Errors.Add("counts в манифесте не совпадают с файлами архива.");
 
         if (chunkCount > MaxChunks)
