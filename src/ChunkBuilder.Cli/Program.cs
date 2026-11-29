@@ -1238,6 +1238,7 @@ internal static class Program
             "set" => RunChestMutate("chest/set", ChestEditKind.Set, rest),
             "add" => RunChestMutate("chest/add", ChestEditKind.Add, rest),
             "remove" => RunChestMutate("chest/remove", ChestEditKind.Remove, rest),
+            "verify" => RunChestVerify(rest),
             _ => ArgError("Неизвестная подкоманда chest: " + sub)
         };
     }
@@ -1505,6 +1506,7 @@ internal static class Program
         return sub switch
         {
             "list" => RunSignList(rest),
+            "verify" => RunSignVerify(rest),
             "add" => RunSignAdd(rest),
             "set" => RunSignSet(rest),
             "remove" => RunSignRemove(rest),
@@ -1610,57 +1612,168 @@ internal static class Program
         string? text = f.Single("--text");
         if (requireText && text == null) return ArgError("Нужен --text <text>.");
 
-        string signPath = SignFile.SignPath(world);
-        bool exists = File.Exists(signPath);
-        List<SignEntry> signs = new();
-        if (exists)
+        SignEditKind kind = command switch
         {
-            SignReadResult read = SignFile.ReadFile(signPath);
-            if (!read.CanRewrite)
+            "sign/add" => SignEditKind.Add,
+            "sign/set" => SignEditKind.SetText,
+            "sign/remove" => SignEditKind.Remove,
+            _ => SignEditKind.SetText
+        };
+
+        SignEditPlan plan = kind switch
+        {
+            SignEditKind.Add => SignService.BuildAdd(world, x, y, z, text ?? ""),
+            SignEditKind.SetText => SignService.BuildSetText(world, x, y, z, text ?? ""),
+            SignEditKind.Remove => SignService.BuildRemove(world, x, y, z),
+            _ => SignService.BuildSetText(world, x, y, z, text ?? "")
+        };
+
+        if (!plan.Ok)
+        {
+            var errs = new[] { plan.Error ?? "Ошибка изменения Sign." };
+            if (json)
             {
-                string msg = "Sign round-trip gate не пройден, файл не изменён: "
-                             + (read.FirstDiff == null
-                                 ? (read.Error ?? "ошибка")
-                                 : "offset=" + read.FirstDiff.Offset + " expected=" + read.FirstDiff.Expected
-                                   + " actual=" + read.FirstDiff.Actual + " windowHex=" + read.FirstDiff.WindowHex);
-                return Fail(json, command, world, 1, new[] { msg });
+                var errOut = new
+                {
+                    ok = false, command, exitCode = 1, world,
+                    rawCopy = plan.RawCopy,
+                    firstDiff = plan.FirstDiff == null ? null : new { offset = plan.FirstDiff.Offset, expected = plan.FirstDiff.Expected, actual = plan.FirstDiff.Actual, windowHex = plan.FirstDiff.WindowHex },
+                    errors = errs.Select(e => new { file = "Sign", message = e }).ToArray(),
+                    warnings = plan.Warnings
+                };
+                Console.WriteLine(JsonSerializer.Serialize(errOut, JsonOptions));
+                return 1;
             }
-            signs = read.Signs.ToList();
+            foreach (string e in errs) Console.WriteLine("error: " + e);
+            return 1;
         }
 
-        var (ok, mError) = mutate(signs, x, y, z, text);
-        if (!ok) return Fail(json, command, world, 1, new[] { mError ?? "Ошибка изменения Sign." });
-
-        byte[] built = SignFile.Build(signs.OrderBy(e => e.X).ThenBy(e => e.Y).ThenBy(e => e.Z).ThenBy(e => e.Text, StringComparer.Ordinal).ToList());
         bool write = yes && !dryRun;
-        if (write)
-        {
-            string tmp = signPath + ".tmpwrite";
-            File.WriteAllBytes(tmp, built);
-            File.Move(tmp, signPath, overwrite: true);
-        }
-
+        SignEditResult result = SignService.RunEdit(plan, ResolveDataPaths(f), new OperationOptions { DryRun = !write, CancellationToken = Shutdown.Token });
         sw.Stop();
+        int exitCode = ExitCodeFor(result.Operation ?? new OperationResult(result.OperationId, result.Status, result.BackupPath, new List<string>(), new List<string>(result.Warnings)));
         if (json)
         {
             var output = new
             {
-                ok = true,
+                ok = result.Ok,
                 command,
-                exitCode = 0,
+                exitCode,
                 world,
                 dryRun = !write,
-                entries = signs.Count,
+                rawCopy = result.RawCopy,
+                entries = result.Ok ? SignService.ListSigns(world).Count : 0,
+                warnings = result.Warnings,
+                errors = string.IsNullOrEmpty(result.Error) ? Array.Empty<object>() : new object[] { new { file = "Sign", message = result.Error } },
+                backupPath = string.IsNullOrEmpty(result.BackupPath) ? null : result.BackupPath,
+                operationId = string.IsNullOrEmpty(result.OperationId) ? null : result.OperationId,
+                firstDiff = result.FirstDiff == null ? null : new { offset = result.FirstDiff.Offset, expected = result.FirstDiff.Expected, actual = result.FirstDiff.Actual, windowHex = result.FirstDiff.WindowHex },
                 durationMs = sw.ElapsedMilliseconds
             };
             Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
         }
         else
         {
+            foreach (string w in result.Warnings) Console.WriteLine("warning: " + w);
+            if (!string.IsNullOrEmpty(result.Error)) Console.WriteLine("error: " + result.Error);
             Console.WriteLine(write ? "OK: " + command : (dryRun ? "dry-run: записей нет." : "Без --yes: только план, записей нет."));
-            Console.WriteLine("Записей: " + signs.Count);
+            if (!string.IsNullOrEmpty(result.BackupPath)) Console.WriteLine("Бэкап: " + result.BackupPath);
         }
-        return 0;
+        return exitCode;
+    }
+
+    static int RunSignVerify(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null) return ArgError(parseError);
+        Flags f = flags!;
+        bool json = f.Has("--json");
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg)) return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+        if (!Directory.Exists(world)) return Fail(json, "sign/verify", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        SignReadResult read = SignService.Verify(world);
+        bool ok = read.CanRewrite;
+        int exitCode = ok ? 0 : 1;
+        object? firstDiff = read.FirstDiff == null ? null : new
+        {
+            offset = read.FirstDiff.Offset,
+            expected = read.FirstDiff.Expected,
+            actual = read.FirstDiff.Actual,
+            windowHex = read.FirstDiff.WindowHex
+        };
+        if (json)
+        {
+            var output = new
+            {
+                ok,
+                command = "sign/verify",
+                exitCode,
+                world,
+                entries = read.Signs.Count,
+                canRewrite = read.CanRewrite,
+                firstDiff,
+                error = read.Error
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Sign: entries " + read.Signs.Count + ", canRewrite " + read.CanRewrite);
+            if (read.FirstDiff != null)
+                Console.WriteLine("firstDiff: offset=" + read.FirstDiff.Offset + " expected=" + read.FirstDiff.Expected + " actual=" + read.FirstDiff.Actual + " windowHex=" + read.FirstDiff.WindowHex);
+            if (!string.IsNullOrEmpty(read.Error)) Console.WriteLine("error: " + read.Error);
+        }
+        return exitCode;
+    }
+
+    static int RunChestVerify(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null) return ArgError(parseError);
+        Flags f = flags!;
+        bool json = f.Has("--json");
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg)) return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+        if (!Directory.Exists(world)) return Fail(json, "chest/verify", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        var failed = new List<object>();
+        int files = 0;
+        foreach (string dir in Directory.Exists(world) ? Directory.EnumerateDirectories(world) : Array.Empty<string>())
+        {
+            foreach (string full in Directory.EnumerateFiles(dir, "*.chest", SearchOption.TopDirectoryOnly))
+            {
+                string name = Path.GetFileName(full);
+                if (!ChestFile.TryParseChestName(name, out _, out _, out _)) continue;
+                files++;
+                ChestReadResult read = ChestFile.ReadFile(full);
+                if (read.CanRewrite) continue;
+                failed.Add(new
+                {
+                    file = Path.GetFileName(Path.GetDirectoryName(full)) + "/" + name,
+                    reason = read.Error ?? "round-trip не сошёлся",
+                    offset = read.FirstDiff?.Offset ?? -1,
+                    windowHex = read.FirstDiff?.WindowHex ?? ""
+                });
+            }
+        }
+
+        bool ok = failed.Count == 0;
+        int exitCode = ok ? 0 : 1;
+        if (json)
+        {
+            var output = new { ok, command = "chest/verify", exitCode, world, files, failed };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Chest files: " + files + ", failed " + failed.Count);
+        }
+        return exitCode;
     }
 
     // ---------------------------------------------------------------- world meta

@@ -83,12 +83,24 @@ public static class SignFile
 
     public static byte[] Build(IReadOnlyList<SignEntry> signs)
     {
+        ArgumentNullException.ThrowIfNull(signs);
         int n = signs.Count;
         int capacity = 4;
         while (capacity < n)
             capacity <<= 1;
 
-        using var ms = new MemoryStream();
+        int rem = capacity - n;
+        int estimated = 413 + 155 * n;
+        if (rem > 0)
+            estimated += rem <= 255 ? 2 : 5;
+        for (int i = 0; i < n; i++)
+        {
+            string text = signs[i].Text ?? "";
+            int utf8Len = Encoding.UTF8.GetByteCount(text);
+            estimated += VarIntLength(utf8Len) + utf8Len;
+        }
+
+        using var ms = new MemoryStream(estimated);
         ms.Write(S_HEADER);
         ms.Write(S_LIB1);
         ms.Write(S_LIST);
@@ -105,7 +117,6 @@ public static class SignFile
             WriteInt32(ms, 10 + i * 3);
         }
 
-        int rem = capacity - n;
         if (rem > 0)
         {
             if (rem <= 255)
@@ -138,10 +149,21 @@ public static class SignFile
             WriteInt32(ms, s.Z);
             ms.WriteByte(0x06);
             WriteInt32(ms, sid + 2);
-            ms.Write(EncodeString(s.Text));
+            ms.Write(EncodeString(s.Text ?? ""));
         }
         ms.WriteByte(0x0b);
         return ms.ToArray();
+    }
+
+    static int VarIntLength(int value)
+    {
+        int len = 1;
+        while (value >= 128)
+        {
+            len++;
+            value >>= 7;
+        }
+        return len;
     }
 
     static void WriteInt32(Stream s, int value)
@@ -154,6 +176,7 @@ public static class SignFile
     /// <summary>Parses entries by the frozen marker scan. Reliable for files built by Build.</summary>
     public static List<SignEntry> Parse(byte[] data)
     {
+        ArgumentNullException.ThrowIfNull(data);
         var signs = new List<SignEntry>();
         ReadOnlySpan<byte> span = data;
         int start = 0;
@@ -197,6 +220,82 @@ public static class SignFile
         return signs;
     }
 
+    /// <summary>
+    /// Strategy A: point splice for files created by the game/builder. Replaces text payload and 7-bit length,
+    /// shifts tail bytes; object IDs and list header are unchanged. Refuses if coords are missing or ambiguous.
+    /// </summary>
+    public static bool TryReplaceText(byte[] data, int x, int y, int z, string newText, out byte[]? result, out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        result = null;
+        error = null;
+        string text = newText ?? "";
+        int found = 0;
+        int foundPos = -1;
+        int foundTextLen = -1;
+        int foundAfterLen = -1;
+
+        ReadOnlySpan<byte> span = data;
+        int start = 0;
+        while (true)
+        {
+            int idx = IndexOf(span, V3_TYPE, start);
+            if (idx < 0)
+                break;
+            int pos = idx + V3_TYPE.Length;
+            if (pos + M2.Length + 12 + 1 + 4 > span.Length)
+            {
+                start = idx + 1;
+                continue;
+            }
+            if (!span.Slice(pos, M2.Length).SequenceEqual(M2))
+            {
+                start = idx + 1;
+                continue;
+            }
+            int coordPos = pos + M2.Length;
+            int ex = BitConverter.ToInt32(span.Slice(coordPos, 4));
+            int ey = BitConverter.ToInt32(span.Slice(coordPos + 4, 4));
+            int ez = BitConverter.ToInt32(span.Slice(coordPos + 8, 4));
+            int afterCoords = coordPos + 12;
+            if (ex == x && ey == y && ez == z && span[afterCoords] == 0x06)
+            {
+                int varintPos = afterCoords + 5;
+                int afterLen = Read7BitLength(span, varintPos, out int textLen);
+                if (afterLen < 0 || textLen < 0 || afterLen + textLen > span.Length)
+                {
+                    start = idx + 1;
+                    continue;
+                }
+                found++;
+                foundPos = varintPos;
+                foundTextLen = textLen;
+                foundAfterLen = afterLen;
+            }
+            start = idx + 1;
+        }
+
+        if (found == 0)
+        {
+            error = "Табличка не найдена: " + x + "," + y + "," + z + ".";
+            return false;
+        }
+        if (found > 1)
+        {
+            error = "Несколько записей таблички по координатам: " + x + "," + y + "," + z + ".";
+            return false;
+        }
+
+        byte[] encoded = EncodeString(text);
+        byte[] output = new byte[foundPos + encoded.Length + (data.Length - (foundAfterLen + foundTextLen))];
+        Buffer.BlockCopy(data, 0, output, 0, foundPos);
+        Buffer.BlockCopy(encoded, 0, output, foundPos, encoded.Length);
+        int tailSrc = foundAfterLen + foundTextLen;
+        Buffer.BlockCopy(data, tailSrc, output, foundPos + encoded.Length, data.Length - tailSrc);
+        result = output;
+        return true;
+    }
+
     static int IndexOf(ReadOnlySpan<byte> haystack, ReadOnlySpan<byte> needle, int start)
     {
         if (needle.Length == 0 || start < 0)
@@ -226,16 +325,8 @@ public static class SignFile
     {
         int e = offset < expected.Length ? expected[offset] : -1;
         int a = offset < actual.Length ? actual[offset] : -1;
-        int start = Math.Max(0, offset - 16);
-        int end = Math.Min(Math.Max(expected.Length, actual.Length), offset + 48);
-        int len = Math.Min(64, end - start);
-        // Build window around offset, max 64 bytes, showing expected side context with marker? 
-        // Skill says windowHex <=64 bytes. Use expected if available else actual.
-        ReadOnlySpan<byte> src = expected.Length > 0 ? expected : actual;
-        int wStart = Math.Max(0, offset - 16);
-        int wLen = Math.Min(64, src.Length - wStart);
-        if (wLen < 0) wLen = 0;
-        string hex = Convert.ToHexString(src.Slice(wStart, wLen)).ToLowerInvariant();
+        ReadOnlySpan<byte> src = actual.Length > 0 ? actual : expected;
+        string hex = WindowHex(src, offset);
         return new SignDiff(offset, e, a, hex);
     }
 
@@ -258,6 +349,15 @@ public static class SignFile
 
     public static SignReadResult Verify(byte[] data)
     {
+        ArgumentNullException.ThrowIfNull(data);
+
+        if (!TryReadHeaderCount(data, out int headerCount, out string? headerError))
+        {
+            int offset = Math.Clamp(287, 0, Math.Max(0, data.Length - 1));
+            SignDiff diff = new(offset, -1, -1, WindowHex(data, offset));
+            return new SignReadResult(new List<SignEntry>(), false, diff, headerError ?? "Не удалось прочитать заголовок Sign.");
+        }
+
         List<SignEntry> signs;
         try
         {
@@ -266,6 +366,20 @@ public static class SignFile
         catch (Exception ex)
         {
             return new SignReadResult(new List<SignEntry>(), false, null, "Ошибка разбора Sign: " + ex.Message);
+        }
+
+        if (signs.Count != headerCount)
+        {
+            SignDiff diff = new(287, headerCount, signs.Count, WindowHex(data, 287));
+            return new SignReadResult(signs, false, diff,
+                "Sign gate: parsed_count != _size (" + signs.Count + " != " + headerCount + ").");
+        }
+
+        if (HasDuplicateCoords(signs))
+        {
+            int offset = FindDuplicateOffset(data, signs);
+            SignDiff diff = new(offset, -1, -1, WindowHex(data, offset));
+            return new SignReadResult(signs, false, diff, "Sign gate: дублирующиеся координаты табличек.");
         }
 
         byte[] rebuilt;
@@ -278,8 +392,93 @@ public static class SignFile
             return new SignReadResult(signs, false, null, "Ошибка сборки Sign: " + ex.Message);
         }
 
-        SignDiff? diff = FirstDiff(data, rebuilt);
-        return new SignReadResult(signs, diff == null, diff, diff == null ? null : "Sign round-trip не сошёлся.");
+        SignDiff? roundTrip = FirstDiff(data, rebuilt);
+        return new SignReadResult(signs, roundTrip == null, roundTrip,
+            roundTrip == null ? null : "Sign round-trip не сошёлся.");
+    }
+
+    static bool TryReadHeaderCount(ReadOnlySpan<byte> data, out int count, out string? error)
+    {
+        count = 0;
+        error = null;
+        const int countOffset = 287;
+        if (data.Length < countOffset + 4)
+        {
+            error = "Sign файл слишком короткий для _size.";
+            return false;
+        }
+        count = BitConverter.ToInt32(data.Slice(countOffset, 4));
+        if (count < 0)
+        {
+            error = "Sign _size отрицательный: " + count + ".";
+            return false;
+        }
+        return true;
+    }
+
+    static bool HasDuplicateCoords(List<SignEntry> signs)
+    {
+        var seen = new HashSet<(int, int, int)>();
+        for (int i = 0; i < signs.Count; i++)
+        {
+            SignEntry s = signs[i];
+            if (!seen.Add((s.X, s.Y, s.Z)))
+                return true;
+        }
+        return false;
+    }
+
+    static int FindDuplicateOffset(ReadOnlySpan<byte> data, List<SignEntry> signs)
+    {
+        var seen = new HashSet<(int, int, int)>();
+        for (int i = 0; i < signs.Count; i++)
+        {
+            SignEntry s = signs[i];
+            if (!seen.Add((s.X, s.Y, s.Z)))
+            {
+                int off = FindEntryOffset(data, s.X, s.Y, s.Z);
+                return off >= 0 ? off : 0;
+            }
+        }
+        return 0;
+    }
+
+    static int FindEntryOffset(ReadOnlySpan<byte> data, int x, int y, int z)
+    {
+        int start = 0;
+        while (true)
+        {
+            int idx = IndexOf(data, V3_TYPE, start);
+            if (idx < 0)
+                return -1;
+            int pos = idx + V3_TYPE.Length;
+            if (pos + M2.Length + 12 + 1 + 4 > data.Length)
+            {
+                start = idx + 1;
+                continue;
+            }
+            if (!data.Slice(pos, M2.Length).SequenceEqual(M2))
+            {
+                start = idx + 1;
+                continue;
+            }
+            pos += M2.Length;
+            int ex = BitConverter.ToInt32(data.Slice(pos, 4));
+            int ey = BitConverter.ToInt32(data.Slice(pos + 4, 4));
+            int ez = BitConverter.ToInt32(data.Slice(pos + 8, 4));
+            if (ex == x && ey == y && ez == z)
+                return idx;
+            start = idx + 1;
+        }
+    }
+
+    public static string WindowHex(ReadOnlySpan<byte> data, int offset)
+    {
+        if (data.Length == 0)
+            return "";
+        int start = Math.Clamp(offset < 0 ? 0 : offset - 16, 0, data.Length - 1);
+        int length = Math.Min(64, data.Length - start);
+        return Convert.ToHexString(data.Slice(start, length)).ToLowerInvariant();
     }
 
     public static bool IsInsideSpan(SignEntry e, ChunkSpan span)

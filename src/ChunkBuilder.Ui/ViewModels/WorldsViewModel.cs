@@ -82,7 +82,7 @@ public sealed class WorldsViewModel : ViewModelBase
             SignLine4 = entry.Lines.ElementAtOrDefault(3) ?? string.Empty;
         }, entry => entry is not null);
         EditSignCommand = new AsyncRelayCommand<SignEditKind?>(kind =>
-            EditSignAsync(kind ?? SignEditKind.Set));
+            EditSignAsync(kind ?? SignEditKind.SetText));
         BackCommand = new RelayCommand(Back);
     }
 
@@ -407,10 +407,10 @@ public sealed class WorldsViewModel : ViewModelBase
             return;
         }
 
-        HudPoint point = kind == SignEditKind.Create
+        HudPoint point = kind == SignEditKind.Add
             ? new HudPoint(signNewX, signNewY, signNewZ)
             : SelectedSign?.Point ?? default;
-        if (kind != SignEditKind.Create && SelectedSign is null)
+        if (kind != SignEditKind.Add && SelectedSign is null)
         {
             Status = "Выберите табличку в списке.";
             return;
@@ -425,54 +425,35 @@ public sealed class WorldsViewModel : ViewModelBase
             return;
         }
 
-        string signPath = SignFile.SignPath(worldPath);
-        SignReadResult read = File.Exists(signPath)
-            ? SignFile.ReadFile(signPath)
-            : new SignReadResult(new List<SignEntry>(), true, null, null);
-        if (!read.CanRewrite)
+        int x = point.WorldX, y = point.WorldY, z = point.WorldZ;
+        SignEditPlan plan = kind switch
         {
-            Status = "Sign round-trip gate не пройден, файл не изменён: "
-                     + (read.FirstDiff is null
-                         ? read.Error ?? "ошибка"
-                         : "offset=" + read.FirstDiff.Offset.ToString(CultureInfo.InvariantCulture)
-                           + " expected=" + read.FirstDiff.Expected.ToString(CultureInfo.InvariantCulture)
-                           + " actual=" + read.FirstDiff.Actual.ToString(CultureInfo.InvariantCulture)
-                           + " windowHex=" + read.FirstDiff.WindowHex);
+            SignEditKind.Add => SignService.BuildAdd(worldPath, x, y, z, text),
+            SignEditKind.SetText => SignService.BuildSetText(worldPath, x, y, z, text),
+            SignEditKind.Remove => SignService.BuildRemove(worldPath, x, y, z),
+            _ => SignService.BuildSetText(worldPath, x, y, z, text)
+        };
+
+        if (!plan.Ok)
+        {
+            Status = plan.Error ?? "Ошибка изменения таблички.";
             return;
         }
-
-        List<SignEntry> signs = read.Signs.ToList();
-        int x = point.WorldX, y = point.WorldY, z = point.WorldZ;
-        string coords = x.ToString(CultureInfo.InvariantCulture) + "," +
-                        y.ToString(CultureInfo.InvariantCulture) + "," +
-                        z.ToString(CultureInfo.InvariantCulture);
-        if (kind == SignEditKind.Create)
+        if (plan.RawCopy)
         {
-            if (signs.Any(s => s.X == x && s.Y == y && s.Z == z))
-            {
-                Status = "Табличка уже существует: " + coords;
-                return;
-            }
-            signs.Add(new SignEntry(x, y, z, text));
-        }
-        else
-        {
-            int index = signs.FindIndex(s => s.X == x && s.Y == y && s.Z == z);
-            if (index < 0)
-            {
-                Status = "Табличка не найдена: " + coords;
-                return;
-            }
-            if (kind == SignEditKind.Set)
-                signs[index] = new SignEntry(x, y, z, text);
-            else
-                signs.RemoveAt(index);
+            Status = "Sign round-trip gate не пройден, файл не изменён: "
+                     + (plan.FirstDiff is null
+                         ? plan.Error ?? "ошибка"
+                         : "offset=" + plan.FirstDiff.Offset.ToString(CultureInfo.InvariantCulture)
+                           + " expected=" + plan.FirstDiff.Expected.ToString(CultureInfo.InvariantCulture)
+                           + " actual=" + plan.FirstDiff.Actual.ToString(CultureInfo.InvariantCulture)
+                           + " windowHex=" + plan.FirstDiff.WindowHex);
+            return;
         }
 
         bool confirmed = await dialogs.ConfirmAsync(
             "Табличка",
-            kind + ": " + signPath + "\n" + point + "\nЗаписей: "
-            + signs.Count.ToString(CultureInfo.InvariantCulture) + "\n\nПродолжить?",
+            kind + ": " + plan.FullPath + "\n" + point + "\n\nПродолжить?",
             CancellationToken.None,
             kind.ToString(),
             danger: kind == SignEditKind.Remove);
@@ -485,18 +466,13 @@ public sealed class WorldsViewModel : ViewModelBase
         IsBusy = true;
         try
         {
-            byte[] built = SignFile.Build(signs
-                .OrderBy(s => s.X).ThenBy(s => s.Y).ThenBy(s => s.Z)
-                .ThenBy(s => s.Text, StringComparer.Ordinal)
-                .ToList());
-            await Task.Run(() =>
+            SignEditResult result = await Task.Run(() => SignService.RunEdit(plan, services.DataPaths, new OperationOptions()));
+            if (!result.Ok)
             {
-                string tmp = signPath + ".tmpwrite";
-                File.WriteAllBytes(tmp, built);
-                File.Move(tmp, signPath, overwrite: true);
-            });
-            Status = "Табличка записана: " + signPath + ", записей "
-                     + signs.Count.ToString(CultureInfo.InvariantCulture) + ".";
+                Status = "Ошибка правки таблички: " + (result.Error ?? result.Status);
+                return;
+            }
+            Status = "Табличка записана: " + plan.FullPath + ".";
             Refresh();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)

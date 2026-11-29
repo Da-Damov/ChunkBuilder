@@ -21,11 +21,11 @@ public enum AirLightMode
     Night
 }
 
-/// <summary>Действие с табличкой в UI; запись идёт через Core SignFile.</summary>
+/// <summary>Действие с табличкой в UI; запись идёт через Core SignService/SignFile.</summary>
 public enum SignEditKind
 {
-    Create,
-    Set,
+    Add,
+    SetText,
     Remove
 }
 

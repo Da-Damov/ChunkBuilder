@@ -264,9 +264,9 @@
                         </Grid>
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button Content="Создать" Command="{Binding EditSignCommand}"
-                                    CommandParameter="{x:Static models:SignEditKind.Create}" />
+                                    CommandParameter="{x:Static models:SignEditKind.Add}" />
                             <Button Content="Заменить" Command="{Binding EditSignCommand}"
-                                    CommandParameter="{x:Static models:SignEditKind.Set}"
+                                    CommandParameter="{x:Static models:SignEditKind.SetText}"
                                     IsEnabled="{Binding CanEditSelectedSign}" />
                             <Button Classes="danger" Content="Удалить" Command="{Binding EditSignCommand}"
                                     CommandParameter="{x:Static models:SignEditKind.Remove}"
