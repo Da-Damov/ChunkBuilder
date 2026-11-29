@@ -3,5 +3,7 @@
     <Deploy />
   </Project>
   <Project Path="ChunkBuilder.Desktop/ChunkBuilder.Desktop.csproj" />
+  <Project Path="src/ChunkBuilder.Core/ChunkBuilder.Core.csproj" />
+  <Project Path="src/ChunkBuilder.Cli/ChunkBuilder.Cli.csproj" />
   <Project Path="ChunkBuilder/ChunkBuilder.csproj" />
 </Solution>

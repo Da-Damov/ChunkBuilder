@@ -1,0 +1,627 @@
+namespace ChunkBuilder;
+
+public static class SelfTest
+{
+    public static string Run()
+    {
+        byte[] payload = ChunkFiles.CreatePayload(8, 3);
+        if (payload.Length != 7)
+            return "payload length " + payload.Length;
+
+        using (var reader = new BinaryReader(new MemoryStream(payload)))
+        {
+            if (reader.ReadUInt16() != 1)
+                return "run count";
+            if (reader.ReadUInt16() != 32768)
+                return "run length";
+            if (reader.ReadUInt16() != 8)
+                return "block id";
+            if (reader.ReadByte() != 3)
+                return "block data";
+            if (reader.BaseStream.Position != reader.BaseStream.Length)
+                return "trailing bytes";
+        }
+
+        if (ChunkFiles.ChunkIndex(0) != 0 || ChunkFiles.ChunkIndex(31) != 0 || ChunkFiles.ChunkIndex(32) != 1)
+            return "positive chunk index";
+        if (ChunkFiles.ChunkIndex(-1) != -1 || ChunkFiles.ChunkIndex(-32) != -1 || ChunkFiles.ChunkIndex(-33) != -2)
+            return "negative chunk index";
+
+        if (!HudPoint.TryParse("(120, -30, 64)", out HudPoint point, out string error))
+            return error;
+        if (point.WorldX != 120 || point.WorldY != 64 || point.WorldZ != -30)
+            return "hud axis swap";
+        if (point.ChunkX != 3 || point.ChunkY != 2 || point.ChunkZ != -1)
+            return "hud chunk";
+
+        if (!HudPoint.TryParse("0, 0, 0", out HudPoint origin, out error))
+            return error;
+        if (!HudPoint.TryParse("(32, 0, 0)", out HudPoint next, out error))
+            return error;
+
+        ChunkSpan span = ChunkSpan.Between(origin, next);
+        if (span.Count != 2 || span.Cx0 != 0 || span.Cx1 != 1 || span.Cy0 != 0 || span.Cz0 != 0)
+            return "span count " + span.Count;
+
+        string root = Path.Combine(Path.GetTempPath(), "ChunkEditorSelfTest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            string first = ChunkFiles.WriteFilled(root, point.ChunkX, point.ChunkY, point.ChunkZ, 8, 3);
+            string expectedDir = Path.Combine(root, "0_0_-1");
+            string expectedFile = Path.Combine(expectedDir, "3_2_-1.chunk");
+            if (!string.Equals(first, expectedFile, StringComparison.OrdinalIgnoreCase))
+                return "path " + first;
+            if (Directory.Exists(Path.Combine(expectedDir, "dummy")))
+                return "dummy left behind";
+
+            byte[] written = File.ReadAllBytes(first);
+            if (!written.AsSpan().SequenceEqual(payload))
+                return "file bytes";
+
+            ChunkFiles.WriteFilled(root, 3, 2, -2, 1, 0);
+            if (Directory.Exists(Path.Combine(expectedDir, "dummy")))
+                return "dummy left after second save";
+            if (!File.Exists(Path.Combine(expectedDir, "3_2_-2.chunk")))
+                return "second chunk";
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+
+        string copy = CheckCopy();
+        if (copy != "ok")
+            return copy;
+
+        if (BlockCatalog.All.Length != 559)
+            return "catalog length";
+        if (BlockCatalog.All[0].Name != "Unknown" || BlockCatalog.All[1].Name != "Air" || BlockCatalog.All[8].Name != "Stone")
+            return "catalog names";
+        if (BlockCatalog.All[1].ToString() != "Воздух (Name: Air) (Type: None) (ID: 1)")
+            return "air title " + BlockCatalog.All[1].ToString();
+        if (BlockCatalog.All[8].ToString() != "Камень (Name: Stone) (Type: Rock) (ID: 8)")
+            return "stone title " + BlockCatalog.All[8].ToString();
+        if (BlockCatalog.All[3].Label != "Трава")
+            return "grass title";
+        if (BlockCatalog.All[558].Id != 558 || BlockCatalog.All[558].Name != "Web")
+            return "catalog end";
+        if (AirLights.All.Length != 13 || AirLights.All[0].Data != 0 || AirLights.All[1].Name != "SUN" || AirLights.All[12].Data != 12 || AirLights.All[12].Name != "SPACE_AMBER")
+            return "air lights";
+
+        string resolver = CheckResolver();
+        if (resolver != "ok")
+            return resolver;
+
+        string info = CheckChunkInfo();
+        if (info != "ok")
+            return info;
+
+        string fill = CheckFill();
+        if (fill != "ok")
+            return fill;
+
+        string validation = CheckValidation();
+        if (validation != "ok")
+            return validation;
+
+        string backup = CheckBackupRestore();
+        if (backup != "ok")
+            return backup;
+
+        string cancel = CheckCancel();
+        if (cancel != "ok")
+            return cancel;
+
+        string dryRun = CheckDryRun();
+        if (dryRun != "ok")
+            return dryRun;
+
+        string lockCheck = CheckLock();
+        if (lockCheck != "ok")
+            return lockCheck;
+
+        return "ok";
+    }
+
+    static string CheckCopy()
+    {
+        if (!HudPoint.TryParse("(0, 0, 64)", out HudPoint origin, out string error))
+            return error;
+        if (!HudPoint.TryParse("(32, 0, 64)", out HudPoint next, out error))
+            return error;
+        if (!HudPoint.TryParse("(64, 0, 64)", out HudPoint shifted, out error))
+            return error;
+
+        List<ChunkMove> overlap = ChunkFiles.PlanCopy(origin, next, next);
+        if (overlap.Count != 2 || overlap[0].DestX != 1 || overlap[1].SourceX != 1 || overlap[1].DestX != 2)
+            return "copy plan";
+
+        string root = Path.Combine(Path.GetTempPath(), "ChunkEditorCopy-" + Guid.NewGuid().ToString("N"));
+        string other = Path.Combine(Path.GetTempPath(), "ChunkEditorCopy-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            Directory.CreateDirectory(other);
+            ChunkFiles.WriteFilled(root, 0, 2, 0, 8, 3);
+            ChunkFiles.WriteFilled(root, 1, 2, 0, 9, 4);
+
+            var written = new List<string>();
+            ChunkFiles.CopyAll(root, root, overlap, out int copied, out int missing, out int same, written);
+            if (copied != 2 || missing != 0 || same != 0)
+                return "overlap counts " + copied + " " + missing + " " + same;
+
+            byte[] moved = File.ReadAllBytes(ChunkFiles.ChunkPath(root, 1, 2, 0));
+            byte[] kept = File.ReadAllBytes(ChunkFiles.ChunkPath(root, 2, 2, 0));
+            if (!moved.AsSpan().SequenceEqual(ChunkFiles.CreatePayload(8, 3)))
+                return "overlap first overwritten";
+            if (!kept.AsSpan().SequenceEqual(ChunkFiles.CreatePayload(9, 4)))
+                return "overlap second lost";
+
+            written.Clear();
+            List<ChunkMove> across = ChunkFiles.PlanCopy(origin, origin, shifted);
+            ChunkFiles.CopyAll(root, other, across, out copied, out missing, out same, written);
+            if (copied != 1 || missing != 0)
+                return "across " + copied + " " + missing;
+            if (!File.ReadAllBytes(ChunkFiles.ChunkPath(other, 2, 2, 0)).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(8, 3)))
+                return "across bytes";
+
+            ChunkFiles.CopyAll(other, root, ChunkFiles.PlanCopy(shifted, shifted, origin), out copied, out missing, out _, written);
+            if (missing != 0 || copied != 1)
+                return "back copy";
+
+            written.Clear();
+            ChunkFiles.CopyAll(other, root, ChunkFiles.PlanCopy(next, next, origin), out copied, out missing, out same, written);
+            if (copied != 0 || missing != 1)
+                return "missing source " + copied + " " + missing;
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+            if (Directory.Exists(other))
+                Directory.Delete(other, true);
+        }
+
+        return "ok";
+    }
+
+    static string CheckResolver()
+    {
+        BlockEntry? air = BlockResolver.ResolveBlock("Air");
+        if (air is null || air.Value.Id != 1)
+            return "resolve Air by name";
+        BlockEntry? stone = BlockResolver.ResolveBlock("8");
+        if (stone is null || stone.Value.Id != 8)
+            return "resolve by id";
+        BlockEntry? grass = BlockResolver.ResolveBlock("Воздух");
+        if (grass is null || grass.Value.Id != 1)
+            return "resolve by label";
+        BlockEntry? tagged = BlockResolver.ResolveBlock("Воздух (Name: Air) (Type: None) (ID: 1)");
+        if (tagged is null || tagged.Value.Id != 1)
+            return "resolve tagged title";
+        if (BlockResolver.ResolveBlock("not-a-block") != null)
+            return "resolve unknown";
+        if (BlockResolver.CleanPath("  \"C:/world\"  ") != "C:/world")
+            return "clean path";
+        return "ok";
+    }
+
+    static string CheckChunkInfo()
+    {
+        using TestWorld world = TestWorld.Create("info");
+
+        string p5 = world.ChunkPath(0, 0, 0);
+        Directory.CreateDirectory(Path.GetDirectoryName(p5)!);
+        File.WriteAllBytes(p5, ChunkFiles.CreatePayload(8, 3));
+        ChunkInfo i5 = ChunkInfoReader.Read(p5);
+        if (i5.Size != 7 || i5.RunCount != 1 || i5.Expected5N != 7 || i5.Expected4N != 6
+            || i5.SumLengths != 32768 || i5.Format != "bs-code-5" || i5.Verdict != "ok")
+            return "chunk-info 5N " + i5.Size + "/" + i5.Format + "/" + i5.Verdict;
+
+        // md-4: {ushort runCount, ushort length, ushort blockId}
+        string p4 = world.ChunkPath(0, 0, 1);
+        Directory.CreateDirectory(Path.GetDirectoryName(p4)!);
+        byte[] md4 = { 1, 0, 0, 128, 8, 0 };
+        File.WriteAllBytes(p4, md4);
+        ChunkInfo i4 = ChunkInfoReader.Read(p4);
+        if (i4.Size != 6 || i4.RunCount != 1 || i4.Expected5N != 7 || i4.Expected4N != 6
+            || i4.SumLengths != 32768 || i4.Format != "md-4" || i4.Verdict != "warn")
+            return "chunk-info 4N " + i4.Size + "/" + i4.Format + "/" + i4.Verdict;
+
+        string pu = world.ChunkPath(0, 0, 2);
+        Directory.CreateDirectory(Path.GetDirectoryName(pu)!);
+        byte[] unknown = new byte[9];
+        unknown[0] = 1;
+        File.WriteAllBytes(pu, unknown);
+        ChunkInfo iu = ChunkInfoReader.Read(pu);
+        if (iu.Size != 9 || iu.RunCount != 1 || iu.Format != "unknown" || iu.Verdict != "unknown" || iu.SumLengths != 0)
+            return "chunk-info unknown " + iu.Size + "/" + iu.Format + "/" + iu.Verdict;
+
+        return "ok";
+    }
+
+    static string CheckFill()
+    {
+        using TestWorld world = TestWorld.Create("fill");
+        using TestWorld data = TestWorld.Create("filldata");
+        var runner = new OperationRunner(new DataPaths(data.Root));
+        if (!HudPoint.TryParse("0, 0, 0", out HudPoint from, out string error))
+            return error;
+
+        BlockEntry stone = BlockResolver.FindId(8)!.Value;
+        ChunkSpan one = ChunkSpan.Between(from, from);
+
+        FillPlan plan = FillOperation.BuildPlan(world.Root, one);
+        if (plan.Count != 1 || plan.Create.Count != 1 || plan.Overwrite.Count != 0)
+            return "fill plan create";
+        // Plan is read-only: nothing may exist on disk yet.
+        if (File.Exists(world.ChunkPath(0, 0, 0)))
+            return "fill plan wrote file";
+
+        OperationPlan createOp = FillOperation.BuildOperation(world.Root, one, stone, 0);
+        OperationResult stoneResult = runner.Run(createOp, new OperationOptions());
+        if (stoneResult.Status != "ok" || stoneResult.Written != 1 || stoneResult.Failed != 0)
+            return "fill stone written";
+        string stoneFile = world.ChunkPath(0, 0, 0);
+        byte[] stoneBytes = File.ReadAllBytes(stoneFile);
+        if (stoneBytes.Length != 7 || !stoneBytes.AsSpan().SequenceEqual(ChunkFiles.CreatePayload(8, 0)))
+            return "fill stone bytes";
+
+        FillPlan again = FillOperation.BuildPlan(world.Root, one);
+        if (again.Overwrite.Count != 1 || again.Create.Count != 0)
+            return "fill plan overwrite";
+
+        BlockEntry air = BlockResolver.FindId(1)!.Value;
+        OperationPlan overwriteOp = FillOperation.BuildOperation(world.Root, one, air, 1);
+        OperationResult airResult = runner.Run(overwriteOp, new OperationOptions());
+        if (airResult.Status != "ok" || airResult.Written != 1 || airResult.Failed != 0)
+            return "fill air written";
+        byte[] airBytes = File.ReadAllBytes(stoneFile);
+        if (airBytes.Length != 7 || !airBytes.AsSpan().SequenceEqual(ChunkFiles.CreatePayload(1, 1)))
+            return "fill air bytes";
+
+        return "ok";
+    }
+
+    static string CheckValidation()
+    {
+        using TestWorld world = TestWorld.Create("validate");
+        if (!HudPoint.TryParse("0, 0, 0", out HudPoint from, out string error))
+            return error;
+        ChunkSpan one = ChunkSpan.Between(from, from);
+
+        BlockEntry zero = BlockResolver.FindId(0)!.Value;
+        var errors = new List<string>();
+        var warnings = new List<string>();
+        FillOperation.Validate(world.Root, one, zero, errors, warnings);
+        if (!errors.Exists(e => e.Contains("id 0")))
+            return "validate id 0";
+
+        BlockEntry stone = BlockResolver.FindId(8)!.Value;
+
+        // 21x21x21 chunks = 9261 > 8192.
+        var bigFrom = new HudPoint(0, 0, 0);
+        var bigTo = new HudPoint(20 * 32 + 31, 20 * 32 + 31, 20 * 32 + 31);
+        ChunkSpan big = ChunkSpan.Between(bigFrom, bigTo);
+        if (big.Count != 9261)
+            return "validate big span " + big.Count;
+        errors.Clear();
+        warnings.Clear();
+        FillOperation.Validate(world.Root, big, stone, errors, warnings);
+        if (!errors.Exists(e => e.Contains("максимум")))
+            return "validate max chunks";
+
+        using TestWorld noSeed = TestWorld.Create("noseed", seed: null);
+        errors.Clear();
+        warnings.Clear();
+        FillOperation.Validate(noSeed.Root, one, stone, errors, warnings);
+        if (!warnings.Exists(w => w.Contains("seed.txt")))
+            return "validate seed warning";
+
+        // No auto parent climb: a child folder without seed.txt must warn, not look at the parent.
+        string child = Path.Combine(noSeed.Root, "child");
+        Directory.CreateDirectory(child);
+        File.WriteAllText(Path.Combine(noSeed.Root, "seed.txt"), "parent");
+        errors.Clear();
+        warnings.Clear();
+        FillOperation.Validate(child, one, stone, errors, warnings);
+        if (!warnings.Exists(w => w.Contains("seed.txt")))
+            return "validate no parent climb";
+
+        BlockEntry high = BlockResolver.FindId(300)!.Value;
+        errors.Clear();
+        warnings.Clear();
+        FillOperation.Validate(world.Root, one, high, errors, warnings);
+        if (!warnings.Exists(w => w.Contains("251")))
+            return "validate high id warning";
+
+        BlockEntry music = BlockResolver.FindId(238)!.Value;
+        errors.Clear();
+        warnings.Clear();
+        FillOperation.Validate(world.Root, one, music, errors, warnings);
+        if (!warnings.Exists(w => w.Contains("MUSIC")))
+            return "validate advisory warning";
+
+        return "ok";
+    }
+
+    // ---------------------------------------------------------------- backup / restore
+
+    static string CheckBackupRestore()
+    {
+        TestWorld world = TestWorld.Create("backup");
+        TestWorld dataRoot = TestWorld.Create("backupdata");
+        var paths = new DataPaths(dataRoot.Root);
+        var runner = new OperationRunner(paths);
+
+        try
+        {
+            ChunkFiles.WriteFilled(world.Root, 0, 0, 0, 8, 3);
+            ChunkFiles.WriteFilled(world.Root, 1, 0, 0, 9, 4);
+            ChunkFiles.WriteFilled(world.Root, 0, 0, 1, 10, 5);
+            byte[] originalA = File.ReadAllBytes(world.ChunkPath(0, 0, 0));
+            byte[] originalB = File.ReadAllBytes(world.ChunkPath(1, 0, 0));
+            byte[] originalC = File.ReadAllBytes(world.ChunkPath(0, 0, 1));
+
+            // HUD (0,0,0)..(63,63,31) covers chunks (0..1, 0, 0..1): 3 existing + 1 new.
+            if (!HudPoint.TryParse("0, 0, 0", out HudPoint from, out string error))
+                return error;
+            if (!HudPoint.TryParse("63, 63, 31", out HudPoint to, out error))
+                return error;
+            ChunkSpan span = ChunkSpan.Between(from, to);
+            if (span.Count != 4 || span.Cy0 != 0 || span.Cy1 != 0 || span.Cz0 != 0 || span.Cz1 != 1)
+                return "backup span " + span.Count;
+
+            BlockEntry stone = BlockResolver.FindId(8)!.Value;
+            OperationPlan plan = FillOperation.BuildOperation(world.Root, span, stone, 0);
+            if (plan.Create.Count != 1 || plan.Overwrite.Count != 3)
+                return "backup plan split " + plan.Create.Count + "/" + plan.Overwrite.Count;
+
+            OperationResult run = runner.Run(plan, new OperationOptions());
+            if (run.Status != "ok" || run.Written != 4 || run.Failed != 0)
+                return "backup fill " + run.Status + " " + run.Written;
+            if (string.IsNullOrEmpty(run.BackupPath) || !Directory.Exists(run.BackupPath))
+                return "backup dir missing";
+
+            // snapshot.zip must hold the three original chunks, byte for byte, and not the created one.
+            string snapshot = Path.Combine(run.BackupPath, "snapshot.zip");
+            var backedUp = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            using (var archive = System.IO.Compression.ZipFile.OpenRead(snapshot))
+            {
+                foreach (var entry in archive.Entries)
+                {
+                    using var stream = entry.Open();
+                    using var memory = new MemoryStream();
+                    stream.CopyTo(memory);
+                    backedUp[entry.FullName] = memory.ToArray();
+                }
+            }
+
+            if (backedUp.Count != 3)
+                return "backup entry count " + backedUp.Count;
+            if (!backedUp.TryGetValue("0_0_0/0_0_0.chunk", out byte[]? savedA) || !savedA.AsSpan().SequenceEqual(originalA))
+                return "backup bytes A";
+            if (!backedUp.TryGetValue("0_0_0/1_0_0.chunk", out byte[]? savedB) || !savedB.AsSpan().SequenceEqual(originalB))
+                return "backup bytes B";
+            if (!backedUp.TryGetValue("0_0_0/0_0_1.chunk", out byte[]? savedC) || !savedC.AsSpan().SequenceEqual(originalC))
+                return "backup bytes C";
+
+            if (!File.Exists(Path.Combine(run.BackupPath, "operation.json")))
+                return "operation.json missing";
+            if (!File.ReadAllBytes(world.ChunkPath(1, 0, 1)).AsSpan().SequenceEqual(ChunkFiles.CreatePayload(8, 0)))
+                return "fill did not write new chunk";
+
+            if (HasTempFiles(world.Root) || HasTempFiles(dataRoot.Root))
+                return "tmpwrite left after write";
+
+            // Restore round-trip: originals come back, the created chunk is removed.
+            var restoreService = new RestoreService(paths);
+            RestorePlan restorePlan = restoreService.BuildPlan(run.BackupPath);
+            if (!restorePlan.Ok)
+                return "restore plan: " + string.Join("; ", restorePlan.Errors);
+            if (restorePlan.Restore.Count != 3 || restorePlan.Delete.Count != 1)
+                return "restore plan split " + restorePlan.Restore.Count + "/" + restorePlan.Delete.Count;
+
+            RestoreResult restored = restoreService.Restore(restorePlan, new OperationOptions());
+            if (restored.Status != "ok" || restored.Restored != 3 || restored.Deleted != 1)
+                return "restore result " + restored.Status + " " + restored.Restored + "/" + restored.Deleted;
+
+            if (!File.ReadAllBytes(world.ChunkPath(0, 0, 0)).AsSpan().SequenceEqual(originalA))
+                return "restore bytes A";
+            if (!File.ReadAllBytes(world.ChunkPath(1, 0, 0)).AsSpan().SequenceEqual(originalB))
+                return "restore bytes B";
+            if (!File.ReadAllBytes(world.ChunkPath(0, 0, 1)).AsSpan().SequenceEqual(originalC))
+                return "restore bytes C";
+            if (File.Exists(world.ChunkPath(1, 0, 1)))
+                return "restore did not delete created chunk";
+
+            if (HasTempFiles(world.Root) || HasTempFiles(dataRoot.Root))
+                return "tmpwrite left after restore";
+
+            List<JournalRecord> journal = Journal.ReadAll(paths);
+            if (journal.Count != 2)
+                return "journal lines " + journal.Count;
+            if (journal[0].Status != "ok" || journal[1].Status != "ok")
+                return "journal status " + journal[0].Status + "/" + journal[1].Status;
+            if (journal[0].Type != "fill" || journal[1].Type != "restore")
+                return "journal types";
+            if (string.IsNullOrEmpty(journal[0].BackupPath))
+                return "journal backup path";
+
+            List<BackupInfo> history = new BackupService(paths).ListBackups(WorldPaths.WorldName(world.Root));
+            if (history.Count != 2)
+                return "backup list " + history.Count;
+        }
+        finally
+        {
+            world.Dispose();
+            dataRoot.Dispose();
+        }
+
+        return "ok";
+    }
+
+    // ---------------------------------------------------------------- cancel / dry-run / lock
+
+    static string CheckCancel()
+    {
+        TestWorld world = TestWorld.Create("cancel");
+        TestWorld dataRoot = TestWorld.Create("canceldata");
+        var paths = new DataPaths(dataRoot.Root);
+        var runner = new OperationRunner(paths);
+
+        try
+        {
+            if (!HudPoint.TryParse("0, 0, 0", out HudPoint from, out string error))
+                return error;
+            if (!HudPoint.TryParse("159, 0, 0", out HudPoint to, out error))
+                return error;
+            ChunkSpan span = ChunkSpan.Between(from, to);
+            if (span.Count != 5)
+                return "cancel span " + span.Count;
+
+            BlockEntry stone = BlockResolver.FindId(8)!.Value;
+            OperationPlan plan = FillOperation.BuildOperation(world.Root, span, stone, 0);
+
+            using var cts = new CancellationTokenSource();
+            var progress = new InlineProgress(p =>
+            {
+                if (p.DoneFiles >= 2)
+                    cts.Cancel();
+            });
+
+            OperationResult result = runner.Run(plan, new OperationOptions
+            {
+                CancellationToken = cts.Token,
+                Progress = progress
+            });
+
+            if (result.Status != "cancelled")
+                return "cancel status " + result.Status;
+            if (result.Written != 2)
+                return "cancel written " + result.Written;
+            if (result.NotWritten.Count != 3)
+                return "cancel remaining " + result.NotWritten.Count;
+            if (result.Cancelled != 3)
+                return "cancel count " + result.Cancelled;
+
+            int onDisk = 0;
+            foreach ((int cx, int cy, int cz) in span.Enumerate())
+            {
+                if (File.Exists(world.ChunkPath(cx, cy, cz)))
+                    onDisk++;
+            }
+
+            if (onDisk != 2)
+                return "cancel files on disk " + onDisk;
+            if (HasTempFiles(world.Root))
+                return "cancel tmpwrite";
+        }
+        finally
+        {
+            world.Dispose();
+            dataRoot.Dispose();
+        }
+
+        return "ok";
+    }
+
+    static string CheckDryRun()
+    {
+        TestWorld world = TestWorld.Create("dryrun");
+        TestWorld dataRoot = TestWorld.Create("dryrundata");
+        var paths = new DataPaths(dataRoot.Root);
+        var runner = new OperationRunner(paths);
+
+        try
+        {
+            ChunkFiles.WriteFilled(world.Root, 0, 0, 0, 8, 3);
+            string chunk = world.ChunkPath(0, 0, 0);
+            byte[] before = File.ReadAllBytes(chunk);
+
+            if (!HudPoint.TryParse("0, 0, 0", out HudPoint point, out string error))
+                return error;
+            BlockEntry air = BlockResolver.FindId(1)!.Value;
+            OperationPlan plan = FillOperation.BuildOperation(world.Root, ChunkSpan.Between(point, point), air, 0);
+
+            OperationResult result = runner.Run(plan, new OperationOptions { DryRun = true });
+            if (result.Status != "dry-run" || result.Written != 0)
+                return "dry-run result " + result.Status + " " + result.Written;
+            if (!File.ReadAllBytes(chunk).AsSpan().SequenceEqual(before))
+                return "dry-run changed bytes";
+            if (File.Exists(paths.JournalFile))
+                return "dry-run wrote journal";
+            if (Directory.Exists(paths.BackupsDir) && Directory.EnumerateFileSystemEntries(paths.BackupsDir).Any())
+                return "dry-run wrote backup";
+            if (HasTempFiles(world.Root))
+                return "dry-run tmpwrite";
+        }
+        finally
+        {
+            world.Dispose();
+            dataRoot.Dispose();
+        }
+
+        return "ok";
+    }
+
+    static string CheckLock()
+    {
+        TestWorld world = TestWorld.Create("lock");
+        TestWorld dataRoot = TestWorld.Create("lockdata");
+        var paths = new DataPaths(dataRoot.Root);
+
+        try
+        {
+            WorldLock first = WorldLock.Acquire(paths, world.Root);
+            bool rejected = false;
+            try
+            {
+                using WorldLock second = WorldLock.Acquire(paths, world.Root);
+            }
+            catch (WorldLockedException)
+            {
+                rejected = true;
+            }
+
+            if (!rejected)
+                return "second lock accepted";
+
+            string lockFile = first.LockFile;
+            if (!File.Exists(lockFile))
+                return "lock file missing";
+            first.Dispose();
+            if (File.Exists(lockFile))
+                return "lock file not released";
+
+            using WorldLock third = WorldLock.Acquire(paths, world.Root);
+            if (!File.Exists(lockFile))
+                return "lock reacquire";
+        }
+        finally
+        {
+            world.Dispose();
+            dataRoot.Dispose();
+        }
+
+        return "ok";
+    }
+
+    static bool HasTempFiles(string root)
+        => Directory.Exists(root)
+           && Directory.EnumerateFiles(root, "*" + AtomicFile.TempSuffix, SearchOption.AllDirectories).Any();
+
+    sealed class InlineProgress : IProgress<OperationProgress>
+    {
+        readonly Action<OperationProgress> handler;
+
+        public InlineProgress(Action<OperationProgress> handler)
+        {
+            this.handler = handler;
+        }
+
+        public void Report(OperationProgress value) => handler(value);
+    }
+}

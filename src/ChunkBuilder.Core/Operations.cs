@@ -1,0 +1,85 @@
+namespace ChunkBuilder;
+
+public enum OperationType
+{
+    Fill,
+    Export,
+    Import,
+    Copy,
+    Cut,
+    CreateWorld,
+    Restore,
+    Backup
+}
+
+public enum PlanAction
+{
+    Create,
+    Overwrite,
+    Delete,
+    Skip
+}
+
+/// <summary>
+/// One file of a plan. Content is a lazily built payload (solid-run chunk bytes, raw copy, ...).
+/// Delete entries have no content.
+/// </summary>
+public sealed record OperationFile(string RelativePath, PlanAction Action, Func<byte[]>? Content = null);
+
+/// <summary>
+/// Read-only preview of an operation (single contract for UI and CLI).
+/// Building a plan never touches the disk.
+/// </summary>
+public sealed class OperationPlan
+{
+    public OperationType Type { get; init; }
+    public string WorldPath { get; init; } = "";
+    public string Description { get; init; } = "";
+    public bool NeedsBackup { get; init; } = true;
+    public int ChunkCount { get; init; }
+    public List<OperationFile> Files { get; } = new();
+    public List<string> Warnings { get; } = new();
+
+    public string WorldName => WorldPaths.WorldName(WorldPath);
+    public IReadOnlyList<string> Create => Paths(PlanAction.Create);
+    public IReadOnlyList<string> Overwrite => Paths(PlanAction.Overwrite);
+    public IReadOnlyList<string> Delete => Paths(PlanAction.Delete);
+    public IReadOnlyList<string> Skip => Paths(PlanAction.Skip);
+
+    public int ActionableCount => Files.Count(f => f.Action != PlanAction.Skip);
+
+    List<string> Paths(PlanAction action)
+    {
+        var list = new List<string>();
+        foreach (OperationFile file in Files)
+        {
+            if (file.Action == action)
+                list.Add(file.RelativePath);
+        }
+
+        return list;
+    }
+}
+
+public sealed record OperationProgress(int TotalFiles, int DoneFiles, string CurrentFile);
+
+public sealed record OperationResult(string OpId, string Status, string BackupPath, List<string> Errors, List<string> Warnings)
+{
+    public int Written { get; init; }
+    public int Failed { get; init; }
+    public int Deleted { get; init; }
+    public int Cancelled { get; init; }
+    public List<string> NotWritten { get; init; } = new();
+    public string WorldPath { get; init; } = "";
+    public string OperationType { get; init; } = "";
+
+    public bool Ok => Status is "ok" or "dry-run";
+}
+
+public sealed class OperationOptions
+{
+    public bool DryRun { get; init; }
+    public bool ContinueOnError { get; init; } = true;
+    public CancellationToken CancellationToken { get; init; }
+    public IProgress<OperationProgress>? Progress { get; init; }
+}

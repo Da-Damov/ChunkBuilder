@@ -1,0 +1,645 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using ChunkBuilder;
+
+namespace ChunkBuilder.Cli;
+
+internal static class Program
+{
+    static readonly CancellationTokenSource Shutdown = new();
+
+    static Program()
+    {
+        Console.CancelKeyPress += (_, e) =>
+        {
+            e.Cancel = true;
+            Shutdown.Cancel();
+        };
+    }
+
+    static int Main(string[] args)
+    {
+        if (Environment.GetEnvironmentVariable("CHUNK_EDITOR_SELFTEST") == "1")
+            return RunSelfTest();
+
+        CleanupStartupTemp();
+
+        if (args.Length == 0)
+        {
+            Console.Error.WriteLine(Usage);
+            return 5;
+        }
+
+        string command = args[0];
+        string[] rest = args[1..];
+        try
+        {
+            return command switch
+            {
+                "selftest" => RunSelfTest(),
+                "chunk-info" => RunChunkInfo(rest),
+                "fill" => RunFill(rest),
+                "backup" => RunBackup(rest),
+                "restore" => RunRestore(rest),
+                "-h" or "--help" or "help" => PrintHelp(),
+                _ => Unknown(command)
+            };
+        }
+        catch (IOException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 2;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 2;
+        }
+    }
+
+    static void CleanupStartupTemp()
+    {
+        try
+        {
+            DataPaths.FromEnvironment().CleanupStaleTemp();
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    const string Usage =
+        "ChunkBuilder.Cli <command> [flags]\n" +
+        "  fill --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --block <id|name> [--data 0..255] [--light 0..12] [--yes] [--dry-run] [--json]\n" +
+        "  backup list [--world <dir>] [--backup-root <dir>] [--json]\n" +
+        "  restore --backup <dir|snapshot.zip> [--yes] [--dry-run] [--backup-root <dir>] [--json]\n" +
+        "  chunk-info --file <path> [--json]\n" +
+        "  selftest";
+
+    static int PrintHelp()
+    {
+        Console.WriteLine(Usage);
+        return 0;
+    }
+
+    static int Unknown(string command)
+    {
+        Console.Error.WriteLine("Неизвестная команда: " + command);
+        Console.Error.WriteLine(Usage);
+        return 5;
+    }
+
+    static int RunSelfTest()
+    {
+        string result = SelfTest.Run();
+        Console.WriteLine(result);
+        return result == "ok" ? 0 : 1;
+    }
+
+    static DataPaths ResolveDataPaths(Flags flags)
+    {
+        string? root = flags.Single("--backup-root");
+        return string.IsNullOrWhiteSpace(root)
+            ? DataPaths.FromEnvironment()
+            : new DataPaths(BlockResolver.CleanPath(root));
+    }
+
+    // ---------------------------------------------------------------- chunk-info
+
+    static int RunChunkInfo(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        string? file = f.Single("--file");
+        if (string.IsNullOrEmpty(file))
+            return ArgError("Нужен --file <path>.");
+        file = BlockResolver.CleanPath(file);
+
+        if (!File.Exists(file))
+        {
+            Console.Error.WriteLine("Файл не найден: " + file);
+            return 2;
+        }
+
+        ChunkInfo info = ChunkInfoReader.Read(file);
+        bool json = f.Has("--json");
+
+        if (json)
+        {
+            var output = new
+            {
+                ok = info.Verdict != "unknown",
+                command = "chunk-info",
+                exitCode = 0,
+                file = info.File,
+                size = info.Size,
+                runCount = info.RunCount,
+                expected5N = info.Expected5N,
+                expected4N = info.Expected4N,
+                sumLengths = info.SumLengths,
+                format = info.Format,
+                verdict = info.Verdict
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("file:        " + info.File);
+            Console.WriteLine("size:        " + info.Size);
+            Console.WriteLine("runCount:    " + info.RunCount);
+            Console.WriteLine("expected5N:  " + info.Expected5N);
+            Console.WriteLine("expected4N:  " + info.Expected4N);
+            Console.WriteLine("sumLengths:  " + info.SumLengths);
+            Console.WriteLine("format:      " + info.Format);
+            Console.WriteLine("verdict:     " + info.Verdict);
+        }
+
+        return 0;
+    }
+
+    // ---------------------------------------------------------------- fill
+
+    static int RunFill(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg))
+            return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+
+        string? fromText = f.Single("--from");
+        if (string.IsNullOrEmpty(fromText))
+            return ArgError("Нужен --from \"(X, Y, Z)\".");
+        if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
+            return ArgError(hudError);
+
+        HudPoint to = from;
+        string? toText = f.Single("--to");
+        if (!string.IsNullOrEmpty(toText))
+        {
+            if (!HudPoint.TryParse(toText, out to, out hudError))
+                return ArgError(hudError);
+        }
+
+        string? blockText = f.Single("--block");
+        if (string.IsNullOrEmpty(blockText))
+            return ArgError("Нужен --block <id|имя>.");
+        BlockEntry? resolved = BlockResolver.ResolveBlock(blockText);
+        if (resolved is null)
+            return ArgError("Блок не найден: " + blockText);
+        BlockEntry block = resolved.Value;
+
+        byte data = 0;
+        string? dataText = f.Single("--data");
+        if (!string.IsNullOrEmpty(dataText))
+        {
+            if (!byte.TryParse(dataText, NumberStyles.Integer, CultureInfo.InvariantCulture, out data))
+                return ArgError("--data должно быть 0..255.");
+        }
+
+        string? lightText = f.Single("--light");
+        if (!string.IsNullOrEmpty(lightText))
+        {
+            if (!byte.TryParse(lightText, NumberStyles.Integer, CultureInfo.InvariantCulture, out byte light) || light > 12)
+                return ArgError("--light должно быть 0..12.");
+            if (block.Id != 1)
+                return ArgError("--light можно указывать только для Air (id 1).");
+            data = light;
+        }
+
+        if (!Directory.Exists(world))
+            return Fail(json, "fill", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        ChunkSpan span = ChunkSpan.Between(from, to);
+
+        var errors = new List<string>();
+        var warnings = new List<string>();
+        FillOperation.Validate(world, span, block, errors, warnings);
+        if (errors.Count > 0)
+            return Fail(json, "fill", world, 1, errors, warnings);
+
+        OperationPlan plan = FillOperation.BuildOperation(world, span, block, data);
+        bool write = yes && !dryRun;
+
+        DataPaths paths = ResolveDataPaths(f);
+        var runner = new OperationRunner(paths);
+        OperationResult result = runner.Run(plan, new OperationOptions
+        {
+            DryRun = !write,
+            CancellationToken = Shutdown.Token
+        });
+
+        sw.Stop();
+        int exitCode = ExitCodeFor(result);
+
+        if (json)
+        {
+            var errorItems = result.Errors.Select(e => (object)new { file = "", message = e }).ToList();
+            var output = new
+            {
+                ok = exitCode == 0,
+                command = "fill",
+                exitCode,
+                world,
+                plan = new
+                {
+                    create = plan.Create,
+                    overwrite = plan.Overwrite,
+                    delete = plan.Delete,
+                    skip = plan.Skip
+                },
+                result = new
+                {
+                    written = result.Written,
+                    skipped = 0,
+                    failed = result.Failed,
+                    cancelled = result.Cancelled,
+                    notWritten = result.NotWritten
+                },
+                errors = errorItems,
+                warnings = result.Warnings,
+                backupPath = string.IsNullOrEmpty(result.BackupPath) ? null : result.BackupPath,
+                operationId = result.OpId,
+                durationMs = sw.ElapsedMilliseconds
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Блок: " + block.ToString() + " data " + data);
+            Console.WriteLine("Чанков в области: " + plan.ChunkCount);
+            Console.WriteLine("  создать:  " + plan.Create.Count);
+            Console.WriteLine("  заменить: " + plan.Overwrite.Count);
+            foreach (string warning in result.Warnings)
+                Console.WriteLine("warning: " + warning);
+            if (write)
+            {
+                Console.WriteLine("Записано: " + result.Written + ", ошибок: " + result.Failed
+                                  + ", отменено: " + result.Cancelled + ", статус: " + result.Status);
+                foreach (string error in result.Errors)
+                    Console.WriteLine("error: " + error);
+                if (!string.IsNullOrEmpty(result.BackupPath))
+                    Console.WriteLine("Бэкап: " + result.BackupPath);
+                Console.WriteLine("Операция: " + result.OpId);
+            }
+            else
+            {
+                Console.WriteLine(dryRun ? "dry-run: записей нет." : "Без --yes: только план, записей нет.");
+            }
+        }
+
+        return exitCode;
+    }
+
+    static int ExitCodeFor(OperationResult result)
+        => result.Status switch
+        {
+            "ok" or "dry-run" => 0,
+            "partial" => 3,
+            "cancelled" => 4,
+            _ => 2
+        };
+
+    static int Fail(bool json, string command, string world, int exitCode, IEnumerable<string> errors, IEnumerable<string>? warnings = null)
+    {
+        foreach (string error in errors)
+            Console.Error.WriteLine(error);
+
+        if (json)
+        {
+            var output = new
+            {
+                ok = false,
+                command,
+                exitCode,
+                world,
+                plan = new
+                {
+                    create = Array.Empty<string>(),
+                    overwrite = Array.Empty<string>(),
+                    delete = Array.Empty<string>(),
+                    skip = Array.Empty<string>()
+                },
+                result = new { written = 0, skipped = 0, failed = 0, cancelled = 0, notWritten = Array.Empty<string>() },
+                errors = errors.Select(e => (object)new { file = "", message = e }).ToArray(),
+                warnings = warnings?.ToArray() ?? Array.Empty<string>(),
+                backupPath = (string?)null,
+                operationId = (string?)null,
+                durationMs = 0L
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+
+        return exitCode;
+    }
+
+    // ---------------------------------------------------------------- backup
+
+    static int RunBackup(string[] args)
+    {
+        if (args.Length == 0 || !string.Equals(args[0], "list", StringComparison.OrdinalIgnoreCase))
+            return ArgError("Использование: backup list [--world <dir>] [--backup-root <dir>] [--json]");
+
+        var flags = ParseFlags(args[1..], out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        DataPaths paths = ResolveDataPaths(f);
+        var service = new BackupService(paths);
+        string? world = f.Single("--world");
+        List<BackupInfo> backups = string.IsNullOrWhiteSpace(world)
+            ? service.ListAllBackups()
+            : service.ListBackups(WorldPaths.WorldName(BlockResolver.CleanPath(world)));
+
+        if (f.Has("--json"))
+        {
+            var items = backups.Select(b => new
+            {
+                opId = b.OpId,
+                createdUtc = b.CreatedUtc.ToString("o", CultureInfo.InvariantCulture),
+                worldName = b.WorldName,
+                backupPath = b.BackupPath,
+                operationType = b.OperationType,
+                status = b.Status,
+                fileCount = b.FileCount
+            }).ToList();
+            var output = new
+            {
+                ok = true,
+                command = "backup/list",
+                exitCode = 0,
+                count = backups.Count,
+                backups = items
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Бэкапов: " + backups.Count);
+            foreach (BackupInfo backup in backups)
+            {
+                Console.WriteLine(backup.CreatedUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
+                                  + "  " + backup.Status.PadRight(10) + "  " + backup.OperationType.PadRight(8)
+                                  + "  " + backup.WorldName + "  файлов: " + backup.FileCount);
+                Console.WriteLine("  " + backup.OpId + "  " + backup.BackupPath);
+            }
+        }
+
+        return 0;
+    }
+
+    // ---------------------------------------------------------------- restore
+
+    static int RunRestore(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        bool yes = f.Has("--yes");
+        bool dryRun = f.Has("--dry-run");
+
+        string? backupArg = f.Single("--backup");
+        if (string.IsNullOrEmpty(backupArg))
+            return ArgError("Нужен --backup <dir|snapshot.zip>.");
+        string backupPath = BlockResolver.CleanPath(backupArg);
+
+        DataPaths paths = ResolveDataPaths(f);
+        var service = new RestoreService(paths);
+        RestorePlan plan = service.BuildPlan(backupPath);
+
+        if (!plan.Ok)
+        {
+            foreach (string error in plan.Errors)
+                Console.Error.WriteLine(error);
+            if (json)
+            {
+                var failed = new
+                {
+                    ok = false,
+                    command = "restore",
+                    exitCode = 1,
+                    world = plan.WorldPath,
+                    backupPath,
+                    plan = new { restore = Array.Empty<string>(), delete = Array.Empty<string>() },
+                    result = new { restored = 0, deleted = 0 },
+                    errors = plan.Errors.Select(e => (object)new { file = "", message = e }).ToArray(),
+                    warnings = plan.Warnings.ToArray(),
+                    operationId = (string?)null,
+                    durationMs = sw.ElapsedMilliseconds
+                };
+                Console.WriteLine(JsonSerializer.Serialize(failed, JsonOptions));
+            }
+
+            return 1;
+        }
+
+        bool write = yes && !dryRun;
+        if (!write)
+        {
+            sw.Stop();
+            if (json)
+            {
+                var preview = new
+                {
+                    ok = true,
+                    command = "restore",
+                    exitCode = 0,
+                    world = plan.WorldPath,
+                    backupPath,
+                    plan = new { restore = plan.Restore, delete = plan.Delete },
+                    result = new { restored = 0, deleted = 0 },
+                    errors = Array.Empty<object>(),
+                    warnings = plan.Warnings,
+                    operationId = (string?)null,
+                    durationMs = sw.ElapsedMilliseconds
+                };
+                Console.WriteLine(JsonSerializer.Serialize(preview, JsonOptions));
+            }
+            else
+            {
+                Console.WriteLine("Бэкап: " + plan.BackupDir);
+                Console.WriteLine("Операция: " + plan.OpId + ", мир: " + plan.WorldPath);
+                Console.WriteLine("Восстановить файлов: " + plan.Restore.Count);
+                foreach (string file in plan.Restore)
+                    Console.WriteLine("  restore: " + file);
+                Console.WriteLine("Удалить созданных файлов: " + plan.Delete.Count);
+                foreach (string file in plan.Delete)
+                    Console.WriteLine("  delete:  " + file);
+                Console.WriteLine(dryRun ? "dry-run: записей нет." : "Без --yes: только план, записей нет.");
+            }
+
+            return 0;
+        }
+
+        RestoreResult result = service.Restore(plan, new OperationOptions
+        {
+            CancellationToken = Shutdown.Token
+        });
+
+        sw.Stop();
+        int exitCode = result.Status switch
+        {
+            "ok" => 0,
+            "partial" => 3,
+            "cancelled" => 4,
+            _ => 2
+        };
+
+        if (json)
+        {
+            var output = new
+            {
+                ok = exitCode == 0,
+                command = "restore",
+                exitCode,
+                world = result.WorldPath,
+                backupPath,
+                plan = new { restore = plan.Restore, delete = plan.Delete },
+                result = new { restored = result.Restored, deleted = result.Deleted },
+                errors = result.Errors.Select(e => (object)new { file = "", message = e }).ToArray(),
+                warnings = result.Warnings,
+                backupPathOut = string.IsNullOrEmpty(result.FreshBackupPath) ? null : result.FreshBackupPath,
+                operationId = result.OpId,
+                durationMs = sw.ElapsedMilliseconds,
+                status = result.Status
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + result.WorldPath);
+            Console.WriteLine("Восстановлено: " + result.Restored + ", удалено: " + result.Deleted
+                              + ", статус: " + result.Status);
+            if (!string.IsNullOrEmpty(result.FreshBackupPath))
+                Console.WriteLine("Свежий бэкап: " + result.FreshBackupPath);
+            foreach (string error in result.Errors)
+                Console.WriteLine("error: " + error);
+            Console.WriteLine("Операция: " + result.OpId);
+        }
+
+        return exitCode;
+    }
+
+    static int ArgError(string message)
+    {
+        Console.Error.WriteLine(message);
+        return 5;
+    }
+
+    static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = false,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    // ---------------------------------------------------------------- flags
+
+    sealed class Flags
+    {
+        readonly Dictionary<string, List<string>> values = new(StringComparer.OrdinalIgnoreCase);
+        readonly HashSet<string> switches = new(StringComparer.OrdinalIgnoreCase);
+
+        public bool Has(string name) => switches.Contains(name);
+
+        public string? Single(string name)
+            => values.TryGetValue(name, out List<string>? list) && list.Count > 0 ? list[^1] : null;
+
+        public void AddValue(string name, string value)
+        {
+            if (!values.TryGetValue(name, out List<string>? list))
+            {
+                list = new List<string>();
+                values[name] = list;
+            }
+
+            list.Add(value);
+        }
+
+        public void AddSwitch(string name) => switches.Add(name);
+    }
+
+    static Flags? ParseFlags(string[] args, out string? error)
+    {
+        error = null;
+        var flags = new Flags();
+        int i = 0;
+        while (i < args.Length)
+        {
+            string token = args[i];
+            if (!token.StartsWith("--", StringComparison.Ordinal))
+            {
+                error = "Лишний аргумент: " + token;
+                return null;
+            }
+
+            if (token is "--yes" or "--dry-run" or "--json")
+            {
+                flags.AddSwitch(token);
+                i++;
+                continue;
+            }
+
+            if (token is not ("--world" or "--from" or "--to" or "--block" or "--data" or "--light" or "--file"
+                or "--backup" or "--backup-root"))
+            {
+                error = "Неизвестный флаг: " + token;
+                return null;
+            }
+
+            int start = i + 1;
+            int end = start;
+            if (token is "--from" or "--to")
+            {
+                // Allow unquoted HUD coordinates such as: --from (120, -30, 64)
+                while (end < args.Length && !args[end].StartsWith("--", StringComparison.Ordinal))
+                    end++;
+            }
+            else if (start < args.Length)
+            {
+                end = start + 1;
+            }
+
+            if (end <= start)
+            {
+                error = "Флаг " + token + " требует значение.";
+                return null;
+            }
+
+            flags.AddValue(token, string.Join(" ", args[start..end]));
+            i = end;
+        }
+
+        return flags;
+    }
+}
