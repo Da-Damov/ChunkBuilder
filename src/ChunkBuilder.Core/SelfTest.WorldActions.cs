@@ -20,6 +20,10 @@ public static partial class SelfTest
         if (light != "ok")
             return light;
 
+        string cutFolderCheck = CheckCutFolderContract();
+        if (cutFolderCheck != "ok")
+            return cutFolderCheck;
+
         string conflicts = CheckCopyConflictChoice();
         if (conflicts != "ok")
             return conflicts;
@@ -43,17 +47,20 @@ public static partial class SelfTest
             return "default export extension: " + export;
 
         string cut = WorldArtifactPaths.Resolve(paths, null, null, world.Root, cut: true);
-        if (!string.Equals(Path.GetDirectoryName(cut), paths.CutDir, StringComparison.Ordinal))
+        if (!string.Equals(cut, paths.CutDir, StringComparison.Ordinal))
             return "default cut folder: " + cut;
+        string cutNamed = WorldArtifactPaths.Resolve(paths, null, "hall", world.Root, cut: true);
+        if (!string.Equals(cutNamed, paths.CutDir, StringComparison.Ordinal))
+            return "cut name must not create an archive: " + cutNamed;
 
         string named = WorldArtifactPaths.Resolve(paths, null, "hall", world.Root, cut: false);
         if (!string.Equals(Path.GetFileName(named), "hall.bsbuild", StringComparison.Ordinal))
             return "named archive: " + named;
 
-        string explicitPath = Path.Combine(data.Root, "custom.bsbuild");
-        string explicitArchive = WorldArtifactPaths.Resolve(paths, explicitPath, "ignored", world.Root, cut: true);
-        if (!string.Equals(explicitArchive, Path.GetFullPath(explicitPath), StringComparison.Ordinal))
-            return "explicit --out lost: " + explicitArchive;
+        string explicitPath = Path.Combine(data.Root, "custom-cut");
+        string explicitCut = WorldArtifactPaths.Resolve(paths, explicitPath, "ignored", world.Root, cut: true);
+        if (!string.Equals(explicitCut, Path.GetFullPath(explicitPath), StringComparison.Ordinal))
+            return "explicit --out lost: " + explicitCut;
 
         bool rejected = false;
         try
@@ -95,9 +102,9 @@ public static partial class SelfTest
         Dictionary<string, byte[]> before = SnapshotWorld(world.Root);
         ChunkSpan span = SmallSpan();
 
-        // --copy: the archive is written and verified, the world stays byte-for-byte intact.
-        string copyArchive = Path.Combine(data.Root, "copy-only.bsbuild");
-        CutResult copy = CutOperation.Run(world.Root, span, copyArchive, CutOperation.DefaultLight,
+        // --copy: raw chunk/chest files are staged in Cut and verified, the world stays intact.
+        string copyFolder = Path.Combine(data.Root, "copy-only");
+        CutResult copy = CutOperation.Run(world.Root, span, copyFolder, CutOperation.DefaultLight,
             CutMode.Copy, paths, new OperationOptions());
         if (!copy.Ok || copy.Verify?.Ok != true)
             return "cut copy mode: " + copy.Status + " " + string.Join("; ", copy.Errors);
@@ -106,16 +113,15 @@ public static partial class SelfTest
         if (copy.Plan?.Replace is not { NeedsBackup: false }
             || copy.Replace == null || copy.Replace.Written != 0 || copy.Replace.Deleted != 0)
             return "cut copy mode wrote world files";
-        BsBuildReadResult copyRead = BsBuildReader.Read(copyArchive);
-        if (!copyRead.Ok)
-            return "cut copy archive: " + string.Join("; ", copyRead.Errors);
-        if (!copyRead.Archive!.Bytes.TryGetValue("chunks/0_0_0/0_0_0.chunk", out byte[]? copiedFirst)
-            || !copiedFirst.AsSpan().SequenceEqual(first))
-            return "cut copy archive bytes";
+        string copiedChunk = Path.Combine(copyFolder, "0_0_0", "0_0_0.chunk");
+        if (!File.Exists(copiedChunk) || !File.ReadAllBytes(copiedChunk).AsSpan().SequenceEqual(first))
+            return "cut copy folder bytes";
+        if (Directory.EnumerateFiles(copyFolder, "*.bsbuild", SearchOption.AllDirectories).Any())
+            return "cut copy wrote .bsbuild";
 
-        // Default world action: delete chunk files after the archive is proven.
-        string deleteArchive = Path.Combine(data.Root, "delete.bsbuild");
-        CutResult deleted = CutOperation.Run(world.Root, span, deleteArchive, CutOperation.DefaultLight,
+        // Default world action: delete chunk files after the Cut copy is proven.
+        string deleteFolder = Path.Combine(data.Root, "delete");
+        CutResult deleted = CutOperation.Run(world.Root, span, deleteFolder, CutOperation.DefaultLight,
             CutMode.Delete, paths, new OperationOptions());
         if (!deleted.Ok || deleted.Verify?.Ok != true)
             return "cut delete mode: " + deleted.Status + " " + string.Join("; ", deleted.Errors);
@@ -129,13 +135,15 @@ public static partial class SelfTest
         if (string.IsNullOrEmpty(deleted.BackupPath))
             return "cut delete mode has no backup";
 
-        BsBuildReadResult deleteRead = BsBuildReader.Read(deleteArchive);
-        if (!deleteRead.Ok
-            || !deleteRead.Archive!.Bytes.TryGetValue("chunks/0_0_0/0_0_0.chunk", out byte[]? archivedFirst)
-            || !archivedFirst.AsSpan().SequenceEqual(first)
-            || !deleteRead.Archive.Bytes.TryGetValue("chunks/0_0_0/1_0_0.chunk", out byte[]? archivedSecond)
-            || !archivedSecond.AsSpan().SequenceEqual(second))
-            return "cut delete archive lost original bytes";
+        string stagedFirst = Path.Combine(deleteFolder, "0_0_0", "0_0_0.chunk");
+        string stagedSecond = Path.Combine(deleteFolder, "0_0_0", "1_0_0.chunk");
+        string stagedChest = Path.Combine(deleteFolder, "0_0_0", "10_5_20.chest");
+        if (!File.ReadAllBytes(stagedFirst).AsSpan().SequenceEqual(first)
+            || !File.ReadAllBytes(stagedSecond).AsSpan().SequenceEqual(second)
+            || !File.ReadAllBytes(stagedChest).AsSpan().SequenceEqual(insideChest))
+            return "cut delete folder lost original bytes";
+        if (File.Exists(Path.Combine(deleteFolder, "Sign")))
+            return "cut copied Sign into Cut folder";
 
         Dictionary<string, byte[]> backup = ReadZip(Path.Combine(deleted.BackupPath, "snapshot.zip"));
         if (!backup.TryGetValue("0_0_0/0_0_0.chunk", out byte[]? savedFirst)
@@ -223,13 +231,11 @@ public static partial class SelfTest
             || File.Exists(Path.Combine(world.Root, "0_0_0", "10_5_20.chest")))
             return "cut delete run left chunk/chest";
 
-        BsBuildReadResult read = BsBuildReader.Read(archive);
-        if (!read.Ok
-            || !read.Archive!.Bytes.TryGetValue("chunks/0_0_0/0_0_0.chunk", out byte[]? archived)
-            || !archived.AsSpan().SequenceEqual(original)
-            || !read.Archive.Bytes.TryGetValue("chests/0_0_0/10_5_20.chest", out byte[]? archivedChest)
-            || !archivedChest.AsSpan().SequenceEqual(chestBytes))
-            return "cut delete run archive lost bytes";
+        string staged = Path.Combine(archive, "0_0_0", "0_0_0.chunk");
+        string stagedChest = Path.Combine(archive, "0_0_0", "10_5_20.chest");
+        if (!File.ReadAllBytes(staged).AsSpan().SequenceEqual(original)
+            || !File.ReadAllBytes(stagedChest).AsSpan().SequenceEqual(chestBytes))
+            return "cut delete run folder lost bytes";
 
         if (string.IsNullOrEmpty(deleted.BackupPath))
             return "cut delete run has no backup";
@@ -237,6 +243,96 @@ public static partial class SelfTest
         if (!backup.TryGetValue("0_0_0/0_0_0.chunk", out byte[]? saved)
             || !saved.AsSpan().SequenceEqual(original))
             return "cut delete run backup lost chunk";
+
+        return "ok";
+    }
+
+    /// <summary>
+    /// Cut deposits raw files in world-like region folders: negative coordinates, chests,
+    /// no .bsbuild and no Sign. Repeated cut is idempotent and a Cut folder inside the world
+    /// is rejected.
+    /// </summary>
+    static string CheckCutFolderContract()
+    {
+        using TestWorld world = TestWorld.Create("cut-folder");
+        using TestWorld data = TestWorld.Create("cut-folder-data");
+        var paths = new DataPaths(data.Root);
+        paths.EnsureCreated();
+
+        byte[] first = ChunkFiles.CreatePayload(8, 3);
+        byte[] second = ChunkFiles.CreatePayload(9, 4);
+        byte[] chestBytes = { 1, 2, 3, 4 };
+        byte[] outsideChest = { 5, 6, 7, 8 };
+        ChunkFiles.WriteFilled(world.Root, -2, 0, -2, 8, 3);
+        ChunkFiles.WriteFilled(world.Root, -1, 0, -1, 9, 4);
+        WriteChest(world.Root, -40, 5, -40, chestBytes);
+        WriteChest(world.Root, -100, 5, -40, outsideChest);
+        byte[] signBytes = SignFile.Build(new[] { new SignEntry(-40, 5, -40, "inside") });
+        File.WriteAllBytes(SignFile.SignPath(world.Root), signBytes);
+        Dictionary<string, byte[]> worldBefore = SnapshotWorld(world.Root);
+        Dictionary<string, byte[]> exportBefore = SnapshotWorld(paths.ExportDir);
+
+        var span = new ChunkSpan(-2, 0, -2, -1, 0, -1);
+        CutPlan inside = CutOperation.BuildPlan(world.Root, span, Path.Combine(world.Root, "Cut"),
+            CutOperation.DefaultLight, CutMode.Copy);
+        if (inside.Ok || !inside.Errors.Exists(e => e.Contains("вне папки мира", StringComparison.Ordinal)))
+            return "cut folder inside world accepted";
+        if (Directory.Exists(Path.Combine(world.Root, "Cut")))
+            return "rejected cut created folder";
+
+        CutResult firstRun = CutOperation.Run(world.Root, span, WorldArtifactPaths.Resolve(paths, null, null,
+            world.Root, cut: true), CutOperation.DefaultLight, CutMode.Copy, paths, new OperationOptions());
+        if (!firstRun.Ok)
+            return "cut folder run: " + string.Join("; ", firstRun.Errors);
+
+        string firstRelative = ChunkFiles.RegionName(-2, 0, -2) + "/" + ChunkFiles.ChunkName(-2, 0, -2);
+        string secondRelative = ChunkFiles.RegionName(-1, 0, -1) + "/" + ChunkFiles.ChunkName(-1, 0, -1);
+        string chestRelative = ChunkFiles.RegionName(-2, 0, -2) + "/-40_5_-40.chest";
+        foreach ((string relative, byte[] expected) in new[]
+                 {
+                     (firstRelative, first), (secondRelative, second), (chestRelative, chestBytes)
+                 })
+        {
+            string file = Path.Combine(paths.CutDir, relative.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(file) || !File.ReadAllBytes(file).AsSpan().SequenceEqual(expected))
+                return "cut folder negative coordinates: " + relative;
+        }
+
+        if (Directory.EnumerateFiles(paths.CutDir, "*", SearchOption.AllDirectories).Count() != 3)
+            return "cut folder unexpected files";
+        if (File.Exists(Path.Combine(paths.CutDir, "Sign")))
+            return "cut copied Sign";
+        if (Directory.EnumerateFiles(paths.CutDir, "*.bsbuild", SearchOption.AllDirectories).Any())
+            return "cut wrote .bsbuild";
+        if (!SameSnapshot(worldBefore, SnapshotWorld(world.Root)))
+            return "cut folder changed world";
+        if (!SameSnapshot(exportBefore, SnapshotWorld(paths.ExportDir)))
+            return "cut changed Export folder";
+
+        Dictionary<string, byte[]> stagedBefore = SnapshotWorld(paths.CutDir);
+        CutResult secondRun = CutOperation.Run(world.Root, span, paths.CutDir, CutOperation.DefaultLight,
+            CutMode.Copy, paths, new OperationOptions());
+        if (!secondRun.Ok || !SameSnapshot(stagedBefore, SnapshotWorld(paths.CutDir)))
+            return "cut folder is not idempotent";
+
+        // md-4 and unknown chunks are copied byte for byte with warnings, never rewritten.
+        using TestWorld raw = TestWorld.Create("cut-raw");
+        using TestWorld rawData = TestWorld.Create("cut-raw-data");
+        byte[] md4 = { 1, 0, 0, 128, 8, 0 };
+        byte[] unknown = { 1, 0, 9, 9, 9, 9, 9, 9, 9 };
+        Directory.CreateDirectory(Path.GetDirectoryName(raw.ChunkPath(0, 0, 0))!);
+        File.WriteAllBytes(raw.ChunkPath(0, 0, 0), md4);
+        File.WriteAllBytes(raw.ChunkPath(1, 0, 0), unknown);
+        string rawFolder = Path.Combine(rawData.Root, "Cut");
+        CutResult rawCut = CutOperation.Run(raw.Root, SmallSpan(), rawFolder, CutOperation.DefaultLight,
+            CutMode.Copy, new DataPaths(rawData.Root), new OperationOptions());
+        if (!rawCut.Ok
+            || !rawCut.Warnings.Exists(w => w.Contains("md-4", StringComparison.Ordinal))
+            || !rawCut.Warnings.Exists(w => w.Contains("неизвестный формат", StringComparison.Ordinal)))
+            return "cut raw format warnings: " + string.Join("; ", rawCut.Warnings);
+        if (!File.ReadAllBytes(Path.Combine(rawFolder, "0_0_0", "0_0_0.chunk")).AsSpan().SequenceEqual(md4)
+            || !File.ReadAllBytes(Path.Combine(rawFolder, "0_0_0", "1_0_0.chunk")).AsSpan().SequenceEqual(unknown))
+            return "cut raw bytes changed";
 
         return "ok";
     }

@@ -88,10 +88,10 @@ internal static class Program
         "  fill --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --block <id|name> [--data 0..255] [--light 0..12] [--yes] [--dry-run] [--json]\n" +
         "  export --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] [--out <file.bsbuild> | --name <file>]\n" +
         "      [--dry-run] [--json] [--backup-root <dir>]\n" +
-        "  cut --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] [--out <file.bsbuild> | --name <file>]\n" +
+        "  cut --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] [--out <dir>]\n" +
         "      [--cut-mode delete|copy|air] [--copy] [--light 0..12] [--dry-run] [--yes] [--json]\n" +
         "      [--backup-root <dir>]\n" +
-        "  # без --out архив пишется в <данные>/Export (export) или <данные>/Cut (cut)\n" +
+        "  # export пишет .bsbuild в <данные>/Export; cut копирует .chunk/.chest в <данные>/Cut\n" +
         "  # cut по умолчанию удаляет чанки; --light без --cut-mode включает legacy Air\n" +
         "  import --world <dir> --file <file.bsbuild> [--offset-cx N] [--offset-cy N] [--offset-cz N]\n" +
         "         [--chunk-conflict replace|skip] [--chest-conflict skip|replace] [--dry-run] [--yes] [--json]\n" +
@@ -570,7 +570,7 @@ internal static class Program
         string outPath;
         try
         {
-            outPath = WorldArtifactPaths.Resolve(paths, f.Single("--out"), f.Single("--name"), world, cut: true);
+            outPath = WorldArtifactPaths.ResolveCutFolder(paths, f.Single("--out"));
         }
         catch (ArgumentException ex)
         {
@@ -669,10 +669,10 @@ internal static class Program
                     chests = outcome.Export?.Chests ?? 0,
                     bytes = outcome.Export?.Bytes ?? 0
                 },
-                archive = new
+                cutFolder = new
                 {
                     verified = outcome.Verify?.Ok == true,
-                    hasSign = outcome.Verify?.Archive?.HasSign ?? false,
+                    files = outcome.Export?.Files.Select(f => f.Path).ToList() ?? new List<string>(),
                     skipped = outcome.Export?.Skipped ?? new List<string>()
                 },
                 errors = outcome.Errors.Select(e => (object)new { file = "", message = e }).ToList(),
@@ -687,7 +687,7 @@ internal static class Program
         else
         {
             Console.WriteLine("Мир: " + world);
-            Console.WriteLine("Архив: " + Path.GetFullPath(outPath));
+            Console.WriteLine("Папка Cut: " + Path.GetFullPath(outPath));
             Console.WriteLine("Режим: " + mode.ToString().ToLowerInvariant());
             Console.WriteLine("Air data (light): " + light.ToString(CultureInfo.InvariantCulture));
             if (outcome.Plan?.Replace is { } plan)
@@ -710,7 +710,7 @@ internal static class Program
                                   + ", статус: " + outcome.Status);
                 if (!string.IsNullOrEmpty(outcome.BackupPath))
                     Console.WriteLine("Бэкап: " + outcome.BackupPath);
-                Console.WriteLine("Архив проверен: " + (outcome.Verify?.Ok == true));
+                Console.WriteLine("Копия в Cut проверена: " + (outcome.Verify?.Ok == true));
                 Console.WriteLine("Операция: " + (outcome.OperationId ?? ""));
             }
             else

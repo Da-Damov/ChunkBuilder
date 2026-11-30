@@ -1,8 +1,8 @@
 namespace ChunkBuilder;
 
 /// <summary>
-/// What happens to the world after the verified archive exists: air (legacy), delete the chunk
-/// files, or copy only (write the archive and leave the world untouched).
+/// What happens to the world after the Cut folder copy is verified: air (legacy), delete the
+/// chunk/chest files, or copy only (write the Cut folder and leave the world untouched).
 /// </summary>
 public enum CutMode
 {
@@ -11,14 +11,16 @@ public enum CutMode
     Copy
 }
 
-/// <summary>Read-only preview of both cut phases: archive selection and world replacement.</summary>
+/// <summary>Read-only preview of both cut phases: raw-file selection and world replacement.</summary>
 public sealed class CutPlan
 {
     public string WorldPath { get; init; } = "";
+    /// <summary>Destination folder for .chunk/.chest files (not a .bsbuild file).</summary>
     public string OutPath { get; init; } = "";
     public ChunkSpan Span { get; init; }
     public CutMode Mode { get; init; } = CutMode.Air;
     public byte Light { get; init; } = CutOperation.DefaultLight;
+    /// <summary>Compatibility DTO: selected raw files, world-relative paths, no archive/metadata.</summary>
     public BsBuildPlan? Export { get; set; }
     public OperationPlan? Replace { get; set; }
     public List<string> Errors { get; } = new();
@@ -28,14 +30,17 @@ public sealed class CutPlan
     public string WorldName => WorldPaths.WorldName(WorldPath);
 }
 
-/// <summary>Outcome of a two-phase cut. Phase B starts only after a verified archive exists.</summary>
+/// <summary>Outcome of a two-phase cut. Phase B starts only after the Cut folder copy is verified.</summary>
 public sealed record CutResult
 {
     public string WorldPath { get; init; } = "";
+    /// <summary>Cut folder path. Kept for the existing UI/CLI report contract.</summary>
     public string ArchivePath { get; init; } = "";
     public CutMode Mode { get; init; } = CutMode.Air;
     public CutPlan? Plan { get; init; }
+    /// <summary>Compatibility DTO: staged raw files, not a .bsbuild archive.</summary>
     public BsBuildResult? Export { get; init; }
+    /// <summary>Compatibility DTO: byte verification of the staged raw files.</summary>
     public BsBuildReadResult? Verify { get; init; }
     public OperationResult? Replace { get; init; }
     public List<string> Errors { get; } = new();
@@ -43,24 +48,25 @@ public sealed record CutResult
     public bool ValidationFailed { get; set; }
     public string Status { get; set; } = "error";
 
-    public bool Ok => !ValidationFailed && Errors.Count == 0 && Export?.Ok == true
-                     && Verify?.Ok == true && Replace != null && Replace.Ok;
+    public bool Ok => !ValidationFailed && Errors.Count == 0
+                      && Export != null && Export.Status is "ok" or "dry-run"
+                      && Verify?.Ok == true && Replace != null && Replace.Ok;
     public string? BackupPath => string.IsNullOrEmpty(Replace?.BackupPath) ? null : Replace.BackupPath;
     public string? OperationId => Replace?.OpId;
 }
 
 /// <summary>
-/// Cut = two phases. A: export the span to .bsbuild and fully verify the archive against the
-/// source bytes while the world is still untouched. B: apply the chosen mode — legacy Air(1,light)
-/// replacement, delete the chunk files, or copy only (no world writes). Chests of the span are
-/// deleted for Air/Delete. The backup is made by OperationRunner immediately before phase B and
-/// also includes Sign, which is never modified.
+/// Cut = two phases. A: copy the span's .chunk and .chest files into the Cut folder with the
+/// world's region layout and prove every copied byte against the still-untouched source. B: apply
+/// the chosen mode — legacy Air(1,light) replacement, delete the chunk/chest files, or copy only
+/// (no world writes). The backup is made by OperationRunner immediately before phase B and also
+/// includes Sign. Cut never writes a .bsbuild archive: export owns that.
 /// </summary>
 public static class CutOperation
 {
     public const byte DefaultLight = 1; // SUN
 
-    /// <summary>Read-only planning. No archive, backup, journal or world file is written.</summary>
+    /// <summary>Read-only planning. No Cut folder, backup, journal or world file is written.</summary>
     public static CutPlan BuildPlan(string worldRoot, ChunkSpan span, string outPath, byte light)
         => BuildPlan(worldRoot, span, outPath, light, CutMode.Air);
 
@@ -105,27 +111,27 @@ public static class CutOperation
 
         if (plan.OutPath.Length == 0)
         {
-            plan.Errors.Add("Не задан путь архива.");
+            plan.Errors.Add("Не задана папка Cut.");
             return plan;
         }
 
         if (IsInsideWorld(worldRoot, plan.OutPath))
         {
-            plan.Errors.Add("Архив должен находиться вне папки мира: " + plan.OutPath);
+            plan.Errors.Add("Папка Cut должна находиться вне папки мира: " + plan.OutPath);
             return plan;
         }
 
-        BsBuildPlan export = BsBuildWriter.BuildPlan(worldRoot, span);
-        plan.Export = export;
-        plan.Errors.AddRange(export.Errors);
-        plan.Warnings.AddRange(export.Warnings);
-        if (!export.Ok)
+        BsBuildPlan staged = CutFolder.BuildPlan(worldRoot, span, plan.OutPath);
+        plan.Export = staged;
+        plan.Errors.AddRange(staged.Errors);
+        plan.Warnings.AddRange(staged.Warnings);
+        if (!staged.Ok)
             return plan;
 
         string description = mode switch
         {
-            CutMode.Delete => "Вырезка: удаление чанков после проверки архива",
-            CutMode.Copy => "Копирование области в архив без изменения мира",
+            CutMode.Delete => "Вырезка: удаление чанков после проверки копии в Cut",
+            CutMode.Copy => "Копирование области в Cut без изменения мира",
             _ => "Вырезка в Air(1," + effectiveLight.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")"
         };
         var replace = new OperationPlan
@@ -139,11 +145,11 @@ public static class CutOperation
         };
         plan.Replace = replace;
 
-        var packed = new HashSet<string>(StringComparer.Ordinal);
-        foreach (BsBuildEntry entry in export.Entries)
+        var stagedChunks = new HashSet<string>(StringComparer.Ordinal);
+        foreach (BsBuildEntry entry in staged.Entries)
         {
             if (entry.Kind == "chunk")
-                packed.Add(entry.ArchivePath["chunks/".Length..]);
+                stagedChunks.Add(entry.ArchivePath);
         }
 
         byte[] air = ChunkFiles.CreatePayload(1, effectiveLight);
@@ -151,9 +157,9 @@ public static class CutOperation
         {
             string relative = ChunkFiles.RegionName(cx, cy, cz) + "/" + ChunkFiles.ChunkName(cx, cy, cz);
             bool exists = File.Exists(WorldPaths.ToLocal(worldRoot, relative));
-            if (exists && !packed.Contains(relative))
+            if (exists && !stagedChunks.Contains(relative))
             {
-                plan.Errors.Add(relative + ": чанк не попал в архив, вырезка отклонена.");
+                plan.Errors.Add(relative + ": чанк не попал в Cut, вырезка отклонена.");
                 continue;
             }
 
@@ -170,20 +176,20 @@ public static class CutOperation
                 : new OperationFile(relative, action));
         }
 
-        foreach (BsBuildEntry entry in export.Entries)
+        foreach (BsBuildEntry entry in staged.Entries)
         {
             if (entry.Kind != "chest")
                 continue;
 
-            string relative = entry.ArchivePath["chests/".Length..];
-            replace.Files.Add(new OperationFile(relative,
+            replace.Files.Add(new OperationFile(entry.ArchivePath,
                 mode == CutMode.Copy ? PlanAction.Skip : PlanAction.Delete));
         }
 
         // Copy mode never touches the world, including Sign.
         if (mode != CutMode.Copy)
         {
-            // Sign: clean entries inside span only when round-trip gate passes.
+            // Sign: clean entries inside span only when round-trip gate passes. Sign is not copied
+            // to the Cut folder; it is backed up by OperationRunner before phase B.
             string signPath = SignFile.SignPath(worldRoot);
             if (File.Exists(signPath))
             {
@@ -244,8 +250,9 @@ public static class CutOperation
             return result;
         }
 
-        var exportOptions = new OperationOptions
+        var copyOptions = new OperationOptions
         {
+            DryRun = options.DryRun,
             CancellationToken = options.CancellationToken,
             Progress = options.Progress
         };
@@ -254,19 +261,17 @@ public static class CutOperation
         {
             if (options.DryRun)
             {
-                using var memory = new System.IO.MemoryStream();
-                BsBuildResult dryExport = BsBuildWriter.WriteToStream(plan.Export!, memory, exportOptions);
-                result = result with { Export = dryExport };
-                if (!dryExport.Ok)
-                    return Reject(result, dryExport.Errors);
+                BsBuildResult dryCopy = CutFolder.Write(plan.Export!, plan.OutPath, copyOptions);
+                result = result with { Export = dryCopy };
+                if (dryCopy.Status is not ("dry-run" or "ok"))
+                    return Reject(result, dryCopy.Errors);
 
-                memory.Position = 0;
-                BsBuildReadResult dryVerify = BsBuildReader.Read(memory, "");
+                BsBuildReadResult dryVerify = CutFolder.Preview(plan.Export!);
                 result = result with { Verify = dryVerify };
                 if (!dryVerify.Ok)
                     return Reject(result, dryVerify.Errors);
 
-                string mismatch = VerifyArchiveBytes(dryVerify.Archive!, plan.Export!);
+                string mismatch = VerifyStagedBytes(dryVerify.Archive!, plan.Export!);
                 if (mismatch.Length > 0)
                     return Reject(result, new[] { mismatch });
 
@@ -278,22 +283,20 @@ public static class CutOperation
                 return result;
             }
 
-            BsBuildResult export = BsBuildWriter.Write(plan.Export!, plan.OutPath, paths, exportOptions);
-            result = result with { Export = export };
-            if (!export.Ok)
-                return Reject(result, export.Errors);
-            if (!File.Exists(plan.OutPath))
-                return Reject(result, new[] { "Архив вырезки не создан: " + plan.OutPath });
+            BsBuildResult staged = CutFolder.Write(plan.Export!, plan.OutPath, copyOptions);
+            result = result with { Export = staged };
+            if (!staged.Ok)
+                return Reject(result, staged.Errors);
 
-            BsBuildReadResult verify = BsBuildReader.Read(plan.OutPath);
+            BsBuildReadResult verify = CutFolder.Read(plan.Export!, plan.OutPath);
             result = result with { Verify = verify };
             if (!verify.Ok)
                 return Reject(result, verify.Errors);
 
             // Phase A must be proven byte-for-byte before the first world file is touched.
-            string archiveMismatch = VerifyArchiveBytes(verify.Archive!, plan.Export!);
-            if (archiveMismatch.Length > 0)
-                return Reject(result, new[] { archiveMismatch });
+            string stagedMismatch = VerifyStagedBytes(verify.Archive!, plan.Export!);
+            if (stagedMismatch.Length > 0)
+                return Reject(result, new[] { stagedMismatch });
 
             OperationResult replace = new OperationRunner(paths).Run(plan.Replace!, options);
             result = result with { Replace = replace };
@@ -315,17 +318,17 @@ public static class CutOperation
         return result;
     }
 
-    /// <summary>Every archived file must equal the still-untouched source file byte for byte.</summary>
-    static string VerifyArchiveBytes(BsBuildArchive archive, BsBuildPlan plan)
+    /// <summary>Every staged file must equal the still-untouched source file byte for byte.</summary>
+    static string VerifyStagedBytes(BsBuildArchive staged, BsBuildPlan plan)
     {
         foreach (BsBuildEntry entry in plan.Entries)
         {
-            if (!archive.Bytes.TryGetValue(entry.ArchivePath, out byte[]? packed))
-                return "Архив не содержит файл: " + entry.ArchivePath;
+            if (!staged.Bytes.TryGetValue(entry.ArchivePath, out byte[]? copied))
+                return "В Cut нет файла: " + entry.ArchivePath;
 
-            byte[] source = entry.Bytes ?? File.ReadAllBytes(entry.SourcePath);
-            if (!packed.AsSpan().SequenceEqual(source))
-                return "Архив отличается от исходных байт: " + entry.ArchivePath;
+            byte[] source = File.ReadAllBytes(entry.SourcePath);
+            if (!copied.AsSpan().SequenceEqual(source))
+                return "Файл Cut отличается от исходных байт: " + entry.ArchivePath;
         }
 
         return "";

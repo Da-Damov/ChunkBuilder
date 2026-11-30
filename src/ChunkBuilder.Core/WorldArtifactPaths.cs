@@ -4,9 +4,9 @@ using System.Text;
 namespace ChunkBuilder;
 
 /// <summary>
-/// Destination of the four world actions. Cut and export archives live in stable subfolders of
-/// the program data root — never inside the game world. An explicit --out still wins, so old
-/// scripts keep working.
+/// Destinations of the world actions. Export writes a .bsbuild file into &lt;data&gt;/Export.
+/// Cut writes raw .chunk/.chest files into &lt;data&gt;/Cut (world-like region layout), never a
+/// .bsbuild archive. An explicit --out wins and is treated as a folder for cut, as a file for export.
 /// </summary>
 public static class WorldArtifactPaths
 {
@@ -14,24 +14,36 @@ public static class WorldArtifactPaths
     public const string ExportFolderName = "Export";
     public const string ArchiveExtension = ".bsbuild";
 
-    /// <summary>Resolves the archive path: explicit --out, otherwise &lt;data&gt;/Cut|Export/&lt;name&gt;.</summary>
+    /// <summary>Export: archive file. Cut: destination folder for raw chunk/chest files.</summary>
     public static string Resolve(DataPaths paths, string? outArg, string? nameArg,
         string worldRoot, bool cut)
     {
         if (paths is null)
             throw new ArgumentNullException(nameof(paths));
 
+        if (cut)
+            return ResolveCutFolder(paths, outArg);
+
         if (!string.IsNullOrWhiteSpace(outArg))
             return Path.GetFullPath(BlockResolver.CleanPath(outArg));
 
-        string directory = cut ? paths.CutDir : paths.ExportDir;
         string fileName = string.IsNullOrWhiteSpace(nameArg)
-            ? DefaultName(worldRoot, cut ? "cut" : "chunks")
+            ? DefaultName(worldRoot, "chunks")
             : WithExtension(nameArg.Trim());
         if (!IsSafeFileName(fileName))
             throw new ArgumentException("Недопустимое имя архива: " + fileName);
 
-        return Path.Combine(directory, fileName);
+        return Path.Combine(paths.ExportDir, fileName);
+    }
+
+    /// <summary>Cut destination: explicit --out folder, otherwise &lt;data&gt;/Cut.</summary>
+    public static string ResolveCutFolder(DataPaths paths, string? outArg)
+    {
+        if (paths is null)
+            throw new ArgumentNullException(nameof(paths));
+        return string.IsNullOrWhiteSpace(outArg)
+            ? paths.CutDir
+            : Path.GetFullPath(BlockResolver.CleanPath(outArg));
     }
 
     /// <summary>Safe unique file name for the default destination (UTC timestamp, invariant digits).</summary>
