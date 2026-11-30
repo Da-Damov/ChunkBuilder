@@ -81,7 +81,7 @@ public sealed class WorldCreatorViewModel : ViewModelBase
     public ICommand UseCurrentSpawnCommand => inner.UseCurrentSpawnCommand;
     public ICommand SelectModeCommand => inner.SelectModeCommand;
 
-    public string WorldFolder { get => inner.WorldFolder; set => inner.WorldFolder = value; }
+    public string WorldFolder { get => inner.WorldFolder; set => SetWorldFolder(value); }
     public bool HasWorldFolder => inner.HasWorldFolder;
     public string WorldName { get => inner.WorldName; set => inner.WorldName = value; }
     public string Seed { get => inner.Seed; set => inner.Seed = value; }

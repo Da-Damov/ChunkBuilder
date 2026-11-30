@@ -19,12 +19,14 @@ public sealed class CreateViewModel : ViewModelBase
     OperationRunner? attachedRunner;
     OperationResult? lastResult;
     HudPoint? currentSpawnHud;
+    WorldMetaInfo? loadedMeta;
     List<TemplateInfo> coreTemplates;
     bool isBusy;
     string worldFolder = string.Empty;
     string worldName = string.Empty;
     string seed = string.Empty;
     string existingMetaText = string.Empty;
+    string metaReadError = string.Empty;
     string status = string.Empty;
     int spawnX, spawnY = 64, spawnZ;
     string? templateSourceFolder;
@@ -54,7 +56,7 @@ public sealed class CreateViewModel : ViewModelBase
 
         AttachRunner();
         services.Templates.TemplatesChanged += OnTemplatesChanged;
-        status = "Укажите папку мира и seed, затем нажмите «Записать мета-файлы».";
+        status = "Укажите папку мира; пустой seed оставляет прежний. Затем нажмите «Записать мета-файлы».";
     }
 
     public event Action? WorldFolderPickRequested;
@@ -83,7 +85,7 @@ public sealed class CreateViewModel : ViewModelBase
     public string WorldFolder
     {
         get => worldFolder;
-        set => SetWorldFolderInternal(value);
+        set => SetWorldFolder(value);
     }
 
     public bool HasWorldFolder => worldFolder.Length > 0;
@@ -178,7 +180,7 @@ public sealed class CreateViewModel : ViewModelBase
         }
     }
 
-    public bool CanApply => !isBusy && HasWorldFolder && !string.IsNullOrWhiteSpace(seed);
+    public bool CanApply => !isBusy && HasWorldFolder;
 
     public bool IsAndroid => OperatingSystem.IsAndroid();
 
@@ -216,7 +218,8 @@ public sealed class CreateViewModel : ViewModelBase
         if (template is null)
         {
             ClearTemplateDraft();
-            Status = "Свой: мета-файлы задаются вручную.";
+            Seed = string.Empty;
+            Status = "Свой: мета-файлы задаются вручную. Пустой seed оставляет прежний.";
             return;
         }
 
@@ -224,6 +227,7 @@ public sealed class CreateViewModel : ViewModelBase
         if (source is null)
         {
             ClearTemplateDraft();
+            Seed = string.Empty;
             ApplyMode(template.Mode);
             Status = "У шаблона «" + template.Name + "» нет папки в Template: доступен только режим, копирование отредактированного шаблона недоступно.";
             return;
@@ -243,8 +247,6 @@ public sealed class CreateViewModel : ViewModelBase
             WorldName = template.Name;
 
             WorldMetaInfo meta = services.Meta.ReadMeta(draft);
-            if (!string.IsNullOrWhiteSpace(meta.Seed))
-                Seed = meta.Seed;
             ApplyMode(string.IsNullOrWhiteSpace(meta.Mode) ? template.Mode : meta.Mode);
             LoadMeta();
             OnPropertyChanged(nameof(IsTemplateDraft));
@@ -266,7 +268,6 @@ public sealed class CreateViewModel : ViewModelBase
         SpawnX = hud.ScreenX;
         SpawnY = hud.ScreenY;
         SpawnZ = hud.ScreenZ;
-        Status = "Спавн подставлен из last.pos (HUD → мир).";
     }
 
     /// <summary>Перечитать каталог шаблонов и мета-файлы после смены мира/операции.</summary>
@@ -476,17 +477,13 @@ public sealed class CreateViewModel : ViewModelBase
             error = "Укажите существующую папку мира.";
             return false;
         }
-        if (string.IsNullOrWhiteSpace(seed))
-        {
-            error = "Укажите seed — файл seed.txt обязателен.";
-            return false;
-        }
+        // Пустое поле seed означает «не трогать seed.txt»: Core получает Seed = null.
         // version, time.dat, beds и Plants не редактируются: Core пишет только явно заданные поля.
         // HUD (X, Z, Y) передаётся в Core; перевод в мировые оси делает WorldMetaEdit.
         edit = new WorldMetaEdit
         {
             Mode = Mode.ToString(),
-            Seed = seed.Trim(),
+            Seed = string.IsNullOrWhiteSpace(seed) ? null : seed.Trim(),
             SpawnHud = new HudPoint(spawnX, spawnY, spawnZ)
         };
         return true;
@@ -520,7 +517,10 @@ public sealed class CreateViewModel : ViewModelBase
 
     void LoadMeta()
     {
+        loadedMeta = null;
+        metaReadError = string.Empty;
         currentSpawnHud = null;
+        Seed = string.Empty;
         ExistingMetaText = string.Empty;
         OnPropertyChanged(nameof(HasCurrentSpawn));
         OnPropertyChanged(nameof(CurrentSpawnText));
@@ -533,26 +533,67 @@ public sealed class CreateViewModel : ViewModelBase
             WorldMetaInfo meta = services.Meta.ReadMeta(worldFolder);
             // Перевод мировых осей в HUD делает Core (HudPoint.FromWorld).
             currentSpawnHud = HudPoint.FromWorld(meta.SpawnWorldX, meta.SpawnWorldY, meta.SpawnWorldZ);
-            ExistingMetaText = string.Join("\n", new[]
-            {
-                "version: " + meta.Version,
-                "mode: " + meta.Mode,
-                "seed: " + meta.Seed,
-                "last.pos (мир XYZ): " + meta.SpawnWorldX + ", " + meta.SpawnWorldY + ", " + meta.SpawnWorldZ,
-                CurrentSpawnText
-            });
-            if (meta.Warnings.Count > 0)
-                ExistingMetaText += "\n" + PlanPreviewFormatter.FormatList("Предупреждения мета-файлов", meta.Warnings);
+            loadedMeta = meta;
+            SpawnX = currentSpawnHud.Value.ScreenX;
+            SpawnY = currentSpawnHud.Value.ScreenY;
+            SpawnZ = currentSpawnHud.Value.ScreenZ;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            ExistingMetaText = "Не удалось прочитать мета-файлы: " + ex.Message;
+            metaReadError = "Не удалось прочитать мета-файлы: " + ex.Message;
         }
+        UpdateMetaPreview();
         OnPropertyChanged(nameof(HasCurrentSpawn));
         OnPropertyChanged(nameof(CurrentSpawnText));
         OnPropertyChanged(nameof(HasMeta));
         ((RelayCommand)UseCurrentSpawnCommand).NotifyCanExecuteChanged();
     }
+
+    /// <summary>
+    /// Текущие значения Core + то, что UI собирается записать. seed.txt без ввода остаётся прежним.
+    /// </summary>
+    void UpdateMetaPreview()
+    {
+        if (metaReadError.Length > 0)
+        {
+            ExistingMetaText = metaReadError;
+            return;
+        }
+        if (loadedMeta is null)
+        {
+            ExistingMetaText = string.Empty;
+            return;
+        }
+
+        WorldMetaInfo meta = loadedMeta;
+        string currentSeed = string.IsNullOrEmpty(meta.Seed) ? "—" : meta.Seed;
+        string seedText = string.IsNullOrWhiteSpace(seed)
+            ? " (оставить прежний)"
+            : Replacement(meta.Seed, seed.Trim());
+        string currentSpawn = FormatWorld(meta.SpawnWorldX, meta.SpawnWorldY, meta.SpawnWorldZ);
+        HudPoint requested = new(spawnX, spawnY, spawnZ);
+        string nextSpawn = FormatWorld(requested.WorldX, requested.WorldY, requested.WorldZ);
+
+        string text = string.Join("\n", new[]
+        {
+            "version: " + meta.Version,
+            "mode: " + meta.Mode + Replacement(meta.Mode, Mode.ToString()),
+            "seed: " + currentSeed + seedText,
+            "last.pos: " + currentSpawn + Replacement(currentSpawn, nextSpawn)
+        });
+        if (meta.Warnings.Count > 0)
+            text += "\n" + PlanPreviewFormatter.FormatList("Предупреждения мета-файлов", meta.Warnings);
+        ExistingMetaText = text;
+    }
+
+    static string Replacement(string current, string next)
+        => string.Equals(current, next, StringComparison.Ordinal)
+            ? " (без замены)"
+            : " (замена: " + next + ")";
+
+    static string FormatWorld(int x, int y, int z)
+        => string.Join(", ", x.ToString(CultureInfo.InvariantCulture),
+            y.ToString(CultureInfo.InvariantCulture), z.ToString(CultureInfo.InvariantCulture));
 
     void SetWorldFolderInternal(string? path)
     {
@@ -828,6 +869,7 @@ public sealed class CreateViewModel : ViewModelBase
     void NotifyInputChanged()
     {
         OnPropertyChanged(nameof(CanApply));
+        UpdateMetaPreview();
         ((AsyncRelayCommand)ApplyCommand).NotifyCanExecuteChanged();
     }
 }
