@@ -10,7 +10,7 @@ namespace ChunkBuilder.ViewModels;
 /// Экран «Миры». Списки контейнеров и их правка идут только через публичные контракты Core;
 /// в UI нет поблочной логики, разбора файлов и своей координатной математики.
 /// </summary>
-public sealed class WorldPickerViewModel : ViewModelBase
+public sealed class WorldPickerViewModel : ViewModelBase, IChunkRangeEditor
 {
     private const int MaxChestSlots = 16;
 

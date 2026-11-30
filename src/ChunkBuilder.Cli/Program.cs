@@ -99,6 +99,9 @@ internal static class Program
         "       [--offset-cx N] [--offset-cy N] [--offset-cz N] [--chunk-conflict replace|skip]\n" +
         "       [--chest-conflict skip|replace] [--dry-run] [--yes] [--json]\n" +
         "  backup list [--world <dir>] [--backup-root <dir>] [--json]\n" +
+        "  backup create --world <dir> [--scope world|chunks] [--from \"(X, Z, Y)\"] [--to \"(X, Z, Y)\"]\n" +
+        "                [--yes] [--dry-run] [--backup-root <dir>] [--json]\n" +
+        "  # create: scope=world — весь мир; scope=chunks — текущий диапазон (нужен --from)\n" +
         "  restore --backup <dir|snapshot.zip> [--yes] [--dry-run] [--backup-root <dir>] [--json]\n" +
         "  sign list --world <dir> [--from \"(X, Z, Y)\"] [--to \"(X, Z, Y)\"] [--json]\n" +
         "  sign add --world <dir> --x N --y N --z N --text <text> [--yes] [--dry-run] [--json]\n" +
@@ -1033,10 +1036,129 @@ internal static class Program
 
     static int RunBackup(string[] args)
     {
-        if (args.Length == 0 || !string.Equals(args[0], "list", StringComparison.OrdinalIgnoreCase))
-            return ArgError("Использование: backup list [--world <dir>] [--backup-root <dir>] [--json]");
+        if (args.Length == 0 || string.Equals(args[0], "list", StringComparison.OrdinalIgnoreCase))
+            return RunBackupList(args.Length == 0 ? args : args[1..]);
+        if (string.Equals(args[0], "create", StringComparison.OrdinalIgnoreCase))
+            return RunBackupCreate(args[1..]);
+        return ArgError("Использование: backup list|create [flags]");
+    }
 
-        var flags = ParseFlags(args[1..], out string? parseError);
+    static int RunBackupCreate(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg))
+            return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+        if (!Directory.Exists(world))
+            return Fail(json, "backup/create", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        var scope = BackupScope.WholeWorld;
+        string? scopeText = f.Single("--scope");
+        if (!string.IsNullOrEmpty(scopeText))
+        {
+            if (string.Equals(scopeText, "chunks", StringComparison.OrdinalIgnoreCase))
+                scope = BackupScope.CurrentRange;
+            else if (string.Equals(scopeText, "world", StringComparison.OrdinalIgnoreCase))
+                scope = BackupScope.WholeWorld;
+            else
+                return ArgError("--scope должно быть world или chunks.");
+        }
+
+        ChunkSpan? span = null;
+        if (scope == BackupScope.CurrentRange)
+        {
+            string? fromText = f.Single("--from");
+            if (string.IsNullOrEmpty(fromText))
+                return ArgError("Для --scope chunks нужен --from \"(X, Z, Y)\".");
+            if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
+                return ArgError(hudError);
+            HudPoint to = from;
+            string? toText = f.Single("--to");
+            if (!string.IsNullOrEmpty(toText) && !HudPoint.TryParse(toText, out to, out hudError))
+                return ArgError(hudError);
+            span = ChunkSpan.Between(from, to);
+        }
+
+        DataPaths paths = ResolveDataPaths(f);
+        var service = new BackupService(paths);
+        BackupPlan plan = service.BuildPlan(world, scope, span);
+        if (!plan.Ok)
+            return Fail(json, "backup/create", world, 1, plan.Errors, plan.Warnings);
+
+        bool write = yes && !dryRun;
+        BackupInfo? info = null;
+        if (write)
+        {
+            string opId = "manual-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            info = service.CreateBackup(plan, opId, "manual");
+        }
+
+        sw.Stop();
+        string scopeName = scope == BackupScope.WholeWorld ? "world" : "chunks";
+        int exitCode = 0;
+        if (json)
+        {
+            var output = new
+            {
+                ok = true,
+                command = "backup/create",
+                exitCode,
+                world,
+                scope = scopeName,
+                plan = new
+                {
+                    files = plan.Files,
+                    chunkCount = plan.ChunkCount,
+                    chestCount = plan.ChestCount,
+                    bytes = plan.Bytes
+                },
+                result = new
+                {
+                    written = info?.FileCount ?? 0,
+                    skipped = 0,
+                    failed = 0,
+                    cancelled = 0
+                },
+                errors = Array.Empty<string>(),
+                warnings = plan.Warnings,
+                backupPath = info?.BackupPath,
+                operationId = info?.OpId,
+                durationMs = sw.ElapsedMilliseconds
+            };
+            Console.WriteLine(JsonSerializer.Serialize(output, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Объём: " + scopeName + "; файлов: " + plan.Files.Count
+                              + "; чанков: " + plan.ChunkCount + "; сундуков: " + plan.ChestCount
+                              + "; байт: " + plan.Bytes.ToString(CultureInfo.InvariantCulture));
+            foreach (string warning in plan.Warnings)
+                Console.WriteLine("warning: " + warning);
+            if (write)
+                Console.WriteLine("Бэкап: " + info!.BackupPath + " (" + info.FileCount + " файлов)");
+            else
+                Console.WriteLine(dryRun ? "dry-run: записей нет." : "Без --yes: только план, записей нет.");
+        }
+
+        return exitCode;
+    }
+
+    static int RunBackupList(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
         if (parseError != null)
             return ArgError(parseError);
         if (flags == null)
@@ -2403,7 +2525,7 @@ internal static class Program
                 or "--offset-cx" or "--offset-cy" or "--offset-cz" or "--chunk-conflict" or "--chest-conflict"
                 or "--x" or "--y" or "--z" or "--text" or "--at" or "--name" or "--count" or "--slot"
                 or "--mode" or "--cut-mode" or "--seed" or "--spawn-x" or "--spawn-y" or "--spawn-z"
-                or "--key" or "--value"))
+                or "--scope" or "--key" or "--value"))
             {
                 error = "Неизвестный флаг: " + token;
                 return null;

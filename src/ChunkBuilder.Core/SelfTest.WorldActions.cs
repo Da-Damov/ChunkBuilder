@@ -32,6 +32,38 @@ public static partial class SelfTest
         if (conflicts != "ok")
             return conflicts;
 
+        string backupScope = CheckManualBackupScope();
+        if (backupScope != "ok")
+            return backupScope;
+
+        return "ok";
+    }
+
+    static string CheckManualBackupScope()
+    {
+        using TestWorld world = TestWorld.Create("backup-scope");
+        using TestWorld data = TestWorld.Create("backup-scope-data");
+        var paths = new DataPaths(data.Root);
+        paths.EnsureCreated();
+        var backups = new BackupService(paths);
+        Directory.CreateDirectory(Path.GetDirectoryName(world.ChunkPath(0, 0, 0))!);
+        File.WriteAllBytes(world.ChunkPath(0, 0, 0), ChunkFiles.CreatePayload(8, 3));
+
+        BackupPlan whole = backups.BuildPlan(world.Root, BackupScope.WholeWorld);
+        if (!whole.Ok || whole.Files.Count != 2 || whole.ChunkCount != 1
+            || !whole.Files.Contains("seed.txt", StringComparer.Ordinal)
+            || !whole.Files.Contains("0_0_0/0_0_0.chunk", StringComparer.Ordinal))
+            return "whole-world backup plan: " + string.Join("; ", whole.Errors);
+
+        BackupPlan range = backups.BuildPlan(world.Root, BackupScope.CurrentRange, SmallSpan());
+        if (!range.Ok || range.Files.Count != 1 || range.ChunkCount != 1
+            || !string.Equals(range.Files[0], "0_0_0/0_0_0.chunk", StringComparison.Ordinal))
+            return "range backup plan: " + string.Join("; ", range.Errors);
+
+        BackupInfo info = backups.CreateBackup(whole, "scope-test", "manual");
+        if (info.FileCount != 2 || !File.Exists(Path.Combine(info.BackupPath, "snapshot.zip")))
+            return "manual backup snapshot: " + info.BackupPath;
+
         return "ok";
     }
 

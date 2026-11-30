@@ -69,6 +69,16 @@ public sealed class AvaloniaDialogService : IDialogService
         return await ShowAsync(vm, result.Task, ct);
     }
 
+    public async Task<BackupScopeChoice?> ConfirmBackupScopeAsync(string worldName, string rangeText,
+        int rangeChunks, CancellationToken ct)
+    {
+        var vm = new BackupScopeDialogViewModel(worldName, rangeText, rangeChunks);
+        var result = new TaskCompletionSource<BackupScopeChoice?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.RequestClose += confirmed =>
+            result.TrySetResult(confirmed ? vm.SelectedScope : null);
+        return await ShowAsync(vm, result.Task, ct);
+    }
+
     private static async Task<T> ShowAsync<T>(ViewModelBase vm, Task<T> completion, CancellationToken ct)
     {
         if (DialogHost is not null)

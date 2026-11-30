@@ -34,8 +34,11 @@
                                     Command="{Binding Command}" CommandParameter="{Binding}">
                                 <StackPanel Orientation="Horizontal" Spacing="10">
                                     <Image Source="{Binding IconKey, Converter={StaticResource IconKey}}"
-                                           Width="18" Height="18" Stretch="Uniform" HorizontalAlignment="Center" />
-                                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                                           Width="{DynamicResource SidebarNavIconSize}"
+                                           Height="{DynamicResource SidebarNavIconSize}"
+                                           Stretch="Uniform" HorizontalAlignment="Center" />
+                                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center"
+                                               FontSize="{DynamicResource SidebarNavFontSize}" />
                                 </StackPanel>
                             </Button>
                         </DataTemplate>
