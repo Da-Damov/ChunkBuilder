@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             x:Class="ChunkBuilder.Views.Controls.ChunkRangePicker"
+             x:DataType="vm:WorldPickerViewModel">
+
+    <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+            <StackPanel Grid.Column="0" Spacing="6">
+                <TextBlock Classes="field-label" Text="От · X" />
+                <TextBox Name="FromXBox" Classes="mono" Text="{Binding FromXText, Mode=TwoWay}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="6">
+                <TextBlock Classes="field-label" Text="Z (глубина)" />
+                <TextBox Name="FromYBox" Classes="mono" Text="{Binding FromYText, Mode=TwoWay}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="6">
+                <TextBlock Classes="field-label" Text="Y (высота)" />
+                <TextBox Name="FromZBox" Classes="mono" Text="{Binding FromZText, Mode=TwoWay}" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="6" >
+                <TextBlock Classes="field-label" Text="До · X" />
+                <TextBox Name="ToXBox" Classes="mono" PlaceholderText="—" Text="{Binding ToXText, Mode=TwoWay}" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6" >
+                <TextBlock Classes="field-label" Text="Z (глубина)" />
+                <TextBox Name="ToYBox" Classes="mono" PlaceholderText="—" Text="{Binding ToYText, Mode=TwoWay}" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="2" Spacing="6" >
+                <TextBlock Classes="field-label" Text="Y (высота)" />
+                <TextBox Name="ToZBox" Classes="mono" PlaceholderText="—" Text="{Binding ToZText, Mode=TwoWay}" />
+            </StackPanel>
+        </Grid>
+
+        <TextBlock Classes="sub" TextWrapping="Wrap"
+                   Text="Порядок полей HUD: X, Z, Y (второе — глубина, третье — высота). Пустое поле «До» = один чанк. Правка выполняется только целыми чанками 32×32×32." />
+    </StackPanel>
+</UserControl>

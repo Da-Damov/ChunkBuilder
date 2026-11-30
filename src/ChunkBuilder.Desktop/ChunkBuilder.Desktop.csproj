@@ -1,0 +1,23 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Безсуффиксное имя: Nemo/GIO воспринимает ".Desktop" как desktop-файл и пытается
+         открыть бинарник через обработчик application/x-desktop. -->
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>ChunkBuilderApp</AssemblyName>
+    <RootNamespace>ChunkBuilder.Desktop</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ChunkBuilder.Ui\ChunkBuilder.Ui.csproj" />
+  </ItemGroup>
+
+</Project>

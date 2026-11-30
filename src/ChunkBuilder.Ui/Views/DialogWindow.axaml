@@ -1,0 +1,17 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ChunkBuilder.ViewModels"
+        x:Class="ChunkBuilder.Views.DialogWindow"
+        x:DataType="vm:ViewModelBase"
+        SizeToContent="WidthAndHeight"
+        MinWidth="420"
+        MaxWidth="720"
+        MaxHeight="700"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+
+    <Border Classes="modal" Padding="18" Margin="12">
+        <ContentControl Content="{Binding}" />
+    </Border>
+
+</Window>

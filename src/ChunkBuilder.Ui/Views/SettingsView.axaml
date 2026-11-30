@@ -1,0 +1,110 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
+             xmlns:infra="using:ChunkBuilder.Infrastructure"
+             x:Class="ChunkBuilder.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+
+    <ScrollViewer Classes="page">
+        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto"
+              MaxWidth="1180" HorizontalAlignment="Stretch">
+
+            <!-- Недавние миры -->
+            <Border Grid.Row="0" Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Недавние миры" />
+                    <ItemsControl Name="RecentList" ItemsSource="{Binding RecentWorlds}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:RecentWorldRow">
+                                <Border Classes="rowline">
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
+                                        <Image Grid.Column="0" Source="{x:Static infra:AppIcons.Pin}"
+                                               Width="14" Height="14" Stretch="Uniform"
+                                               IsVisible="{Binding IsPinned}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Name}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="2" Classes="sub" Text="{Binding LastOpenedText}"
+                                                   VerticalAlignment="Center" />
+                                        <Button Grid.Column="3" Classes="ghost" FontSize="11"
+                                                Content="{Binding PinLabel}"
+                                                Command="{Binding #RecentList.DataContext.TogglePinCommand}"
+                                                CommandParameter="{Binding}" />
+                                        <Button Grid.Column="4" Classes="ghost" FontSize="11" Content="Убрать"
+                                                Foreground="{DynamicResource DangerBrush}"
+                                                Command="{Binding #RecentList.DataContext.RemoveRecentCommand}"
+                                                CommandParameter="{Binding}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- Настройки -->
+            <Border Grid.Row="1" Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Настройки" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Тема" />
+                        <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="26">
+                            <TextBlock Text="Светлая" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource MutedBrush}" />
+                            <CheckBox Classes="switch" IsChecked="{Binding IsDarkTheme, Mode=TwoWay}" />
+                            <TextBlock Text="Темная" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource MutedBrush}" />
+                        </StackPanel>
+                        <Button Classes="auto-theme" Classes.active="{Binding IsAutoTheme}"
+                                Content="Авто" HorizontalAlignment="Left"
+                                Command="{Binding ThemeAutoCommand}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="34"
+                                IsVisible="{Binding IsDesktop}">
+                        <CheckBox Classes="switch" IsChecked="{Binding DragDropEnabled}" />
+                        <TextBlock Text="Drag&amp;drop файлов .bsbuild" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Папка бэкапов" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <TextBox Grid.Column="0" Classes="mono" IsReadOnly="True" Text="{Binding BackupDirectory}" />
+                            <Button Grid.Column="1" Content="Обзор…" Command="{Binding PickBackupDirectoryCommand}" />
+                        </Grid>
+                    </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Лимит бэкапов на мир" />
+                        <NumericUpDown Minimum="1" Maximum="100" Value="{Binding BackupLimit, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Конфликт чанков" />
+                        <ComboBox ItemsSource="{Binding DefaultCollisions}"
+                                  SelectedItem="{Binding DefaultCollision, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Converter={StaticResource CollisionPolicyLabel}}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Конфликт сундуков" />
+                        <ComboBox ItemsSource="{Binding DefaultChestCollisions}"
+                                  SelectedItem="{Binding DefaultChestCollision, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Converter={StaticResource CollisionPolicyLabel}}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Язык" />
+                        <TextBox Classes="mono" HorizontalAlignment="Left" MaxWidth="120"
+                                 Text="{Binding Language, Mode=TwoWay}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+        </Grid>
+    </ScrollViewer>
+</UserControl>
