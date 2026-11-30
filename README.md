@@ -1,5 +1,5 @@
 # Кроссплатформеный Генератор чанков на AvaloniaUI
-Генератор чанков для игры **Block Story**, работает на Android, Windows, Linux
+Генератор чанков для игры **Block Story**, работает на Android (7.0 и выше), Windows, Linux
 
 ## Возможности
 1) Генерация чанков, заполненных какими-то блоками
@@ -35,7 +35,7 @@ cd artifacts/dist && sha256sum -c SHA256SUMS.txt
 | --- | --- | --- |
 | Linux x64 | .NET SDK 11, python3 | `ChunkBuilder-linux-x64.zip` (внутри `ChunkBuilderApp`, `README.txt`) |
 | Windows x64 | .NET SDK 11, python3 | `ChunkBuilder-win-x64.zip` (внутри `ChunkBuilderApp.exe`, `README.txt`) |
-| Android | .NET SDK 11 + workload `net11.0-android`, JDK, Android SDK (платформа `android-37`) | `android/ChunkBuilder-1.0-debug.apk` |
+| Android (min 7.0, api 24) | .NET SDK 11 + workload `net11.0-android`, JDK, Android SDK (платформа `android-37`) | `android/ChunkBuilder-1.0-debug.apk` |
 
 APK собирается с отладочной подписью Android Debug (для боковой установки, не для магазина):
 релизный keystore в проекте не определён. publishing-вызов для Android —
