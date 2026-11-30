@@ -24,6 +24,14 @@ public static partial class SelfTest
         if (facade != "ok")
             return facade;
 
+        string rename = CheckWorldRename();
+        if (rename != "ok")
+            return rename;
+
+        string templateCopy = CheckTemplateCopy();
+        if (templateCopy != "ok")
+            return templateCopy;
+
         return "ok";
     }
 
@@ -187,6 +195,168 @@ public static partial class SelfTest
         OperationResult applied = service.ApplyMetaEdit(plan, edit, CancellationToken.None);
         if (applied.Status != "ok" || applied.Written != 1 || service.ReadMeta(world.Root).Mode != "Hardcore")
             return "facade apply " + applied.Status;
+        return "ok";
+    }
+
+    /// <summary>World name = folder name: preview, backup, move and config updates stay in Core.</summary>
+    static string CheckWorldRename()
+    {
+        using TestWorld parent = TestWorld.Create("rename-worlds", seed: null);
+        using TestWorld data = TestWorld.Create("rename-data", seed: null);
+        using TestWorld config = TestWorld.Create("rename-config", seed: null);
+        var paths = new DataPaths(data.Root);
+        string oldPath = Path.Combine(parent.Root, "OldWorld");
+        string newPath = Path.Combine(parent.Root, "NewWorld");
+        Directory.CreateDirectory(oldPath);
+        WriteMetaWorld(oldPath);
+        ChunkFiles.WriteFilled(oldPath, 0, 0, 0, 8, 3);
+        WriteChest(oldPath, 40, 5, 40, new byte[] { 0, 0, 0, 0 });
+        Dictionary<string, byte[]> before = SnapshotWorld(oldPath);
+
+        var settings = new SettingsService(new ConfigPaths(config.Root));
+        var recent = new RecentWorldsService(settings: settings);
+        recent.Add(oldPath);
+        settings.Update(s => s.LastWorld = oldPath);
+        var service = new WorldRenameService(paths, recent, settings);
+
+        WorldRenamePlan plan = service.BuildPlan(oldPath, "NewWorld");
+        if (!plan.Ok || plan.OldPath != oldPath || plan.NewPath != newPath
+            || plan.OldName != "OldWorld" || plan.NewName != "NewWorld"
+            || plan.Files.Count != before.Count)
+            return "rename plan " + string.Join("; ", plan.Errors);
+        if (!Directory.Exists(oldPath) || Directory.Exists(newPath)
+            || Journal.ReadAll(paths).Count != 0 || new BackupService(paths).ListAllBackups().Count != 0)
+            return "rename plan wrote files";
+
+        WorldRenameResult dry = service.Rename(plan, CancellationToken.None, null, dryRun: true);
+        if (dry.Status != "dry-run" || !Directory.Exists(oldPath) || Directory.Exists(newPath)
+            || Journal.ReadAll(paths).Count != 0 || new BackupService(paths).ListAllBackups().Count != 0)
+            return "rename dry-run " + dry.Status;
+
+        WorldRenameResult result = service.Rename(plan);
+        if (!result.Ok || result.Status != "ok" || !Directory.Exists(newPath) || Directory.Exists(oldPath))
+            return "rename result " + result.Status + " " + string.Join("; ", result.Errors);
+        if (!SameSnapshot(before, SnapshotWorld(newPath)))
+            return "rename bytes changed";
+        if (HasTempFiles(parent.Root) || HasTempFiles(data.Root))
+            return "rename tmpwrite left";
+
+        List<JournalRecord> journal = Journal.ReadAll(paths);
+        if (journal.Count != 1 || journal[0].Type != "rename" || journal[0].Status != "ok"
+            || string.IsNullOrEmpty(journal[0].BackupPath))
+            return "rename journal " + journal.Count;
+        OperationMetadata? metadata = new BackupService(paths).ReadOperationMetadata(result.BackupPath);
+        if (metadata == null || metadata.Type != "rename" || metadata.Files.Count != before.Count
+            || !metadata.Parameters.TryGetValue("oldName", out string? oldName) || oldName != "OldWorld"
+            || !metadata.Parameters.TryGetValue("newName", out string? newName) || newName != "NewWorld")
+            return "rename backup metadata";
+        var backedUp = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        using (var archive = ZipFile.OpenRead(Path.Combine(result.BackupPath, "snapshot.zip")))
+        {
+            foreach (var entry in archive.Entries)
+            {
+                using Stream input = entry.Open();
+                using var memory = new MemoryStream();
+                input.CopyTo(memory);
+                backedUp[entry.FullName] = memory.ToArray();
+            }
+        }
+        if (!SameSnapshot(before, backedUp))
+            return "rename backup bytes";
+
+        List<WorldInfo> worlds = recent.GetRecentWorlds();
+        if (worlds.Count != 1 || worlds[0].FullPath != newPath || !worlds[0].Exists)
+            return "rename recent worlds";
+        if (!string.Equals(settings.GetCurrent().LastWorld, newPath, StringComparison.Ordinal))
+            return "rename LastWorld";
+
+        Directory.CreateDirectory(Path.Combine(parent.Root, "Taken"));
+        if (service.BuildPlan(newPath, "../escape").Ok || service.BuildPlan(newPath, "NewWorld").Ok
+            || service.BuildPlan(newPath, "Taken").Ok)
+            return "rename invalid names accepted";
+
+        return "ok";
+    }
+
+    /// <summary>Templates stay read-only; copy goes through a plan, backup and stream transfer.</summary>
+    static string CheckTemplateCopy()
+    {
+        using TestWorld catalog = TestWorld.Create("copy-templates", seed: null);
+        using TestWorld data = TestWorld.Create("copy-data", seed: null);
+        var paths = new DataPaths(data.Root);
+        string forest = Path.Combine(catalog.Root, "Forest");
+        Directory.CreateDirectory(forest);
+        File.WriteAllText(Path.Combine(forest, "template.json"),
+            "{\"name\":\"Лесной\",\"description\":\"Тестовый лес\",\"mode\":\"Survival\"}");
+        File.WriteAllText(Path.Combine(forest, WorldMetaNames.Mode), "Survival");
+        File.WriteAllText(Path.Combine(forest, WorldMetaNames.Seed), "forest-seed");
+        ChunkFiles.WriteFilled(forest, 0, 0, 0, 8, 3);
+        Dictionary<string, byte[]> sourceBefore = SnapshotWorld(forest);
+
+        var templates = new WorldTemplatesService(templatesRoot: catalog.Root);
+        TemplateInfo template = templates.ListTemplates().FirstOrDefault(t => t.Name == "Лесной")
+            ?? throw new InvalidOperationException("template not found");
+        if (!string.Equals(template.SourcePath, Path.GetFullPath(forest), StringComparison.Ordinal))
+            return "template source path " + template.SourcePath;
+        var service = new WorldTemplateCopyService(templates, paths);
+
+        string destination = Path.Combine(data.Root, "destination");
+        OperationPlan plan = service.BuildPlan(template, destination);
+        if (plan.Errors.Count != 0 || plan.ActionableCount != sourceBefore.Count || plan.Overwrite.Count != 0
+            || Directory.Exists(destination))
+            return "template copy plan " + string.Join("; ", plan.Errors);
+
+        OperationResult dry = service.CopyTo(template, destination, dryRun: true);
+        if (dry.Status != "dry-run" || Directory.Exists(destination)
+            || Journal.ReadAll(paths).Count != 0 || new BackupService(paths).ListAllBackups().Count != 0)
+            return "template copy dry-run " + dry.Status;
+
+        OperationResult applied = service.CopyTo(template, destination);
+        if (!applied.Ok || applied.Status != "ok" || applied.Written != sourceBefore.Count)
+            return "template copy result " + applied.Status + " " + string.Join("; ", applied.Errors);
+        if (!SameSnapshot(sourceBefore, SnapshotWorld(destination)))
+            return "template copy bytes";
+        if (!SameSnapshot(sourceBefore, SnapshotWorld(forest)))
+            return "template source mutated";
+        List<JournalRecord> journal = Journal.ReadAll(paths);
+        if (journal.Count != 1 || journal[0].Type != "copy" || journal[0].Status != "ok")
+            return "template copy journal " + journal.Count;
+
+        using var stream = new MemoryStream();
+        WorldTransferResult packed = service.CopyToStream(template, stream);
+        if (packed.Files != sourceBefore.Count || stream.Length == 0)
+            return "template stream pack " + packed.Files;
+        stream.Position = 0;
+        string unpacked = Path.Combine(data.Root, "unpacked");
+        WorldTransferResult unpackResult = service.CopyFromStream(stream, unpacked);
+        if (unpackResult.Files != sourceBefore.Count || !SameSnapshot(sourceBefore, SnapshotWorld(unpacked)))
+            return "template stream round-trip";
+
+        File.WriteAllText(Path.Combine(destination, WorldMetaNames.Seed), "changed");
+        OperationPlan overwritePlan = service.BuildPlan(template, destination, overwrite: true);
+        if (overwritePlan.Errors.Count != 0 || !overwritePlan.Overwrite.Contains(WorldMetaNames.Seed))
+            return "template overwrite plan " + string.Join("; ", overwritePlan.Errors);
+        OperationResult overwritten = service.CopyTo(template, destination, overwrite: true);
+        if (!overwritten.Ok || !SameSnapshot(sourceBefore, SnapshotWorld(destination)))
+            return "template overwrite result " + overwritten.Status;
+        if (new BackupService(paths).ListAllBackups().Count != 1)
+            return "template overwrite backup";
+
+        if (service.BuildPlan(template, destination).Errors.Count == 0)
+            return "template non-empty target accepted";
+        if (service.BuildPlan(template, Path.Combine(catalog.Root, "Inside")).Errors.Count == 0)
+            return "template copy into catalog accepted";
+
+        File.WriteAllText(Path.Combine(catalog.Root, "DescriptorOnly.json"),
+            "{\"name\":\"Описание\",\"mode\":\"Story\"}");
+        TemplateInfo descriptorOnly = new WorldTemplatesService(templatesRoot: catalog.Root)
+            .ListTemplates().First(t => t.Name == "Описание");
+        if (descriptorOnly.SourcePath.Length != 0
+            || service.BuildPlan(descriptorOnly, Path.Combine(data.Root, "descriptor")).Errors.Count == 0)
+            return "template descriptor-only source";
+
+        if (HasTempFiles(catalog.Root) || HasTempFiles(data.Root))
+            return "template copy tmpwrite left";
         return "ok";
     }
 }

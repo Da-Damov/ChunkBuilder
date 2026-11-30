@@ -183,7 +183,7 @@ public readonly record struct HudPoint(int ScreenX, int ScreenY, int ScreenZ)
     public int WorldY => ScreenZ;
     public int WorldZ => ScreenY;
 
-    /// <summary>World XYZ (for example last.pos) → HUD screen (X, Y, Z).</summary>
+    /// <summary>World XYZ (for example last.pos) → HUD screen (X, Z, Y).</summary>
     public static HudPoint FromWorld(int worldX, int worldY, int worldZ)
         => new(worldX, worldZ, worldY);
 
@@ -196,7 +196,7 @@ public readonly record struct HudPoint(int ScreenX, int ScreenY, int ScreenZ)
         point = default;
         if (string.IsNullOrWhiteSpace(text))
         {
-            error = "Введите координаты как на счетчике FPS: (X, Y, Z).";
+            error = "Введите координаты как на счетчике FPS: (X, Z, Y), второе — глубина Z, третье — высота Y.";
             return false;
         }
 
@@ -212,7 +212,7 @@ public readonly record struct HudPoint(int ScreenX, int ScreenY, int ScreenZ)
 
         if (parts.Length != 3)
         {
-            error = "Нужны три числа, как на счетчике FPS: (X, Y, Z).";
+            error = "Нужны три числа, как на счетчике FPS: (X, Z, Y), второе — глубина Z, третье — высота Y.";
             return false;
         }
 

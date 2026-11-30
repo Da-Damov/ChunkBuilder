@@ -41,6 +41,10 @@ public static partial class SelfTest
             return error;
         if (!HudPoint.TryParse("(32, 0, 0)", out HudPoint next, out error))
             return error;
+        if (HudPoint.TryParse("1, 2", out _, out error) || !error.Contains("(X, Z, Y)", StringComparison.Ordinal)
+            || !error.Contains("глубина Z", StringComparison.Ordinal)
+            || !error.Contains("высота Y", StringComparison.Ordinal))
+            return "hud prompt axes " + error;
 
         ChunkSpan span = ChunkSpan.Between(origin, next);
         if (span.Count != 2 || span.Cx0 != 0 || span.Cx1 != 1 || span.Cy0 != 0 || span.Cz0 != 0)

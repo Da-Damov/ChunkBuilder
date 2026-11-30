@@ -55,7 +55,7 @@ public static class OperationPlanContract
         PlanHudBounds? hud = null;
         if (plan.Span is { } span)
         {
-            // HUD counter is (X, Y, Z) = world (X, Z, Y).
+            // HUD counter is (X, Z, Y) = world (X, Y, Z).
             blocks = new PlanBlockBounds(span.OriginX, span.OriginY, span.OriginZ,
                 span.LastX, span.LastY, span.LastZ);
             hud = new PlanHudBounds(

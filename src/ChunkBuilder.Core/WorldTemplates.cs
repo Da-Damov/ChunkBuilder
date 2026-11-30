@@ -2,10 +2,13 @@ using System.Text.Json;
 
 namespace ChunkBuilder;
 
-/// <summary>One catalog entry from Template/, never a hard-coded UI placeholder.</summary>
+/// <summary>
+/// One catalog entry from Template/, never a hard-coded UI placeholder. SourcePath is the
+/// template folder to copy (empty for descriptors without a folder); the catalog is read-only.
+/// </summary>
 public sealed record TemplateInfo(
     string Name, string Description, string Mode,
-    bool HasKillLayer, int BufferChunks);
+    bool HasKillLayer, int BufferChunks, string SourcePath = "");
 
 /// <summary>
 /// Reads Template/ as data. A descriptor (template.json) may be an object, an array of objects
@@ -203,7 +206,8 @@ public sealed class WorldTemplatesService
             description.Trim(),
             mode!.Trim(),
             hasKillLayer ?? DetectKillLayer(directory),
-            Math.Clamp(bufferChunks ?? Settings.CreateDefault().BufferChunks, 0, MaxBufferChunks));
+            Math.Clamp(bufferChunks ?? Settings.CreateDefault().BufferChunks, 0, MaxBufferChunks),
+            directory == null ? "" : Path.GetFullPath(directory));
     }
 
     static TemplateInfo? FromDirectory(string dir)
@@ -217,7 +221,8 @@ public sealed class WorldTemplatesService
             ReadText(dir, "description.txt") ?? "",
             mode!.Trim(),
             DetectKillLayer(dir),
-            Settings.CreateDefault().BufferChunks);
+            Settings.CreateDefault().BufferChunks,
+            Path.GetFullPath(dir));
     }
 
     static string? Text(JsonElement element, string property)

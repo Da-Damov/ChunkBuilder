@@ -84,34 +84,35 @@ internal static class Program
 
     const string Usage =
         "ChunkBuilder.Cli <command> [flags]\n" +
-        "  fill --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --block <id|name> [--data 0..255] [--light 0..12] [--yes] [--dry-run] [--json]\n" +
-        "  export --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] [--out <file.bsbuild> | --name <file>]\n" +
+        "  # координаты HUD/FPS: (X, Z, Y), второе — глубина Z, третье — высота Y\n" +
+        "  fill --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --block <id|name> [--data 0..255] [--light 0..12] [--yes] [--dry-run] [--json]\n" +
+        "  export --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] [--out <file.bsbuild> | --name <file>]\n" +
         "      [--dry-run] [--json] [--backup-root <dir>]\n" +
-        "  cut --world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] [--out <file.bsbuild> | --name <file>]\n" +
+        "  cut --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] [--out <file.bsbuild> | --name <file>]\n" +
         "      [--cut-mode delete|copy|air] [--copy] [--light 0..12] [--dry-run] [--yes] [--json]\n" +
         "      [--backup-root <dir>]\n" +
         "  # без --out архив пишется в <данные>/Export (export) или <данные>/Cut (cut)\n" +
         "  # cut по умолчанию удаляет чанки; --light без --cut-mode включает legacy Air\n" +
         "  import --world <dir> --file <file.bsbuild> [--offset-cx N] [--offset-cy N] [--offset-cz N]\n" +
         "         [--chunk-conflict replace|skip] [--chest-conflict skip|replace] [--dry-run] [--yes] [--json]\n" +
-        "  copy --source-world <dir> --from \"(X, Y, Z)\" [--to \"(X, Y, Z)\"] --target-world <dir>\n" +
+        "  copy --source-world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --target-world <dir>\n" +
         "       [--offset-cx N] [--offset-cy N] [--offset-cz N] [--chunk-conflict replace|skip]\n" +
         "       [--chest-conflict skip|replace] [--dry-run] [--yes] [--json]\n" +
         "  backup list [--world <dir>] [--backup-root <dir>] [--json]\n" +
         "  restore --backup <dir|snapshot.zip> [--yes] [--dry-run] [--backup-root <dir>] [--json]\n" +
-        "  sign list --world <dir> [--from \"(X, Y, Z)\"] [--to \"(X, Y, Z)\"] [--json]\n" +
+        "  sign list --world <dir> [--from \"(X, Z, Y)\"] [--to \"(X, Z, Y)\"] [--json]\n" +
         "  sign add --world <dir> --x N --y N --z N --text <text> [--yes] [--dry-run] [--json]\n" +
         "  sign set --world <dir> --x N --y N --z N --text <text> [--yes] [--dry-run] [--json]\n" +
         "  sign remove --world <dir> --x N --y N --z N [--yes] [--dry-run] [--json]\n" +
-        "  chest list --world <dir> [--from \"(X, Y, Z)\"] [--to \"(X, Y, Z)\"] [--json]\n" +
-        "  chest show --world <dir> [--at \"(X, Y, Z)\" | --x N --y N --z N] [--json]\n" +
-        "  chest create|add|set|remove --world <dir> [--at \"(X, Y, Z)\" | --x N --y N --z N]\n" +
+        "  chest list --world <dir> [--from \"(X, Z, Y)\"] [--to \"(X, Z, Y)\"] [--json]\n" +
+        "  chest show --world <dir> [--at \"(X, Z, Y)\" | --x N --y N --z N] [--json]\n" +
+        "  chest create|add|set|remove --world <dir> [--at \"(X, Z, Y)\" | --x N --y N --z N]\n" +
         "      [--name <text> --data 0..255 --count 0..4294967295] [--slot N] [--yes] [--dry-run] [--json]\n" +
         "  world meta show --world <dir> [--json]\n" +
         "  world meta set --world <dir> [--mode Story|Survival|Hardcore|Exploring]\n" +
-        "      [--seed <text>] [--time <float>] [--spawn-x N --spawn-y N --spawn-z N]\n" +
-        "      [--set-version 2] [--beds N] [--plants N] [--force-unknown-meta]\n" +
+        "      [--seed <text>] [--spawn-x N --spawn-y N --spawn-z N] [--force-unknown-meta]\n" +
         "      [--dry-run] [--yes] [--json]\n" +
+        "  # meta set: --spawn-x/y/z в порядке HUD (X, Z, Y); version, time.dat, beds, Plants только для чтения\n" +
         "  chunk-info --file <path> [--json]\n" +
         "  config get --key <name> [--json]\n" +
         "  config set --key <name> --value <text> [--json]\n" +
@@ -230,7 +231,7 @@ internal static class Program
 
         string? fromText = f.Single("--from");
         if (string.IsNullOrEmpty(fromText))
-            return ArgError("Нужен --from \"(X, Y, Z)\".");
+            return ArgError("Нужен --from \"(X, Z, Y)\".");
         if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
             return ArgError(hudError);
 
@@ -416,7 +417,7 @@ internal static class Program
 
         string? fromText = f.Single("--from");
         if (string.IsNullOrEmpty(fromText))
-            return ArgError("Нужен --from \"(X, Y, Z)\".");
+            return ArgError("Нужен --from \"(X, Z, Y)\".");
         if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
             return ArgError(hudError);
 
@@ -553,7 +554,7 @@ internal static class Program
 
         string? fromText = f.Single("--from");
         if (string.IsNullOrEmpty(fromText))
-            return ArgError("Нужен --from \"(X, Y, Z)\".");
+            return ArgError("Нужен --from \"(X, Z, Y)\".");
         if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
             return ArgError(hudError);
 
@@ -911,7 +912,7 @@ internal static class Program
 
         string? fromText = f.Single("--from");
         if (string.IsNullOrEmpty(fromText))
-            return ArgError("Нужен --from \"(X, Y, Z)\".");
+            return ArgError("Нужен --from \"(X, Z, Y)\".");
         if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
             return ArgError(hudError);
 
@@ -1895,18 +1896,6 @@ internal static class Program
         if (seed != null)
             edit = edit with { Seed = seed };
 
-        string? timeText = f.Single("--time");
-        if (timeText != null)
-        {
-            if (!float.TryParse(timeText, NumberStyles.Float, CultureInfo.InvariantCulture, out float time)
-                || !float.IsFinite(time))
-            {
-                error = "--time должно быть конечным числом (инвариантная культура).";
-                return false;
-            }
-            edit = edit with { Time = time };
-        }
-
         string? spawnX = f.Single("--spawn-x");
         string? spawnY = f.Single("--spawn-y");
         string? spawnZ = f.Single("--spawn-z");
@@ -1921,41 +1910,10 @@ internal static class Program
             }
             if (spawnX == null || spawnY == null || spawnZ == null)
             {
-                error = "Нужны все три координаты --spawn-x --spawn-y --spawn-z в порядке HUD.";
+                error = "Нужны все три координаты --spawn-x --spawn-y --spawn-z в порядке HUD (X, Z, Y): второе — глубина Z, третье — высота Y.";
                 return false;
             }
             edit = edit with { SpawnHud = new HudPoint(x, y, z) };
-        }
-
-        string? version = f.Single("--set-version");
-        if (version != null)
-        {
-            if (version != "2")
-            {
-                error = "--set-version поддерживает только 2.";
-                return false;
-            }
-            edit = edit with { SetVersion = true };
-        }
-
-        if (!TryIntFlag(f, "--beds", 0, out int beds, out error) || f.Single("--beds") == null)
-        {
-            if (error != null)
-                return false;
-        }
-        else
-        {
-            edit = edit with { Beds = beds };
-        }
-
-        if (!TryIntFlag(f, "--plants", 0, out int plants, out error) || f.Single("--plants") == null)
-        {
-            if (error != null)
-                return false;
-        }
-        else
-        {
-            edit = edit with { Plants = plants };
         }
 
         if (f.Has("--force-unknown-meta"))
@@ -2442,8 +2400,7 @@ internal static class Program
                 or "--backup" or "--backup-root" or "--out" or "--source-world" or "--target-world"
                 or "--offset-cx" or "--offset-cy" or "--offset-cz" or "--chunk-conflict" or "--chest-conflict"
                 or "--x" or "--y" or "--z" or "--text" or "--at" or "--name" or "--count" or "--slot"
-                or "--mode" or "--cut-mode" or "--seed" or "--time" or "--spawn-x" or "--spawn-y" or "--spawn-z"
-                or "--set-version" or "--beds" or "--plants"
+                or "--mode" or "--cut-mode" or "--seed" or "--spawn-x" or "--spawn-y" or "--spawn-z"
                 or "--key" or "--value"))
             {
                 error = "Неизвестный флаг: " + token;

@@ -1,32 +1,28 @@
 using System.Buffers.Binary;
-using System.Globalization;
 using System.Text;
 
 namespace ChunkBuilder;
 
 /// <summary>
-/// Explicit meta edit: every nullable member is "not requested". last.pos is always HUD input
-/// and is converted to world XYZ on write. Unknown-size time.dat/last.pos block the edit unless forced;
-/// Beds and Plants are not validated and never block an edit.
+/// Explicit meta edit: every nullable member is "not requested". Only mode, seed.txt and
+/// last.pos are editable. last.pos is always HUD input and is converted to world XYZ on write.
+/// version, time.dat, beds and Plants are read-only and have no edit fields at all.
+/// Unknown size of a meta file blocks the edit unless ForceUnknownMeta is set.
 /// </summary>
 public sealed record WorldMetaEdit
 {
     public string? Mode { get; init; }
     public string? Seed { get; init; }
-    public float? Time { get; init; }
     public HudPoint? SpawnHud { get; init; }
-    public bool SetVersion { get; init; }
-    public int? Beds { get; init; }
-    public int? Plants { get; init; }
     public bool ForceUnknownMeta { get; init; }
 
-    public bool IsEmpty => Mode == null && Seed == null && Time == null && SpawnHud == null
-                           && !SetVersion && Beds == null && Plants == null;
+    public bool IsEmpty => Mode == null && Seed == null && SpawnHud == null;
 }
 
 /// <summary>
-/// Writes only the requested meta files through plan → BackupService/OperationRunner →
-/// post-write read-back. Chunks, chests, Sign and region folders are never in the plan.
+/// Writes only mode, seed.txt and last.pos through plan → BackupService/OperationRunner →
+/// post-write read-back. version, time.dat, beds, Plants, chunks, chests, Sign and region folders
+/// are never in the plan.
 /// </summary>
 public sealed class WorldMetaEditor
 {
@@ -71,56 +67,20 @@ public sealed class WorldMetaEditor
 
         if (edit.Mode != null && !WorldMetaReader.IsValidMode(edit.Mode))
             plan.Errors.Add("mode: только Story | Survival | Hardcore | Exploring.");
-        if (edit.Time.HasValue && !float.IsFinite(edit.Time.Value))
-            plan.Errors.Add("time: нужно конечное число.");
-        if (edit.SetVersion && WorldMetaReader.DefaultVersion != "2")
-            plan.Errors.Add("version: поддерживается только \"2\".");
 
         if (plan.Errors.Count > 0)
             return plan;
 
-        var requested = new List<string>();
-        if (edit.SetVersion)
-        {
-            Add(WorldMetaNames.Version, Utf8NoBom.GetBytes("2"), read);
-            requested.Add(WorldMetaNames.Version);
-        }
-
         if (edit.Mode != null)
-        {
             Add(WorldMetaNames.Mode, Utf8NoBom.GetBytes(edit.Mode), read);
-            requested.Add(WorldMetaNames.Mode);
-        }
 
         if (edit.Seed != null)
-        {
             Add(WorldMetaNames.Seed, Utf8NoBom.GetBytes(edit.Seed), read);
-            requested.Add(WorldMetaNames.Seed);
-        }
-
-        if (edit.Time.HasValue)
-        {
-            Add(WorldMetaNames.Time, SingleBytes(edit.Time.Value), read);
-            requested.Add(WorldMetaNames.Time);
-        }
 
         if (edit.SpawnHud is { } hud)
         {
-            // HUD (screen X, Y, Z) = world (X, Z, Y).
+            // HUD (X, Z, Y) → world (X, Y, Z); HudPoint holds the conversion.
             Add(WorldMetaNames.Spawn, SpawnBytes(hud.WorldX, hud.WorldY, hud.WorldZ), read);
-            requested.Add(WorldMetaNames.Spawn);
-        }
-
-        if (edit.Beds.HasValue)
-        {
-            Add(WorldMetaNames.Beds, Int32Bytes(edit.Beds.Value), read);
-            requested.Add(WorldMetaNames.Beds);
-        }
-
-        if (edit.Plants.HasValue)
-        {
-            Add(WorldMetaNames.Plants, Int32Bytes(edit.Plants.Value), read);
-            requested.Add(WorldMetaNames.Plants);
         }
 
         return plan;
@@ -190,18 +150,14 @@ public sealed class WorldMetaEditor
         }
 
         WorldMetaInfo after = WorldMetaReader.ReadInfo(plan.WorldPath);
-        CheckValue(edit.SetVersion, after.Version == WorldMetaReader.DefaultVersion, WorldMetaNames.Version, mismatches);
         CheckValue(edit.Mode != null, after.Mode == edit.Mode, WorldMetaNames.Mode, mismatches);
         CheckValue(edit.Seed != null, after.Seed == edit.Seed, WorldMetaNames.Seed, mismatches);
-        CheckValue(edit.Time.HasValue, after.Time == edit.Time, WorldMetaNames.Time, mismatches);
         if (edit.SpawnHud is { } hud)
         {
             bool same = after.SpawnWorldX == hud.WorldX && after.SpawnWorldY == hud.WorldY
                         && after.SpawnWorldZ == hud.WorldZ;
             CheckValue(true, same, WorldMetaNames.Spawn, mismatches);
         }
-
-        CheckValue(edit.Beds.HasValue, after.Beds == edit.Beds, WorldMetaNames.Beds, mismatches);
 
         if (mismatches.Count == 0)
             return result with { Warnings = result.Warnings.Concat(after.Warnings).Distinct(StringComparer.Ordinal).ToList() };
@@ -222,13 +178,9 @@ public sealed class WorldMetaEditor
     static string Describe(WorldMetaEdit edit)
     {
         var fields = new List<string>();
-        if (edit.SetVersion) fields.Add(WorldMetaNames.Version);
         if (edit.Mode != null) fields.Add(WorldMetaNames.Mode);
         if (edit.Seed != null) fields.Add(WorldMetaNames.Seed);
-        if (edit.Time.HasValue) fields.Add(WorldMetaNames.Time);
         if (edit.SpawnHud.HasValue) fields.Add(WorldMetaNames.Spawn);
-        if (edit.Beds.HasValue) fields.Add(WorldMetaNames.Beds);
-        if (edit.Plants.HasValue) fields.Add(WorldMetaNames.Plants);
         return fields.Count == 0 ? "Мета мира: нет изменений." : "Мета мира: " + string.Join(", ", fields);
     }
 
@@ -246,20 +198,6 @@ public sealed class WorldMetaEditor
         };
 
     static string NewOpId() => "op-" + Guid.NewGuid().ToString("N")[..12];
-
-    static byte[] SingleBytes(float value)
-    {
-        byte[] bytes = new byte[WorldMetaReader.BinarySize];
-        BinaryPrimitives.WriteInt32LittleEndian(bytes, BitConverter.SingleToInt32Bits(value));
-        return bytes;
-    }
-
-    static byte[] Int32Bytes(int value)
-    {
-        byte[] bytes = new byte[WorldMetaReader.BinarySize];
-        BinaryPrimitives.WriteInt32LittleEndian(bytes, value);
-        return bytes;
-    }
 
     static byte[] SpawnBytes(int worldX, int worldY, int worldZ)
     {

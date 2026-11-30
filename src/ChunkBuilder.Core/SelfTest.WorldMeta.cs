@@ -7,6 +7,8 @@ namespace ChunkBuilder;
 
 public static partial class SelfTest
 {
+    static readonly string[] ReadOnlyMeta = { "version", "time.dat", "beds", "Plants" };
+
     /// <summary>Meta-only synthetic world: no game, no real world, byte-level assertions.</summary>
     static string CheckWorldMeta()
     {
@@ -24,6 +26,7 @@ public static partial class SelfTest
         byte[] signBytes = SignFile.Build(new[] { new SignEntry(40, 5, 40, "meta-sign") });
         File.WriteAllBytes(Path.Combine(root, "Sign"), signBytes);
         Dictionary<string, byte[]> nonMetaBefore = SnapshotNonMeta(root);
+        Dictionary<string, byte[]> readOnlyBefore = SnapshotReadOnly(root);
 
         // --- read: values, sizes, no warnings on a valid meta-only world
         WorldMetaReadResult read = WorldMetaReader.Read(root);
@@ -56,6 +59,8 @@ public static partial class SelfTest
         if (modePlan.Errors.Count != 0 || modePlan.ActionableCount != 1 || !modePlan.Overwrite.Contains("mode")
             || modePlan.Create.Count != 0 || modePlan.Delete.Count != 0)
             return "meta mode plan " + string.Join("; ", modePlan.Errors) + " files " + modePlan.ActionableCount;
+        if (modePlan.Files.Any(f => ReadOnlyMeta.Contains(f.RelativePath, StringComparer.Ordinal)))
+            return "meta mode plan includes read-only files";
 
         OperationResult modeResult = service.ApplyMetaEdit(root, modeEdit, CancellationToken.None);
         if (modeResult.Status != "ok" || modeResult.Written != 1 || modeResult.Failed != 0)
@@ -88,7 +93,8 @@ public static partial class SelfTest
         const string newSeed = "новый_seed_✓";
         before = SnapshotWorld(root);
         var seedEdit = new WorldMetaEdit { Seed = newSeed };
-        if (service.PlanMetaEdit(root, seedEdit).ActionableCount != 1)
+        OperationPlan seedPlan = service.PlanMetaEdit(root, seedEdit);
+        if (seedPlan.ActionableCount != 1 || seedPlan.Files.Any(f => ReadOnlyMeta.Contains(f.RelativePath, StringComparer.Ordinal)))
             return "meta seed plan";
         OperationResult seedResult = service.ApplyMetaEdit(root, seedEdit, CancellationToken.None);
         if (seedResult.Status != "ok" || seedResult.Written != 1 || !SameExcept(before, SnapshotWorld(root), "seed.txt"))
@@ -99,22 +105,13 @@ public static partial class SelfTest
         if (service.ReadMeta(root).Seed != newSeed)
             return "meta seed repeat-read";
 
-        // --- time: exactly four float32 LE bytes
-        before = SnapshotWorld(root);
-        var timeEdit = new WorldMetaEdit { Time = 0.25f };
-        OperationResult timeResult = service.ApplyMetaEdit(root, timeEdit, CancellationToken.None);
-        if (timeResult.Status != "ok" || timeResult.Written != 1 || !SameExcept(before, SnapshotWorld(root), "time.dat"))
-            return "meta time result";
-        byte[] timeBytes = File.ReadAllBytes(Path.Combine(root, "time.dat"));
-        if (timeBytes.Length != 4 || !timeBytes.AsSpan().SequenceEqual(new byte[] { 0, 0, 0x80, 0x3E }))
-            return "meta time bytes " + string.Join(",", timeBytes);
-        if (service.ReadMeta(root).Time != 0.25f)
-            return "meta time repeat-read";
-
         // --- spawn: HUD (120, -30, 64) -> last.pos world (120, 64, -30)
         before = SnapshotWorld(root);
         var hud = new HudPoint(120, -30, 64);
         var spawnEdit = new WorldMetaEdit { SpawnHud = hud };
+        OperationPlan spawnPlan = service.PlanMetaEdit(root, spawnEdit);
+        if (spawnPlan.ActionableCount != 1 || spawnPlan.Files.Any(f => ReadOnlyMeta.Contains(f.RelativePath, StringComparer.Ordinal)))
+            return "meta spawn plan";
         OperationResult spawnResult = service.ApplyMetaEdit(root, spawnEdit, CancellationToken.None);
         if (spawnResult.Status != "ok" || spawnResult.Written != 1 || !SameExcept(before, SnapshotWorld(root), "last.pos"))
             return "meta spawn result";
@@ -126,17 +123,10 @@ public static partial class SelfTest
         if (info.SpawnWorldX != 120 || info.SpawnWorldY != 64 || info.SpawnWorldZ != -30)
             return "meta spawn repeat-read " + info.SpawnWorldX + "," + info.SpawnWorldY + "," + info.SpawnWorldZ;
 
-        // --- version is written only by an explicit flag, and is exactly "2"
-        before = SnapshotWorld(root);
-        OperationResult versionResult = service.ApplyMetaEdit(root, new WorldMetaEdit { SetVersion = true }, CancellationToken.None);
-        if (versionResult.Status != "ok" || versionResult.Written != 1 || !SameExcept(before, SnapshotWorld(root), "version"))
-            return "meta version result";
-        if (!File.ReadAllBytes(Path.Combine(root, "version")).AsSpan().SequenceEqual(new byte[] { (byte)'2' }))
-            return "meta version bytes";
-
-        // --- beds/Plants only with explicit flags; no flags = zero records (Beds and Plants are never validated)
+        // --- there are no edit flags for version/time.dat/beds/Plants: empty edit writes nothing
         OperationPlan emptyPlan = service.PlanMetaEdit(root, new WorldMetaEdit());
-        if (emptyPlan.ActionableCount != 0 || emptyPlan.Errors.Count != 0)
+        if (emptyPlan.ActionableCount != 0 || emptyPlan.Errors.Count != 0
+            || emptyPlan.Files.Any(f => ReadOnlyMeta.Contains(f.RelativePath, StringComparer.Ordinal)))
             return "meta empty plan " + emptyPlan.ActionableCount;
         before = SnapshotWorld(root);
         int journalBefore = Journal.ReadAll(paths).Count;
@@ -147,25 +137,7 @@ public static partial class SelfTest
         if (Journal.ReadAll(paths).Count != journalBefore || backupService.ListAllBackups().Count != backupsBefore)
             return "meta empty wrote journal/backup";
 
-        OperationPlan bedsOnly = service.PlanMetaEdit(root, new WorldMetaEdit { Beds = 3 });
-        OperationPlan plantsOnly = service.PlanMetaEdit(root, new WorldMetaEdit { Plants = 5 });
-        if (bedsOnly.ActionableCount != 1 || !bedsOnly.Overwrite.Contains("beds")
-            || plantsOnly.ActionableCount != 1 || !plantsOnly.Overwrite.Contains("Plants"))
-            return "meta beds/plants flags";
-        var countersEdit = new WorldMetaEdit { Beds = 3, Plants = 5 };
-        before = SnapshotWorld(root);
-        OperationResult countersResult = service.ApplyMetaEdit(root, countersEdit, CancellationToken.None);
-        if (countersResult.Status != "ok" || countersResult.Written != 2
-            || !SameExcept(before, SnapshotWorld(root), "beds", "Plants"))
-            return "meta counters result";
-        if (Int32At(File.ReadAllBytes(Path.Combine(root, "beds")), 0) != 3
-            || Int32At(File.ReadAllBytes(Path.Combine(root, "Plants")), 0) != 5)
-            return "meta counters bytes";
-        info = service.ReadMeta(root);
-        if (info.Beds != 3 || info.Plants != 5)
-            return "meta counters repeat-read";
-
-        // --- Plants is not checked: odd size is accepted, produces no warning/invalid and does not block edits
+        // --- Plants is read-only: odd size stays silent, does not block an edit and is never repaired
         string plantsPath = Path.Combine(root, WorldMetaNames.Plants);
         byte[] savedPlants = File.ReadAllBytes(plantsPath);
         foreach (byte[] sample in new[]
@@ -187,13 +159,14 @@ public static partial class SelfTest
                 return "meta Plants value " + lenient.Info.Plants.ToString(CultureInfo.InvariantCulture);
 
             before = SnapshotWorld(root);
-            OperationResult lenientResult = service.ApplyMetaEdit(root, new WorldMetaEdit { Mode = "Story" }, CancellationToken.None);
+            OperationResult lenientResult = service.ApplyMetaEdit(root, new WorldMetaEdit { Mode = "Story" },
+                CancellationToken.None);
             if (lenientResult.Status != "ok" || lenientResult.Written != 1
                 || !SameExcept(before, SnapshotWorld(root), "mode"))
                 return "meta Plants blocked edit " + lenientResult.Status;
         }
 
-        // Missing Plants is also silent; an explicit --plants still writes four bytes.
+        // Missing Plants is also silent; a mode edit must not create the file.
         File.Delete(plantsPath);
         WorldMetaReadResult missingPlants = WorldMetaReader.Read(root);
         if (missingPlants.Info.InvalidFields.Count != 0
@@ -202,17 +175,13 @@ public static partial class SelfTest
             || missingPlants.File(WorldMetaNames.Plants) is not { Exists: false })
             return "meta Plants missing checked";
         before = SnapshotWorld(root);
-        OperationResult afterMissing = service.ApplyMetaEdit(root, new WorldMetaEdit { Beds = 4 }, CancellationToken.None);
-        if (afterMissing.Status != "ok" || afterMissing.Written != 1 || !SameExcept(before, SnapshotWorld(root), "beds"))
+        OperationResult afterMissing = service.ApplyMetaEdit(root, new WorldMetaEdit { Seed = "без-Plants" },
+            CancellationToken.None);
+        if (afterMissing.Status != "ok" || afterMissing.Written != 1 || !SameExcept(before, SnapshotWorld(root), "seed.txt"))
             return "meta Plants missing blocked edit " + afterMissing.Status;
-        OperationResult plantsWrite = service.ApplyMetaEdit(root, new WorldMetaEdit { Plants = 5 }, CancellationToken.None);
-        if (plantsWrite.Status != "ok" || plantsWrite.Written != 1
-            || !File.ReadAllBytes(plantsPath).AsSpan().SequenceEqual(IntBytes(5))
-            || service.ReadMeta(root).Plants != 5)
-            return "meta Plants explicit write " + plantsWrite.Status;
         File.WriteAllBytes(plantsPath, savedPlants);
 
-        // --- Beds is not checked either: odd size is accepted, produces no warning/invalid and does not block edits
+        // --- Beds is read-only too: odd size and missing file are silent and never repaired
         string bedsPath = Path.Combine(root, WorldMetaNames.Beds);
         byte[] savedBeds = File.ReadAllBytes(bedsPath);
         foreach (byte[] sample in new[]
@@ -234,13 +203,13 @@ public static partial class SelfTest
                 return "meta Beds value " + lenient.Info.Beds.ToString(CultureInfo.InvariantCulture);
 
             before = SnapshotWorld(root);
-            OperationResult lenientResult = service.ApplyMetaEdit(root, new WorldMetaEdit { Mode = "Story" }, CancellationToken.None);
+            OperationResult lenientResult = service.ApplyMetaEdit(root, new WorldMetaEdit { Mode = "Story" },
+                CancellationToken.None);
             if (lenientResult.Status != "ok" || lenientResult.Written != 1
                 || !SameExcept(before, SnapshotWorld(root), "mode"))
                 return "meta Beds blocked edit " + lenientResult.Status;
         }
 
-        // Missing Beds is also silent; an explicit --beds still writes four bytes.
         File.Delete(bedsPath);
         WorldMetaReadResult missingBeds = WorldMetaReader.Read(root);
         if (missingBeds.Info.InvalidFields.Count != 0
@@ -249,14 +218,10 @@ public static partial class SelfTest
             || missingBeds.File(WorldMetaNames.Beds) is not { Exists: false })
             return "meta Beds missing checked";
         before = SnapshotWorld(root);
-        OperationResult afterMissingBeds = service.ApplyMetaEdit(root, new WorldMetaEdit { Plants = 5 }, CancellationToken.None);
-        if (afterMissingBeds.Status != "ok" || afterMissingBeds.Written != 1 || !SameExcept(before, SnapshotWorld(root), "Plants"))
+        OperationResult afterMissingBeds = service.ApplyMetaEdit(root, new WorldMetaEdit { Seed = "без-beds" },
+            CancellationToken.None);
+        if (afterMissingBeds.Status != "ok" || afterMissingBeds.Written != 1 || !SameExcept(before, SnapshotWorld(root), "seed.txt"))
             return "meta Beds missing blocked edit " + afterMissingBeds.Status;
-        OperationResult bedsWrite = service.ApplyMetaEdit(root, new WorldMetaEdit { Beds = 3 }, CancellationToken.None);
-        if (bedsWrite.Status != "ok" || bedsWrite.Written != 1
-            || !File.ReadAllBytes(bedsPath).AsSpan().SequenceEqual(IntBytes(3))
-            || service.ReadMeta(root).Beds != 3)
-            return "meta Beds explicit write " + bedsWrite.Status;
         File.WriteAllBytes(bedsPath, savedBeds);
 
         // --- dry-run: no files, no backup, no journal
@@ -270,7 +235,7 @@ public static partial class SelfTest
         if (Journal.ReadAll(paths).Count != journalBefore || backupService.ListAllBackups().Count != backupsBefore)
             return "meta dry-run wrote journal/backup";
 
-        // --- unknown sizes are InvalidFields and reject writes unless forced (Beds and Plants are excluded above)
+        // --- unknown size is InvalidField and rejects every edit; only last.pos can be forced back
         foreach (string field in new[] { WorldMetaNames.Time, WorldMetaNames.Spawn })
         {
             string path = Path.Combine(root, field);
@@ -290,20 +255,19 @@ public static partial class SelfTest
             if (rejected.Status != "error" || rejected.Written != 0 || !SameSnapshot(before, SnapshotWorld(root)))
                 return "meta invalid write " + field + " " + rejected.Status;
 
-            WorldMetaEdit forced = field switch
+            if (field == WorldMetaNames.Spawn)
             {
-                WorldMetaNames.Time => new WorldMetaEdit { Time = 0.75f, ForceUnknownMeta = true },
-                WorldMetaNames.Spawn => new WorldMetaEdit { SpawnHud = new HudPoint(1, 2, 3), ForceUnknownMeta = true },
-                _ => throw new InvalidOperationException("unexpected meta field " + field)
-            };
-            OperationPlan forcedPlan = service.PlanMetaEdit(root, forced);
-            if (forcedPlan.Errors.Count != 0 || forcedPlan.ActionableCount != 1)
-                return "meta forced plan " + field + " " + string.Join("; ", forcedPlan.Errors);
-            OperationResult forcedResult = service.ApplyMetaEdit(root, forced, CancellationToken.None);
-            if (forcedResult.Status != "ok" || forcedResult.Written != 1)
-                return "meta forced result " + field + " " + forcedResult.Status;
-            if (WorldMetaReader.ReadInfo(root).InvalidFields.Contains(field))
-                return "meta forced repeat-read " + field;
+                WorldMetaEdit forced = new() { SpawnHud = new HudPoint(1, 2, 3), ForceUnknownMeta = true };
+                OperationPlan forcedPlan = service.PlanMetaEdit(root, forced);
+                if (forcedPlan.Errors.Count != 0 || forcedPlan.ActionableCount != 1
+                    || forcedPlan.Files.Any(f => ReadOnlyMeta.Contains(f.RelativePath, StringComparer.Ordinal)))
+                    return "meta forced plan " + field + " " + string.Join("; ", forcedPlan.Errors);
+                OperationResult forcedResult = service.ApplyMetaEdit(root, forced, CancellationToken.None);
+                if (forcedResult.Status != "ok" || forcedResult.Written != 1)
+                    return "meta forced result " + field + " " + forcedResult.Status;
+                if (WorldMetaReader.ReadInfo(root).InvalidFields.Contains(field))
+                    return "meta forced repeat-read " + field;
+            }
 
             File.WriteAllBytes(path, original);
             if (WorldMetaReader.ReadInfo(root).InvalidFields.Count != 0)
@@ -314,6 +278,8 @@ public static partial class SelfTest
             return "meta tmpwrite left";
         if (!SameSnapshot(nonMetaBefore, SnapshotNonMeta(root)))
             return "meta edit touched chunk/chest/Sign/region";
+        if (!SameSnapshot(readOnlyBefore, SnapshotReadOnly(root)))
+            return "meta edit touched version/time.dat/beds/Plants";
 
         return "ok";
     }
@@ -353,8 +319,18 @@ public static partial class SelfTest
     static float SingleAt(byte[] bytes, int offset)
         => BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset, 4)));
 
-    static int Int32At(byte[] bytes, int offset)
-        => BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset, 4));
+    static Dictionary<string, byte[]> SnapshotReadOnly(string root)
+    {
+        var snapshot = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (string field in ReadOnlyMeta)
+        {
+            string path = Path.Combine(root, field);
+            if (File.Exists(path))
+                snapshot[field] = File.ReadAllBytes(path);
+        }
+
+        return snapshot;
+    }
 
     static Dictionary<string, byte[]> SnapshotNonMeta(string root)
     {

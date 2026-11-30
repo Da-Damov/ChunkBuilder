@@ -11,7 +11,8 @@ public enum OperationType
     Restore,
     Backup,
     Chest,
-    Meta
+    Meta,
+    Rename
 }
 
 public enum PlanAction
