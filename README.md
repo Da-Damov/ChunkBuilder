@@ -35,13 +35,15 @@ cd artifacts/dist && sha256sum -c SHA256SUMS.txt
 | --- | --- | --- |
 | Linux x64 | .NET SDK 11, python3 | `ChunkBuilder-linux-x64.zip` (внутри `ChunkBuilderApp`, `README.txt`) |
 | Windows x64 | .NET SDK 11, python3 | `ChunkBuilder-win-x64.zip` (внутри `ChunkBuilderApp.exe`, `README.txt`) |
-| Android (min 7.0, api 24) | .NET SDK 11 + workload `net11.0-android`, JDK, Android SDK (платформа `android-37`) | `android/ChunkBuilder-1.0-debug.apk` |
+| Android (min 7.0, api 24; Universal: armeabi-v7a + arm64-v8a; target api 37) | .NET SDK 11 + workload `net11.0-android`, JDK, Android SDK (платформа `android-37`) | `android/ChunkBuilder-1.0-debug.apk` |
 
 APK собирается с отладочной подписью Android Debug (для боковой установки, не для магазина):
 релизный keystore в проекте не определён. publishing-вызов для Android —
 `dotnet publish src/ChunkBuilder.Android/ChunkBuilder.Android.csproj -c Release -f net11.0-android`,
 после чего скрипт копирует `com.chunkbuilder.app-Signed.apk` из
 `src/ChunkBuilder.Android/bin/Release/net11.0-android/` в `artifacts/dist/android/`.
+Universal-ABI (`android-arm;android-arm64`) заданы в `Directory.Build.props`
+только для Android-проекта; на Core/CLI они не распространяются.
 
 ### Проверки без игры
 

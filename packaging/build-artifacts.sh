@@ -190,14 +190,17 @@ build_android() {
     cat > "$out/README.txt" <<'EOF'
 ChunkBuilder — Android APK, versionCode 1, versionName 1.0.
 
-minSdkVersion 24, ABI: arm64-v8a, x86_64.
+minSdkVersion 24, targetSdkVersion 37, Universal ABI: armeabi-v7a + arm64-v8a.
 Подпись: Android Debug (CN=Android Debug) — для боковой установки,
 не для публикации в магазин. Релизный keystore не предоставлен.
 
 Установка: adb install ChunkBuilder-1.0-debug.apk
 EOF
 
-    assert_zip_contains "$out/ChunkBuilder-1.0-debug.apk" META-INF/MANIFEST.MF AndroidManifest.xml classes.dex
+    assert_zip_contains "$out/ChunkBuilder-1.0-debug.apk" \
+        META-INF/MANIFEST.MF AndroidManifest.xml classes.dex \
+        lib/armeabi-v7a/libSkiaSharp.so lib/armeabi-v7a/libmonodroid.so \
+        lib/arm64-v8a/libSkiaSharp.so lib/arm64-v8a/libmonodroid.so
     write_checksums
     echo "Готово: $out/ChunkBuilder-1.0-debug.apk"
 }
