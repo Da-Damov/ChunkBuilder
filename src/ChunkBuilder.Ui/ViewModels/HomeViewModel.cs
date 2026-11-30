@@ -215,7 +215,9 @@ public sealed class HomeViewModel : ViewModelBase
             }
             return string.IsNullOrWhiteSpace(exportFileName)
                 ? $"По умолчанию: {def}"
-                : $"Архив: {resolved}";
+                : selectedOperation == OperationType.Cut
+                    ? $"Папка Cut: {resolved}"
+                    : $"Архив: {resolved}";
         }
     }
 
@@ -310,6 +312,7 @@ public sealed class HomeViewModel : ViewModelBase
     public bool IsAir => selectedBlock.Id == 1;
     public string DataLabel => IsAir ? "Освещение" : "Data (0–255)";
     public byte EffectiveData => IsAir ? selectedLight.Data : (byte)dataValue;
+    private byte EffectiveCutLight => selectedCutMode == CutMode.Air ? selectedLight.Data : CutOperation.DefaultLight;
 
     public AirLightMode LightMode => selectedLight.Data switch
     {
@@ -567,12 +570,13 @@ public sealed class HomeViewModel : ViewModelBase
                         PlanText = outPath;
                         return;
                     }
-                    CutPlan plan = CutOperation.BuildPlan(worldPath, span, outPath, EffectiveData, selectedCutMode);
+                    byte cutLight = EffectiveCutLight;
+                    CutPlan plan = CutOperation.BuildPlan(worldPath, span, outPath, cutLight, selectedCutMode);
                     string modeText = selectedCutMode switch
                     {
                         CutMode.Delete => "удаление чанков из мира",
                         CutMode.Copy => "копирование без изменения мира",
-                        CutMode.Air => $"замена на Air(1,{EffectiveData})",
+                        CutMode.Air => $"замена на Air(1,{cutLight})",
                         _ => "неизвестный режим"
                     };
                     PlanText = plan.Ok
@@ -720,12 +724,13 @@ public sealed class HomeViewModel : ViewModelBase
                 string outPath = SafeResolveExportPath(cut: true);
                 if (outPath.StartsWith("Ошибка пути:", StringComparison.Ordinal))
                     return PreparedOperation.Fail(selectedOperation, OperationTitle, outPath);
-                CutPlan plan = CutOperation.BuildPlan(worldPath, span, outPath, EffectiveData, selectedCutMode);
+                byte cutLight = EffectiveCutLight;
+                CutPlan plan = CutOperation.BuildPlan(worldPath, span, outPath, cutLight, selectedCutMode);
                 string modeText = selectedCutMode switch
                 {
                     CutMode.Delete => "удаление чанков",
                     CutMode.Copy => "копирование без изменения мира",
-                    CutMode.Air => $"замена на Air(1,{EffectiveData})",
+                    CutMode.Air => $"замена на Air(1,{cutLight})",
                     _ => "неизвестный режим"
                 };
                 string preview = plan.Ok
@@ -891,7 +896,8 @@ public sealed class HomeViewModel : ViewModelBase
             case OperationType.Cut:
             {
                 string outPath = prepared.OutPath ?? SafeResolveExportPath(cut: true);
-                CutResult result = CutOperation.Run(worldPath, CurrentSpan, outPath, EffectiveData,
+                byte cutLight = prepared.CutMode == CutMode.Air ? selectedLight.Data : CutOperation.DefaultLight;
+                CutResult result = CutOperation.Run(worldPath, CurrentSpan, outPath, cutLight,
                     prepared.CutMode, services.DataPaths, options);
                 IEnumerable<string> files = (result.Export?.Files.Select(f => f.Path)
                     ?? Enumerable.Empty<string>())

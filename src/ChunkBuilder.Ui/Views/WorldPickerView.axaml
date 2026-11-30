@@ -257,7 +257,10 @@
                         <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding CutModeLabel}" />
                     </StackPanel>
                     <StackPanel Spacing="6">
-                        <TextBlock Classes="field-label" Text="Файл/имя .bsbuild (пусто = по умолчанию)" />
+                        <TextBlock Classes="field-label" Text="Папка Cut (пусто = по умолчанию)"
+                                   IsVisible="{Binding IsCut}" />
+                        <TextBlock Classes="field-label" Text="Файл/имя .bsbuild (пусто = по умолчанию)"
+                                   IsVisible="{Binding !IsCut}" />
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                             <TextBox Grid.Column="0" Classes="mono" Text="{Binding ExportFileName, Mode=TwoWay}" />
                             <Button Grid.Column="1" Content="Выбрать…" Padding="12,0"
@@ -266,7 +269,7 @@
                         <TextBlock Classes="sub mono" TextWrapping="Wrap" Text="{Binding ExportDestinationHint}" />
                     </StackPanel>
                     <TextBlock Classes="sub" TextWrapping="Wrap"
-                               Text="Архив по умолчанию сохраняется в &lt;данные&gt;/Cut или &lt;данные&gt;/Export. Архив проверяется перед изменением мира."
+                               Text="По умолчанию создаётся папка &lt;данные&gt;/Cut/&lt;ИмяМира&gt; (или &lt;ИмяМира&gt;-N при повторе). Копия проверяется перед изменением мира."
                                IsVisible="{Binding IsCut}" />
                 </StackPanel>
             </Border>
