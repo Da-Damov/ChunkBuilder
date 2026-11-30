@@ -3,6 +3,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 exe="$root/artifacts/dist/linux-x64/ChunkBuilderApp"
+icon="$root/artifacts/dist/linux-x64/ChunkBuilder.png"
 
 if [[ ! -x "$exe" ]]; then
     echo "Сначала соберите билд:" >&2
@@ -11,7 +12,9 @@ if [[ ! -x "$exe" ]]; then
 fi
 
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-mkdir -p "$apps"
+icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
+mkdir -p "$apps" "$icons"
+cp "$icon" "$icons/chunkbuilder.png"
 
 cat > "$apps/chunkbuilder.desktop" <<EOF
 [Desktop Entry]
@@ -21,7 +24,7 @@ Name=ChunkBuilder
 Comment=Генератор чанков для Block Story
 Exec=$exe
 Path=$root
-Icon=applications-games
+Icon=chunkbuilder
 Terminal=false
 Categories=Game;Utility;
 EOF

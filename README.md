@@ -13,7 +13,9 @@
 
 ## Сборка артефактов
 
-Headless-скрипт собирает Self-contained single-file для десктопа и APK для Android:
+Headless-скрипт собирает Self-contained single-file для десктопа и APK для Android.
+Иконки приложения лежат в проектах: ICO встроен в exe, PNG используется для окна
+и Linux-лаунчера, mipmap-набор — для APK.
 
 ```bash
 cd ChunkBuilder
@@ -23,7 +25,8 @@ cd ChunkBuilder
 ./packaging/build-artifacts.sh all
 ```
 
-Результат и контрольные суммы лежат в `artifacts/dist/`. Суммы пересчитываются после каждой сборки:
+Результат и контрольные суммы лежат в `artifacts/dist/`. `packaging/linux/install-launcher.sh`
+устанавливает `.desktop`-файл и иконку `chunkbuilder.png` в hicolor. Суммы пересчитываются после каждой сборки:
 
 ```bash
 cd artifacts/dist && sha256sum -c SHA256SUMS.txt
@@ -33,7 +36,7 @@ cd artifacts/dist && sha256sum -c SHA256SUMS.txt
 
 | Платформа | Требования | Артефакт |
 | --- | --- | --- |
-| Linux x64 | .NET SDK 11, python3 | `ChunkBuilder-linux-x64.zip` (внутри `ChunkBuilderApp`, `README.txt`) |
+| Linux x64 | .NET SDK 11, python3 | `ChunkBuilder-linux-x64.zip` (внутри `ChunkBuilderApp`, `ChunkBuilder.png`, `README.txt`) |
 | Windows x64 | .NET SDK 11, python3 | `ChunkBuilder-win-x64.zip` (внутри `ChunkBuilderApp.exe`, `README.txt`) |
 | Android (min 7.0, api 24; Universal: armeabi-v7a + arm64-v8a; target api 37) | .NET SDK 11 + workload `net11.0-android`, JDK, Android SDK (платформа `android-37`) | `android/ChunkBuilder-1.0-debug.apk` |
 
