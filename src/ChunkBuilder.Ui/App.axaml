@@ -63,6 +63,7 @@
 
             <converters:EnumToBoolConverter x:Key="EnumToBool" />
             <converters:CollisionPolicyLabelConverter x:Key="CollisionPolicyLabel" />
+            <converters:ShellLayoutModeLabelConverter x:Key="ShellLayoutModeLabel" />
             <converters:ActiveBackgroundConverter x:Key="ActiveBackgroundConverter" />
             <converters:ActiveForegroundConverter x:Key="ActiveForegroundConverter" />
             <converters:ActiveTextBrushConverter x:Key="ActiveTextBrushConverter" />

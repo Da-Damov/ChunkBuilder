@@ -453,11 +453,35 @@ public sealed class HomeViewModel : ViewModelBase
             RebuildArchivePlan();
     }
 
-    private BsBuildConflictOptions ImportConflicts() => new()
+    private BsBuildConflictOptions ImportConflicts()
     {
-        ChunkConflict = Collision == CollisionPolicy.Skip ? "skip" : "replace",
-        ChestConflict = "skip"
-    };
+        Settings settings = services.Settings.GetCurrent();
+        return new BsBuildConflictOptions
+        {
+            ChunkConflict = CollisionPolicyText.ToPlanPolicy(settings.DefaultChunkConflict, CollisionPolicyText.Replace),
+            ChestConflict = CollisionPolicyText.ToPlanPolicy(settings.DefaultChestConflict, CollisionPolicyText.Skip)
+        };
+    }
+
+    /// <summary>
+    /// Существующие файлы назначения из плана импорта. Core при политике skip складывает их
+    /// в Skip, при replace — в Overwrite; для вопроса нужны только выбранные «Спрашивать» типы.
+    /// </summary>
+    private static CopyConflictReport BuildConflictReport(OperationPlan plan,
+        BsBuildConflictOptions conflicts, bool askChunks, bool askChests)
+    {
+        var chunks = new List<string>();
+        var chests = new List<string>();
+        foreach (string path in plan.Overwrite.Concat(plan.Skip))
+        {
+            if (askChests && path.EndsWith(".chest", StringComparison.OrdinalIgnoreCase))
+                chests.Add(path);
+            else if (askChunks && path.EndsWith(".chunk", StringComparison.OrdinalIgnoreCase))
+                chunks.Add(path);
+        }
+
+        return new CopyConflictReport(chunks, chests, conflicts.ChunkConflict, conflicts.ChestConflict);
+    }
 
     private void RequestArchivePreview()
     {
@@ -585,9 +609,7 @@ public sealed class HomeViewModel : ViewModelBase
         if (light.HasValue)
             SelectedLight = light.Value;
 
-        Collision = settings.DefaultChunkConflict == "skip"
-            ? CollisionPolicy.Skip
-            : CollisionPolicy.Overwrite;
+        Collision = CollisionPolicyText.Parse(settings.DefaultChunkConflict);
     }
 
     private void SaveSettings()
@@ -597,7 +619,7 @@ public sealed class HomeViewModel : ViewModelBase
             s.LastBlockId = selectedBlock.Id;
             s.LastData = EffectiveData;
             s.DefaultLighting = selectedLight.Name;
-            s.DefaultChunkConflict = Collision == CollisionPolicy.Skip ? "skip" : "replace";
+            s.DefaultChunkConflict = CollisionPolicyText.Format(Collision);
         });
     }
 
@@ -851,16 +873,35 @@ public sealed class HomeViewModel : ViewModelBase
                 if (!HasImportFile)
                     return PreparedOperation.Fail(selectedOperation, OperationTitle, "Файл .bsbuild не выбран.");
 
+                Settings settings = services.Settings.GetCurrent();
+                BsBuildConflictOptions conflicts = ImportConflicts();
                 ImportArchiveResult result = importArchive is not null && importArchive.Ok
                     ? importArchive
                     : await Task.Run(() => importPreviewService.Read(
                         ImportFileName,
                         importBytes is null ? importPath : null,
                         importBytes,
-                        worldPath, centerX, centerY, centerZ, ImportConflicts()), ct);
+                        worldPath, centerX, centerY, centerZ, conflicts), ct);
                 if (!result.Ok || result.Plan is null)
                     return PreparedOperation.Fail(selectedOperation, OperationTitle,
                         string.Join("; ", result.Read.Errors), result.Read.Warnings);
+
+                // «Спрашивать»: до запуска показываем существующие файлы и уточняем политику.
+                bool askChunks = CollisionPolicyText.IsAsk(settings.DefaultChunkConflict);
+                bool askChests = CollisionPolicyText.IsAsk(settings.DefaultChestConflict);
+                if (askChunks || askChests)
+                {
+                    CopyConflictReport report = BuildConflictReport(result.Plan, conflicts, askChunks, askChests);
+                    if (report.Chunk.Count > 0 || report.Chest.Count > 0)
+                    {
+                        conflicts = await dialogs.ConfirmCopyConflictsAsync(report, conflicts, ct);
+                        result = importPreviewService.Build(result.DisplayName, result.Read,
+                            worldPath, centerX, centerY, centerZ, conflicts);
+                        if (!result.Ok || result.Plan is null)
+                            return PreparedOperation.Fail(selectedOperation, OperationTitle,
+                                string.Join("; ", result.Read.Errors), result.Read.Warnings);
+                    }
+                }
 
                 OperationPlan plan = result.Plan;
                 return new PreparedOperation(selectedOperation, OperationTitle, plan, null, null, null,
@@ -875,12 +916,13 @@ public sealed class HomeViewModel : ViewModelBase
                     return PreparedOperation.Fail(selectedOperation, OperationTitle, "Папка мира-приёмника не найдена.");
 
                 var settings = services.Settings.GetCurrent();
+                // «Спрашивать» до вопроса работает как безопасный skip: ничего не перезапишется.
+                bool askChunks = CollisionPolicyText.IsAsk(settings.DefaultChunkConflict);
+                bool askChests = CollisionPolicyText.IsAsk(settings.DefaultChestConflict);
                 var conflictOptions = new BsBuildConflictOptions
                 {
-                    ChunkConflict = settings.DefaultChunkConflict == "skip" ? "skip" : "replace",
-                    ChestConflict = BsBuildConflictOptions.IsValid(settings.DefaultChestConflict)
-                        ? settings.DefaultChestConflict
-                        : "skip"
+                    ChunkConflict = CollisionPolicyText.ToPlanPolicy(settings.DefaultChunkConflict, CollisionPolicyText.Replace),
+                    ChestConflict = CollisionPolicyText.ToPlanPolicy(settings.DefaultChestConflict, CollisionPolicyText.Skip)
                 };
 
                 // Dry-run ничего не пишет: архив строится в памяти и проверяется.
@@ -888,7 +930,8 @@ public sealed class HomeViewModel : ViewModelBase
                     worldPath, span, targetWorldPath, 0, 0, 0, services.DataPaths,
                     new OperationOptions { DryRun = true, CancellationToken = ct }, conflictOptions), ct);
 
-                bool hasConflicts = previewResult.Conflicts is { } c && (c.Chunk.Count > 0 || c.Chest.Count > 0);
+                bool hasConflicts = previewResult.Conflicts is { } c
+                    && ((askChunks && c.Chunk.Count > 0) || (askChests && c.Chest.Count > 0));
                 if (hasConflicts)
                 {
                     conflictOptions = await dialogs.ConfirmCopyConflictsAsync(

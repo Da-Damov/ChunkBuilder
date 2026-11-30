@@ -30,6 +30,18 @@ public enum CollisionPolicy
 }
 
 /// <summary>
+/// Раскладка оболочки: обычный/перевёрнутый горизонтальный (навигация сверху/снизу)
+/// и обычный/перевёрнутый вертикальный (навигация слева/справа).
+/// </summary>
+public enum ShellLayoutMode
+{
+    HorizontalStart,
+    HorizontalEnd,
+    VerticalStart,
+    VerticalEnd
+}
+
+/// <summary>
 /// Режим мира: имена совпадают с разрешёнными Core WorldMetaReader.AllowedModes.
 /// Русские подписи живут только в XAML.
 /// </summary>

@@ -1,0 +1,94 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
+             x:Class="ChunkBuilder.Views.ShellLayout"
+             x:DataType="vm:MainWindowViewModel">
+
+    <!-- Оболочка без модального слоя: DockPanel меняет сторону навигации по настройке
+         «Режим интерфейса» (сверху/снизу/слева/справа). -->
+    <DockPanel LastChildFill="True">
+
+        <!-- Вертикальная навигация (обычная — слева, перевёрнутая — справа) -->
+        <Border DockPanel.Dock="{Binding NavDock}"
+                IsVisible="{Binding IsVerticalNav}"
+                Width="{Binding NavSideWidth}"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="{Binding VerticalNavBorder}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding NavigationItems}" Margin="8,10">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="models:NavigationItem">
+                            <Button Classes="nav" Classes.active="{Binding IsActive}"
+                                    HorizontalAlignment="Stretch" Margin="0,2"
+                                    Command="{Binding Command}" CommandParameter="{Binding}">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Image Source="{Binding IconKey, Converter={StaticResource IconKey}}"
+                                           Width="{DynamicResource SidebarNavIconSize}"
+                                           Height="{DynamicResource SidebarNavIconSize}"
+                                           Stretch="Uniform" HorizontalAlignment="Center" />
+                                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center"
+                                               FontSize="{DynamicResource SidebarNavFontSize}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+
+        <!-- Горизонтальная навигация (обычная — сверху, перевёрнутая — снизу) -->
+        <Border DockPanel.Dock="{Binding NavDock}"
+                IsVisible="{Binding IsHorizontalNav}"
+                Height="{Binding NavBarHeight}"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="{Binding HorizontalNavBorder}">
+            <ItemsControl ItemsSource="{Binding NavigationItems}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Rows="1" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="models:NavigationItem">
+                        <Button Classes="bnbtn" Classes.active="{Binding IsActive}"
+                                Command="{Binding Command}" CommandParameter="{Binding}">
+                            <StackPanel Orientation="Vertical" Spacing="3" VerticalAlignment="Center">
+                                <Image Source="{Binding IconKey, Converter={StaticResource IconKey}}"
+                                       Width="{DynamicResource SidebarNavIconSize}"
+                                       Height="{DynamicResource SidebarNavIconSize}"
+                                       Stretch="Uniform" HorizontalAlignment="Center" />
+                                <TextBlock Text="{Binding Title}"
+                                           FontSize="{DynamicResource SidebarNavFontSize}"
+                                           HorizontalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Border>
+
+        <!-- Панель прогресса: над нижней навигацией, если она внизу -->
+        <Border DockPanel.Dock="Bottom" Classes="dock" IsVisible="{Binding IsBusy}">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+                <TextBlock Grid.Column="0" Text="{Binding ProgressLabel}" FontWeight="SemiBold"
+                           MaxWidth="170" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <ProgressBar Grid.Column="1" Minimum="0" Maximum="100"
+                             Value="{Binding ProgressPercent}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Classes="mono muted" Text="{Binding ProgressCount}"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="3" Classes="danger" Content="Отмена" Padding="12,0"
+                        Command="{Binding CancelCommand}" />
+            </Grid>
+        </Border>
+
+        <!-- Рабочая область -->
+        <Grid Margin="12">
+            <ContentControl Content="{Binding CurrentPage}" />
+        </Grid>
+    </DockPanel>
+</UserControl>
