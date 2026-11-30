@@ -15,6 +15,28 @@ public sealed record BackupInfo(
     string Status,
     int FileCount);
 
+/// <summary>Scope of a manual backup: selected chunk range or the entire world folder.</summary>
+public enum BackupScope
+{
+    CurrentRange,
+    WholeWorld
+}
+
+/// <summary>Read-only preview of a manual backup; no files are written while building it.</summary>
+public sealed record BackupPlan(
+    string WorldPath,
+    string WorldName,
+    BackupScope Scope,
+    IReadOnlyList<string> Files,
+    int ChunkCount,
+    int ChestCount,
+    long Bytes,
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<string> Errors)
+{
+    public bool Ok => Errors.Count == 0;
+}
+
 /// <summary>Contents of operation.json inside a backup folder.</summary>
 public sealed class OperationMetadata
 {
@@ -69,6 +91,104 @@ public sealed class BackupService
     }
 
     public DataPaths DataPaths => paths;
+
+    /// <summary>
+    /// Read-only plan for the manual backup dialog. CurrentRange reuses the .bsbuild export
+    /// selection; WholeWorld reuses the whole-world enumeration shared with WorldTransfer.
+    /// </summary>
+    public BackupPlan BuildPlan(string worldPath, BackupScope scope, ChunkSpan? span = null)
+    {
+        var errors = new List<string>();
+        var warnings = new List<string>();
+        var files = new SortedSet<string>(StringComparer.Ordinal);
+        int chunkCount = 0;
+        int chestCount = 0;
+        long bytes = 0;
+
+        string root = WorldPaths.NormalizeWorld(worldPath);
+        if (!Directory.Exists(root))
+        {
+            errors.Add("Папка мира не найдена: " + root);
+            return new BackupPlan(root, WorldPaths.WorldName(root), scope, Array.Empty<string>(),
+                0, 0, 0, warnings, errors);
+        }
+
+        try
+        {
+            if (scope == BackupScope.WholeWorld)
+            {
+                foreach (WorldFileInfo file in WorldTransfer.ListFiles(root))
+                {
+                    files.Add(file.RelativePath);
+                    bytes += file.Bytes;
+                    if (file.RelativePath.EndsWith(".chunk", StringComparison.OrdinalIgnoreCase))
+                        chunkCount++;
+                    else if (file.RelativePath.EndsWith(".chest", StringComparison.OrdinalIgnoreCase))
+                        chestCount++;
+                }
+            }
+            else
+            {
+                if (span is null)
+                {
+                    errors.Add("Для бэкапа текущего диапазона нужны координаты чанков.");
+                }
+                else
+                {
+                    BsBuildPlan export = BsBuildWriter.BuildPlan(root, span.Value);
+                    errors.AddRange(export.Errors);
+                    warnings.AddRange(export.Warnings);
+                    foreach (BsBuildEntry entry in export.Entries)
+                    {
+                        if (string.IsNullOrWhiteSpace(entry.SourcePath))
+                            continue; // signs.json is generated, not a file in the world.
+                        string? relative = WorldPaths.NormalizeRelative(
+                            Path.GetRelativePath(root, Path.GetFullPath(entry.SourcePath)));
+                        if (relative is null)
+                        {
+                            warnings.Add("Файл вне корня мира, пропущен: " + entry.SourcePath);
+                            continue;
+                        }
+                        if (!files.Add(relative))
+                            continue;
+                        bytes += new FileInfo(Path.GetFullPath(entry.SourcePath)).Length;
+                        if (entry.Kind == "chunk") chunkCount++;
+                        else if (entry.Kind == "chest") chestCount++;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            errors.Add(ex.Message);
+        }
+
+        return new BackupPlan(root, WorldPaths.WorldName(root), scope, files.ToArray(),
+            chunkCount, chestCount, bytes, warnings, errors);
+    }
+
+    /// <summary>Creates the snapshot described by a read-only plan.</summary>
+    public BackupInfo CreateBackup(BackupPlan plan, string opId, string operationType = "manual",
+        IDictionary<string, string>? parameters = null)
+    {
+        if (plan is null)
+            throw new ArgumentNullException(nameof(plan));
+        if (!plan.Ok)
+            throw new InvalidOperationException("План бэкапа отклонён: " + string.Join("; ", plan.Errors));
+
+        var effective = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["scope"] = plan.Scope.ToString()
+        };
+        if (parameters is not null)
+        {
+            foreach (KeyValuePair<string, string> pair in parameters)
+                effective[pair.Key] = pair.Value;
+        }
+
+        return CreateBackup(plan.WorldPath, opId, operationType, Array.Empty<string>(),
+            plan.Files, Array.Empty<string>(), effective);
+    }
 
     public BackupInfo CreateBackup(
         string worldPath,

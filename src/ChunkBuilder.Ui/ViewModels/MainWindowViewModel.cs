@@ -7,9 +7,8 @@ using ChunkBuilder.Services;
 namespace ChunkBuilder.ViewModels;
 
 /// <summary>
-/// Оболочка приложения в старом макете: пять разделов «Миры», «Создать», «Бэкапы»,
-/// «Импорт», «Настройки». Экраны-оболочки делегируют в Core-бэкенды; своего чтения файлов и
-/// координатной математики в UI нет.
+/// Оболочка приложения: разделы «Миры», «Создать», «Редактор», «Бэкапы», «Импорт», «Настройки».
+/// Экраны делегируют в Core-бэкенды; своего чтения файлов и координатной математики в UI нет.
 /// </summary>
 public sealed class MainWindowViewModel : ViewModelBase
 {
@@ -45,6 +44,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         ImportPage = new ImportViewModel(HomePage);
         BackupPage = new BackupViewModel(backupCore);
         CreatePage = new WorldCreatorViewModel(createCore);
+        EditorPage = new EditorViewModel(HomePage, this.services, Dialogs);
 
         HomePage.ProgressStarted += (label, total) => StartProgress(label, total);
         HomePage.ProgressChanged += (percent, current, total) => ReportProgress(percent, current, total);
@@ -78,6 +78,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         createCore.OperationCompleted += RefreshAfterOperation;
         createCore.ToastRequested += ShowToast;
         SettingsPage.OpenWorldRequested += path => SetWorldPath(path);
+        SettingsPage.ClearHistoryRequested += ConfirmClearHistoryAsync;
 
         AppServices appServices = this.services;
         appServices.Settings.SettingsChanged += _ => SetOnUiThread(RefreshAfterOperation);
@@ -99,6 +100,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         {
             worldItem,
             Item("create", "Создать", "create", CreatePage),
+            Item("editor", "Редактор", "redactor", EditorPage),
             Item("backups", "Бэкапы", "backup", BackupPage),
             Item("import", "Импорт", "import", ImportPage),
             Item("settings", "Настройки", "settings", SettingsPage)
@@ -128,12 +130,13 @@ public sealed class MainWindowViewModel : ViewModelBase
     /// <summary>Core-бэкенд операций: используется проводкой drag&amp;drop оболочки.</summary>
     public HomeViewModel HomePage { get; }
 
-    /// <summary>Экраны старого макета.</summary>
+    /// <summary>Экраны разделов.</summary>
     public WorldPickerViewModel WorldPage { get; }
     public ImportViewModel ImportPage { get; }
     public BackupViewModel BackupPage { get; }
     public SettingsViewModel SettingsPage { get; }
     public WorldCreatorViewModel CreatePage { get; }
+    public EditorViewModel EditorPage { get; }
 
     public ObservableCollection<NavigationItem> NavigationItems { get; }
     public ObservableCollection<NavigationItem> MobileTabs { get; }
@@ -272,8 +275,20 @@ public sealed class MainWindowViewModel : ViewModelBase
         backupCore.Refresh();
         SettingsPage.Refresh();
         WorldPage.RefreshContainers();
+        EditorPage.RefreshContainers();
         CreatePage.Refresh();
         OnPropertyChanged(nameof(AllowDragDrop));
+    }
+
+    /// <summary>Очистка истории недавних миров всегда идёт через общий диалог подтверждения.</summary>
+    private async void ConfirmClearHistoryAsync()
+    {
+        bool confirmed = await Dialogs.ConfirmAsync(
+            "Очистить историю",
+            "Удалить список недавних миров? Текущие настройки и папки миров не изменятся.",
+            CancellationToken.None, "Очистить", danger: true);
+        if (confirmed)
+            SettingsPage.RequestClearHistory();
     }
 
     public void StartProgress(string label, int total)

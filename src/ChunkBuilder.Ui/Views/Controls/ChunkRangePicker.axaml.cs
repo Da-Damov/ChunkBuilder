@@ -10,12 +10,12 @@ public partial class ChunkRangePicker : UserControl
     public ChunkRangePicker()
     {
         InitializeComponent();
-        WireImmediateRefresh(FromXBox, nameof(WorldPickerViewModel.FromXText));
-        WireImmediateRefresh(FromYBox, nameof(WorldPickerViewModel.FromYText));
-        WireImmediateRefresh(FromZBox, nameof(WorldPickerViewModel.FromZText));
-        WireImmediateRefresh(ToXBox, nameof(WorldPickerViewModel.ToXText));
-        WireImmediateRefresh(ToYBox, nameof(WorldPickerViewModel.ToYText));
-        WireImmediateRefresh(ToZBox, nameof(WorldPickerViewModel.ToZText));
+        WireImmediateRefresh(FromXBox, nameof(IChunkRangeEditor.FromXText));
+        WireImmediateRefresh(FromYBox, nameof(IChunkRangeEditor.FromYText));
+        WireImmediateRefresh(FromZBox, nameof(IChunkRangeEditor.FromZText));
+        WireImmediateRefresh(ToXBox, nameof(IChunkRangeEditor.ToXText));
+        WireImmediateRefresh(ToYBox, nameof(IChunkRangeEditor.ToYText));
+        WireImmediateRefresh(ToZBox, nameof(IChunkRangeEditor.ToZText));
     }
 
     private void WireImmediateRefresh(TextBox box, string propertyName)
@@ -30,28 +30,28 @@ public partial class ChunkRangePicker : UserControl
 
     private void Push(TextBox box, string propertyName)
     {
-        if (DataContext is not WorldPickerViewModel vm)
+        if (DataContext is not IChunkRangeEditor vm)
             return;
 
         string text = box.Text ?? string.Empty;
         switch (propertyName)
         {
-            case nameof(WorldPickerViewModel.FromXText):
+            case nameof(IChunkRangeEditor.FromXText):
                 if (!string.Equals(vm.FromXText, text, StringComparison.Ordinal)) vm.FromXText = text;
                 break;
-            case nameof(WorldPickerViewModel.FromYText):
+            case nameof(IChunkRangeEditor.FromYText):
                 if (!string.Equals(vm.FromYText, text, StringComparison.Ordinal)) vm.FromYText = text;
                 break;
-            case nameof(WorldPickerViewModel.FromZText):
+            case nameof(IChunkRangeEditor.FromZText):
                 if (!string.Equals(vm.FromZText, text, StringComparison.Ordinal)) vm.FromZText = text;
                 break;
-            case nameof(WorldPickerViewModel.ToXText):
+            case nameof(IChunkRangeEditor.ToXText):
                 if (!string.Equals(vm.ToXText, text, StringComparison.Ordinal)) vm.ToXText = text;
                 break;
-            case nameof(WorldPickerViewModel.ToYText):
+            case nameof(IChunkRangeEditor.ToYText):
                 if (!string.Equals(vm.ToYText, text, StringComparison.Ordinal)) vm.ToYText = text;
                 break;
-            case nameof(WorldPickerViewModel.ToZText):
+            case nameof(IChunkRangeEditor.ToZText):
                 if (!string.Equals(vm.ToZText, text, StringComparison.Ordinal)) vm.ToZText = text;
                 break;
         }

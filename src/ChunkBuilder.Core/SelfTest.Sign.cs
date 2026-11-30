@@ -436,7 +436,8 @@ public static partial class SelfTest
             new SignEntry(40, 5, 20, "inside2"),  // chunk 1,0,0
             new SignEntry(100, 5, 20, "outside"), // chunk 3,0,0
         };
-        File.WriteAllBytes(SignFile.SignPath(world.Root), SignFile.Build(signs));
+        byte[] goodSign = SignFile.Build(signs);
+        File.WriteAllBytes(SignFile.SignPath(world.Root), goodSign);
 
         if (!HudPoint.TryParse("0, 0, 0", out HudPoint from, out string err)) return err;
         if (!HudPoint.TryParse("63, 63, 31", out HudPoint to, out err)) return err;
@@ -445,6 +446,9 @@ public static partial class SelfTest
 
         CutResult cut = CutOperation.Run(world.Root, span, archive, 1, new DataPaths(data.Root), new OperationOptions());
         if (!cut.Ok) return "sign cut failed: " + string.Join("; ", cut.Errors);
+        string signCutFile = Path.Combine(archive, WorldPaths.WorldName(world.Root), "Sign");
+        if (!File.Exists(signCutFile) || !File.ReadAllBytes(signCutFile).AsSpan().SequenceEqual(goodSign))
+            return "sign cut folder lost original Sign";
 
         SignReadResult after = SignFile.ReadFile(SignFile.SignPath(world.Root));
         if (!after.CanRewrite) return "sign cut gate after";
@@ -457,8 +461,12 @@ public static partial class SelfTest
         ChunkFiles.WriteFilled(world2.Root, 0, 0, 0, 8, 3);
         byte[] badSign = MutateBad(SignFile.Build(signs));
         File.WriteAllBytes(SignFile.SignPath(world2.Root), badSign);
-        CutResult cut2 = CutOperation.Run(world2.Root, span, Path.Combine(data2.Root, "cut2.bsbuild"), 1, new DataPaths(data2.Root), new OperationOptions());
+        string archive2 = Path.Combine(data2.Root, "cut2.bsbuild");
+        CutResult cut2 = CutOperation.Run(world2.Root, span, archive2, 1, new DataPaths(data2.Root), new OperationOptions());
         if (!cut2.Ok) return "sign cut bad gate failed: " + string.Join("; ", cut2.Errors);
+        string badSignCutFile = Path.Combine(archive2, WorldPaths.WorldName(world2.Root), "Sign");
+        if (!File.Exists(badSignCutFile) || !File.ReadAllBytes(badSignCutFile).AsSpan().SequenceEqual(badSign))
+            return "sign cut bad gate rewritten Sign in Cut";
         byte[] afterBad = File.ReadAllBytes(SignFile.SignPath(world2.Root));
         if (!afterBad.AsSpan().SequenceEqual(badSign))
             return "sign cut bad gate modified sign";

@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
              xmlns:infra="using:ChunkBuilder.Infrastructure"
              x:Class="ChunkBuilder.Views.ImportView"
              x:DataType="vm:ImportViewModel">
@@ -59,11 +60,96 @@
                 </StackPanel>
             </Border>
 
-            <!-- Выбранный файл -->
+            <!-- Выбранный файл и превью архива -->
             <Border Grid.Row="1" Classes="card" IsVisible="{Binding HasFile}">
-                <Border Classes="callout ok">
-                    <TextBlock TextWrapping="Wrap" Text="{Binding FileInfoText}" />
-                </Border>
+                <StackPanel Spacing="8">
+                    <Border Classes="callout ok">
+                        <TextBlock TextWrapping="Wrap" Text="{Binding FileInfoText}" />
+                    </Border>
+
+                    <TextBlock Classes="sub" IsVisible="{Binding IsArchivePreviewBusy}"
+                               Text="Проверка архива и построение плана…" />
+
+                    <StackPanel IsVisible="{Binding HasArchivePreview}" Spacing="8">
+                        <TextBlock Classes="h2" Text="Содержимое архива" />
+                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+                              ColumnSpacing="10" RowSpacing="4">
+                            <TextBlock Grid.Row="0" Classes="sub" Text="Origin" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" Classes="mono" Text="{Binding PreviewOrigin}" />
+                            <TextBlock Grid.Row="1" Classes="sub" Text="Size" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Classes="mono" Text="{Binding PreviewSize}" />
+                            <TextBlock Grid.Row="2" Classes="sub" Text="Counts" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" TextWrapping="Wrap" Text="{Binding PreviewCounts}" />
+                            <TextBlock Grid.Row="3" Classes="sub" Text="SHA256" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" TextWrapping="Wrap" Text="{Binding PreviewSha256}" />
+                            <TextBlock Grid.Row="4" Classes="sub" Text="Файлы" />
+                            <TextBlock Grid.Row="4" Grid.Column="1" TextWrapping="Wrap" Text="{Binding PreviewFiles}" />
+                        </Grid>
+
+                        <StackPanel Spacing="6" IsVisible="{Binding HasFullSha256}">
+                            <Button Classes="ghost" HorizontalAlignment="Left" Padding="6,2"
+                                    Content="{Binding FullSha256ToggleLabel}"
+                                    Command="{Binding ToggleFullSha256Command}" />
+                            <StackPanel Spacing="4" IsVisible="{Binding IsFullSha256Visible}">
+                                <TextBlock Classes="field-label"
+                                           Text="Полные хеши файлов манифеста (можно скопировать)" />
+                                <TextBox Name="FullShaBox" Classes="mono" IsReadOnly="True"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80"
+                                         MaxHeight="240" Text="{Binding PreviewFullSha256}" />
+                                <Button Content="Копировать SHA256" Padding="12,0"
+                                        HorizontalAlignment="Left" Click="OnCopyFullSha256Click" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Classes="sub" Text="Файлы с пометкой формата" />
+                            <ItemsControl ItemsSource="{Binding PreviewFormatRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:ArchiveFilePreviewRow">
+                                        <Border Classes="rowline">
+                                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                                                <TextBlock Classes="mono" Text="{Binding Path}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           ToolTip.Tip="{Binding Path}" />
+                                                <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Format}" />
+                                                <TextBlock Grid.Column="2" Classes="mono" Text="{Binding Sha256Short}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Classes="sub" Text="Предупреждения" />
+                            <ItemsControl ItemsSource="{Binding PreviewWarnings}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4">
+                            <TextBlock Classes="sub" Text="План импорта" />
+                            <TextBox IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                     MinHeight="120" Text="{Binding PreviewPlan}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel IsVisible="{Binding !HasArchivePreview}" Spacing="4">
+                        <ItemsControl ItemsSource="{Binding PreviewErrors}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Classes="callout err" Margin="0,0,0,4">
+                                        <TextBlock TextWrapping="Wrap" Text="{Binding}" />
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
             </Border>
 
             <!-- Файл импорта -->

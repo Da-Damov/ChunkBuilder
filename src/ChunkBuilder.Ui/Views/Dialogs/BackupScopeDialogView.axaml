@@ -1,0 +1,42 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels.Dialogs"
+             x:Class="ChunkBuilder.Views.Dialogs.BackupScopeDialogView"
+             x:DataType="vm:BackupScopeDialogViewModel">
+    <StackPanel Spacing="12">
+        <TextBlock Classes="h2" Text="Создать бэкап" />
+        <TextBlock Classes="sub" TextWrapping="Wrap"
+                   Text="Выберите объём снимка. Бэкап создаётся через Core BackupService; файлы сохраняются вне папки мира." />
+        <Border Classes="callout ok">
+            <TextBlock TextWrapping="Wrap"
+                       Text="{Binding WorldName, StringFormat=Мир: {0}}" />
+        </Border>
+
+        <StackPanel Spacing="8">
+            <RadioButton GroupName="BackupScope"
+                         IsChecked="{Binding SelectedScope, Converter={StaticResource EnumToBool}, ConverterParameter=CurrentRange}">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Текущий диапазон" FontWeight="SemiBold" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="{Binding RangeText}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="{Binding RangeChunksText}" />
+                </StackPanel>
+            </RadioButton>
+
+            <RadioButton GroupName="BackupScope"
+                         IsChecked="{Binding SelectedScope, Converter={StaticResource EnumToBool}, ConverterParameter=WholeWorld}">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Весь мир" FontWeight="SemiBold" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="Все файлы мира. Подходит для ручного снимка перед крупными изменениями." />
+                </StackPanel>
+            </RadioButton>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="Отмена" Command="{Binding CancelCommand}" />
+            <Button Classes="primary" Content="Создать бэкап" Command="{Binding ConfirmCommand}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

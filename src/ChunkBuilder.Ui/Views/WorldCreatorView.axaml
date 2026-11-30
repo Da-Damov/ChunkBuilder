@@ -51,11 +51,10 @@
                     <StackPanel Spacing="6">
                         <TextBlock Classes="field-label" Text="Папка мира" />
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                            <TextBox Grid.Column="0" Text="{Binding WorldFolder}" IsReadOnly="True"
-                                     PlaceholderText="Папка выбирается пользователем" />
+                            <TextBox Grid.Column="0" Text="{Binding WorldFolder, Mode=TwoWay}"
+                                     PlaceholderText="Вставьте путь к папке мира" />
                             <Button Grid.Column="1" Content="Выбрать…" Command="{Binding PickWorldFolderCommand}" />
                         </Grid>
-                        <TextBlock Classes="sub" Text="Путь задаёт пользователь; приложение не ищет папки автоматически. SAF на Android копируется в приватный каталог." />
                         <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsAndroid}">
                             <Button Content="Архив .zip → мир" Command="{Binding ImportArchiveCommand}" />
                             <Button Content="Мир → архив .zip" Command="{Binding ExportArchiveCommand}"
@@ -66,12 +65,12 @@
                     <StackPanel Spacing="6">
                         <TextBlock Classes="field-label" Text="Имя мира" />
                         <TextBox Text="{Binding WorldName}" PlaceholderText="my_world" />
-                        <TextBlock Classes="sub" Text="При записи мета-файлов папка мира переименовывается в это имя; для шаблона имя задаёт папку копии." />
                     </StackPanel>
 
                     <StackPanel Spacing="6">
                         <TextBlock Classes="field-label" Text="Seed (seed.txt)" />
-                        <TextBox Text="{Binding Seed, Mode=TwoWay}" />
+                        <TextBox Text="{Binding Seed, Mode=TwoWay}" PlaceholderText="Оставить прежний" />
+                        <TextBlock Classes="sub" Text="Пустое поле — оставить прежний seed;" />
                     </StackPanel>
 
                     <StackPanel Spacing="6">
@@ -102,8 +101,8 @@
                         <TextBlock Classes="field-label" Text="Спавн (X, Z, Y) — как на счетчике FPS" />
                         <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="2">
                             <TextBlock Grid.Row="0" Grid.Column="0" Classes="eyebrow" Text="X" />
-                            <TextBlock Grid.Row="0" Grid.Column="1" Classes="eyebrow" Text="Z (глубина)" />
-                            <TextBlock Grid.Row="0" Grid.Column="2" Classes="eyebrow" Text="Y (высота)" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" Classes="eyebrow" Text="Z" />
+                            <TextBlock Grid.Row="0" Grid.Column="2" Classes="eyebrow" Text="Y" />
                             <NumericUpDown Grid.Row="1" Grid.Column="0" Classes="mono" Value="{Binding SpawnX}" />
                             <NumericUpDown Grid.Row="1" Grid.Column="1" Classes="mono" Value="{Binding SpawnY}" />
                             <NumericUpDown Grid.Row="1" Grid.Column="2" Classes="mono" Value="{Binding SpawnZ}" />
@@ -113,7 +112,6 @@
                             <Button Content="Взять из last.pos" Command="{Binding UseCurrentSpawnCommand}"
                                     IsEnabled="{Binding HasCurrentSpawn}" />
                         </StackPanel>
-                        <TextBlock Classes="sub" Text="HUD-координаты переводятся в мировые оси last.pos." />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Spacing="10">

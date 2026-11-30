@@ -7,4 +7,9 @@
   <PropertyGroup Condition="'$(AndroidSdkDirectory)' == '' and Exists('$(HOME)/.android-sdk')">
     <AndroidSdkDirectory>$(HOME)/.android-sdk</AndroidSdkDirectory>
   </PropertyGroup>
+  <!-- Universal APK: 32- и 64-битный ARM. Только для Android-проекта, чтобы не
+       тащить android-arm в restore у net8.0 Core/CLI. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'ChunkBuilder.Android'">
+    <RuntimeIdentifiers>android-arm;android-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
 </Project>

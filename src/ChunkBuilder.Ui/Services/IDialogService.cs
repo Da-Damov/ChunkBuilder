@@ -1,4 +1,5 @@
 using ChunkBuilder.Models;
+using ChunkBuilder.ViewModels.Dialogs;
 
 namespace ChunkBuilder.Services;
 
@@ -51,4 +52,8 @@ public interface IDialogService
     /// <summary>Показать конфликты копирования и получить политику replace/skip.</summary>
     Task<BsBuildConflictOptions> ConfirmCopyConflictsAsync(CopyConflictReport report,
         BsBuildConflictOptions current, CancellationToken ct);
+
+    /// <summary>Выбор объёма ручного бэкапа: текущий диапазон чанков или весь мир.</summary>
+    Task<BackupScopeChoice?> ConfirmBackupScopeAsync(string worldName, string rangeText, int rangeChunks,
+        CancellationToken ct);
 }

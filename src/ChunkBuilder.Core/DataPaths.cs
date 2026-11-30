@@ -13,10 +13,10 @@ public sealed class DataPaths
     public string LocksDir => Path.Combine(Root, "locks");
     public string JournalFile => Path.Combine(Root, "journal.jsonl");
 
-    /// <summary>Archives produced by cut. Always outside the game world folder.</summary>
+    /// <summary>Raw .chunk/.chest files produced by cut. Always outside the game world folder.</summary>
     public string CutDir => Path.Combine(Root, "Cut");
 
-    /// <summary>Archives produced by export. Always outside the game world folder.</summary>
+    /// <summary>.bsbuild archives produced by export. Always outside the game world folder.</summary>
     public string ExportDir => Path.Combine(Root, "Export");
 
     public DataPaths(string root)

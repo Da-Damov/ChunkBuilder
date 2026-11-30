@@ -1540,7 +1540,8 @@ public static partial class SelfTest
 
             const byte light = 1; // SUN by default
 
-            CutPlan preview = CutOperation.BuildPlan(world.Root, span, Path.Combine(data.Root, "preview.bsbuild"), light);
+            string previewFolder = Path.Combine(data.Root, "preview-cut");
+            CutPlan preview = CutOperation.BuildPlan(world.Root, span, previewFolder, light);
             if (!preview.Ok)
                 return "cut plan: " + string.Join("; ", preview.Errors);
             if (preview.Replace!.Overwrite.Count != 4 || preview.Replace.Create.Count != 1
@@ -1553,16 +1554,26 @@ public static partial class SelfTest
                 return "cut plan still has old stage6 warning";
             if (!SameSnapshot(before, SnapshotWorld(world.Root)))
                 return "cut plan changed world";
-            if (File.Exists(Path.Combine(data.Root, "preview.bsbuild")))
-                return "cut plan wrote archive";
+            if (Directory.Exists(previewFolder))
+                return "cut plan wrote Cut folder";
+            if (!preview.Export!.Entries.All(e => !e.ArchivePath.StartsWith("chunks/", StringComparison.Ordinal)
+                                                  && !e.ArchivePath.StartsWith("chests/", StringComparison.Ordinal)))
+                return "cut plan uses archive paths";
+            BsBuildEntry? previewSign = preview.Export.Entries.SingleOrDefault(e => e.Kind == "sign");
+            if (previewSign == null || previewSign.ArchivePath != "Sign"
+                || !File.ReadAllBytes(previewSign.SourcePath).AsSpan().SequenceEqual(signBytes))
+                return "cut plan selected Sign";
+            string previewWorld = Path.Combine(previewFolder, WorldPaths.WorldName(world.Root));
+            if (!string.Equals(preview.OutPath, previewWorld, StringComparison.Ordinal))
+                return "cut plan world folder: " + preview.OutPath;
 
-            string dryArchive = Path.Combine(data.Root, "dry.bsbuild");
-            CutResult dry = CutOperation.Run(world.Root, span, dryArchive, light, paths,
+            string dryFolder = Path.Combine(data.Root, "dry-cut");
+            CutResult dry = CutOperation.Run(world.Root, span, dryFolder, light, paths,
                 new OperationOptions { DryRun = true });
             if (!dry.Ok || dry.Replace?.Status != "dry-run")
                 return "cut dry-run " + dry.Status + ": " + string.Join("; ", dry.Errors);
-            if (File.Exists(dryArchive))
-                return "cut dry-run wrote archive";
+            if (Directory.Exists(dryFolder))
+                return "cut dry-run wrote Cut folder";
             if (!SameSnapshot(before, SnapshotWorld(world.Root)))
                 return "cut dry-run changed world";
             if (File.Exists(paths.JournalFile))
@@ -1572,47 +1583,53 @@ public static partial class SelfTest
             if (HasTempFiles(world.Root))
                 return "cut dry-run tmpwrite";
 
-            // Phase A failure: a file where the archive directory should be.
+            // Phase A failure: a file where the Cut folder should be.
             string blocker = Path.Combine(data.Root, "not-a-dir");
             File.WriteAllText(blocker, "x");
-            CutResult failed = CutOperation.Run(world.Root, span, Path.Combine(blocker, "cut.bsbuild"), light,
+            CutResult failed = CutOperation.Run(world.Root, span, Path.Combine(blocker, "cut"), light,
                 paths, new OperationOptions());
             if (failed.Ok || failed.Replace != null || failed.Export?.Ok == true)
-                return "failed cut export accepted";
+                return "failed cut staging accepted";
             if (!SameSnapshot(before, SnapshotWorld(world.Root)))
-                return "failed cut export touched world";
+                return "failed cut staging touched world";
             if (HasTempFiles(world.Root) || HasTempFiles(data.Root))
-                return "failed cut export tmpwrite";
+                return "failed cut staging tmpwrite";
             File.Delete(blocker);
 
-            string archive = Path.Combine(data.Root, "cut.bsbuild");
-            CutResult cut = CutOperation.Run(world.Root, span, archive, light, paths, new OperationOptions());
+            string cutRoot = Path.Combine(data.Root, "cut");
+            CutResult cut = CutOperation.Run(world.Root, span, cutRoot, light, paths, new OperationOptions());
             if (!cut.Ok || cut.Status != "ok")
                 return "cut result " + cut.Status + ": " + string.Join("; ", cut.Errors);
             if (cut.Export?.Chunks != 3 || cut.Export.Chests != 1 || !cut.Export.HasSign)
-                return "cut export counts " + cut.Export?.Chunks + "/" + cut.Export?.Chests;
-            if (cut.Verify?.Ok != true || !File.Exists(archive))
-                return "cut archive not verified";
+                return "cut staging counts " + cut.Export?.Chunks + "/" + cut.Export?.Chests;
+            if (cut.Verify?.Ok != true || !Directory.Exists(cut.ArchivePath))
+                return "cut folder not verified";
+            string cutFolder = Path.Combine(cutRoot, WorldPaths.WorldName(world.Root));
+            if (!string.Equals(cut.ArchivePath, cutFolder, StringComparison.Ordinal))
+                return "cut folder world name: " + cut.ArchivePath;
             if (string.IsNullOrEmpty(cut.BackupPath))
                 return "cut has no backup";
 
-            BsBuildReadResult reread = BsBuildReader.Read(archive);
-            if (!reread.Ok)
-                return "cut archive reread: " + string.Join("; ", reread.Errors);
-            foreach (KeyValuePair<string, byte[]> pair in originals)
+            var stagedExpected = new Dictionary<string, byte[]>(originals, StringComparer.Ordinal)
             {
-                string archivePath = "chunks/" + pair.Key;
-                if (!reread.Archive!.Bytes.TryGetValue(archivePath, out byte[]? packed)
-                    || !packed.AsSpan().SequenceEqual(pair.Value))
-                    return "cut archive lost original bytes " + archivePath;
+                ["0_0_0/40_5_40.chest"] = insideChest,
+                ["Sign"] = signBytes
+            };
+            int stagedFiles = 0;
+            foreach (string file in Directory.EnumerateFiles(cutFolder, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(cutFolder, file).Replace('\\', '/');
+                if (!stagedExpected.TryGetValue(relative, out byte[]? expected))
+                    return "unexpected file in Cut folder: " + relative;
+                if (!File.ReadAllBytes(file).AsSpan().SequenceEqual(expected))
+                    return "Cut folder lost original bytes " + relative;
+                stagedFiles++;
             }
 
-            if (!reread.Archive!.Bytes.TryGetValue("chests/0_0_0/40_5_40.chest", out byte[]? packedChest)
-                || !packedChest.AsSpan().SequenceEqual(insideChest))
-                return "cut archive lost original chest";
-            if (!reread.Archive.Bytes.TryGetValue("Sign", out byte[]? packedSign)
-                || !packedSign.AsSpan().SequenceEqual(signBytes))
-                return "cut archive lost Sign";
+            if (stagedFiles != stagedExpected.Count)
+                return "Cut folder file count " + stagedFiles;
+            if (Directory.EnumerateFiles(cutFolder, "*.bsbuild", SearchOption.AllDirectories).Any())
+                return "cut wrote .bsbuild into Cut folder";
 
             byte[] air = ChunkFiles.CreatePayload(1, light);
             foreach ((int cx, int cy, int cz) in span.Enumerate())
@@ -1660,26 +1677,18 @@ public static partial class SelfTest
             if (!metadata.Create.Contains("0_0_0/1_0_1.chunk", StringComparer.Ordinal))
                 return "cut operation.json misses air chunk create";
 
-            // Import the saved archive back at offset 0: chunks/chests return.
-            // signs.json merges entries by dedup (skip existing coords); cleaned inside sign can be restored.
-            OperationPlan importPlan = BsBuildImporter.BuildPlan(world.Root, reread.Archive!);
-            if (importPlan.Errors.Count > 0)
-                return "cut import back plan: " + string.Join("; ", importPlan.Errors);
-            OperationResult imported = new OperationRunner(paths).Run(importPlan, new OperationOptions());
-            if (imported.Status != "ok")
-                return "cut import back " + imported.Status + " " + imported.Written;
-            foreach (KeyValuePair<string, byte[]> pair in originals)
+            // The Cut folder is usable without .bsbuild: copying its files back restores the
+            // chunk/chest bytes and the pre-cut Sign.
+            using TestWorld restoredFromCut = TestWorld.Create("cut-back");
+            foreach (KeyValuePair<string, byte[]> pair in stagedExpected)
             {
-                string file = Path.Combine(world.Root, pair.Key.Replace('/', Path.DirectorySeparatorChar));
-                if (!File.ReadAllBytes(file).AsSpan().SequenceEqual(pair.Value))
-                    return "cut import back bytes " + pair.Key;
+                string source = Path.Combine(cutFolder, pair.Key.Replace('/', Path.DirectorySeparatorChar));
+                string destination = Path.Combine(restoredFromCut.Root, pair.Key.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(source, destination);
+                if (!File.ReadAllBytes(destination).AsSpan().SequenceEqual(pair.Value))
+                    return "cut copy back bytes " + pair.Key;
             }
-
-            if (!File.ReadAllBytes(chestInside).AsSpan().SequenceEqual(insideChest))
-                return "cut import back chest";
-            SignReadResult afterImportBack = SignFile.ReadFile(signPath);
-            if (!afterImportBack.CanRewrite || !afterImportBack.Signs.Any(s => s.Text == "inside"))
-                return "cut import back sign merge";
 
             // Restore of the pre-phase-B backup returns chunks and chests, including Sign.
             RestoreResult restored = new RestoreService(paths).Restore(cut.BackupPath, new OperationOptions());

@@ -4,6 +4,7 @@ using System.Windows.Input;
 using Avalonia.Threading;
 using ChunkBuilder.Models;
 using ChunkBuilder.Services;
+using ChunkBuilder.ViewModels.Dialogs;
 using JournalModule = ChunkBuilder.Journal;
 
 namespace ChunkBuilder.ViewModels;
@@ -134,26 +135,48 @@ public sealed class BackupsViewModel : ViewModelBase
         IsBusy = true;
         try
         {
-            BsBuildPlan plan = await Task.Run(() => BsBuildWriter.BuildPlan(worldPath, spanProvider()));
+            ChunkSpan span = spanProvider();
+            string worldName = WorldPaths.WorldName(worldPath);
+            string rangeText = string.Format(CultureInfo.GetCultureInfo("ru-RU"),
+                "HUD ({0}, {1}, {2}) .. ({3}, {4}, {5})",
+                span.OriginX, span.OriginZ, span.OriginY,
+                span.LastX, span.LastZ, span.LastY);
+            BackupScopeChoice? choice = await dialogs.ConfirmBackupScopeAsync(
+                worldName, rangeText, checked((int)Math.Min(int.MaxValue, span.Count)), CancellationToken.None);
+            if (choice is null)
+            {
+                Status = "Создание бэкапа отменено.";
+                return;
+            }
+
+            BackupScope scope = choice == BackupScopeChoice.WholeWorld
+                ? BackupScope.WholeWorld
+                : BackupScope.CurrentRange;
+
+            BackupPlan plan = await Task.Run(() => services.Backups.BuildPlan(worldPath, scope, span));
             if (!plan.Ok)
             {
                 Status = "Не удалось построить план бэкапа: " + string.Join("; ", plan.Errors);
                 return;
             }
 
-            IReadOnlyList<string> relative = plan.Entries
-                .Select(entry => ArchiveToWorldPath(entry.ArchivePath))
-                .Where(path => path.Length > 0)
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-
             string opId = "manual-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-            BackupInfo info = await Task.Run(() => services.Backups.CreateBackup(
-                worldPath, opId, "manual", Array.Empty<string>(), relative, Array.Empty<string>()));
-            services.Backups.UpdateResult(info.BackupPath, "ok", info.FileCount, 0, 0,
-                new List<string>(), new List<string>());
+            var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["scope"] = scope.ToString()
+            };
+            if (scope == BackupScope.CurrentRange)
+            {
+                parameters["rangeHudFrom"] = $"{span.OriginX},{span.OriginZ},{span.OriginY}";
+                parameters["rangeHudTo"] = $"{span.LastX},{span.LastZ},{span.LastY}";
+            }
 
-            Status = "Бэкап создан: " + info.BackupPath;
+            BackupInfo info = await Task.Run(() => services.Backups.CreateBackup(plan, opId, "manual", parameters));
+            services.Backups.UpdateResult(info.BackupPath, "ok", info.FileCount, 0, 0,
+                new List<string>(), new List<string>(plan.Warnings));
+
+            Status = (scope == BackupScope.WholeWorld ? "Бэкап всего мира создан: " : "Бэкап диапазона создан: ")
+                + info.BackupPath;
             Refresh();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -215,14 +238,5 @@ public sealed class BackupsViewModel : ViewModelBase
         OperationJson = services.Backups.ReadOperationJson(backup.BackupPath);
     }
 
-    private static string ArchiveToWorldPath(string archivePath)
-    {
-        const string chunks = "chunks/";
-        const string chests = "chests/";
-        if (archivePath.StartsWith(chunks, StringComparison.Ordinal))
-            return archivePath[chunks.Length..];
-        if (archivePath.StartsWith(chests, StringComparison.Ordinal))
-            return archivePath[chests.Length..];
-        return WorldPaths.NormalizeRelative(archivePath) ?? string.Empty;
-    }
+
 }

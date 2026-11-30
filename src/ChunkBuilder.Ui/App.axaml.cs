@@ -18,6 +18,7 @@ public partial class App : Avalonia.Application
         // Системная тема опрашивается один раз при старте; ручной выбор перекрывает её
         // до нажатия «Авто» в настройках.
         services.Theme.ApplyStartupTheme();
+        services.UiPreferences.ApplyResources();
 
         var shell = new MainWindowViewModel(services);
 

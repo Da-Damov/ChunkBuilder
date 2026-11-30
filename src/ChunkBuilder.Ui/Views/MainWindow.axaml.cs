@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using ChunkBuilder.Models;
 using ChunkBuilder.Services;
@@ -15,6 +16,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        using Stream iconStream = AssetLoader.Open(new Uri("avares://ChunkBuilder.Ui/Assets/Icon.png"));
+        Icon = new WindowIcon(iconStream);
         AvaloniaDialogService.Owner = this;
         Loaded += OnLoaded;
         KeyDown += OnKeyDown;

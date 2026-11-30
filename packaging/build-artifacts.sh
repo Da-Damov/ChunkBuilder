@@ -6,6 +6,8 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dist="$root/artifacts/dist"
 desktop="$root/src/ChunkBuilder.Desktop/ChunkBuilder.Desktop.csproj"
+desktop_icon="$root/src/ChunkBuilder.Desktop/ChunkBuilderApp.ico"
+ui_icon="$root/src/ChunkBuilder.Ui/Assets/Icon.png"
 android="$root/src/ChunkBuilder.Android/ChunkBuilder.Android.csproj"
 
 usage() {
@@ -137,6 +139,7 @@ PY
 build_linux() {
     local out="$dist/linux-x64"
     publish_desktop linux-x64 "$out" ChunkBuilderApp
+    cp "$ui_icon" "$out/ChunkBuilder.png"
 
     cat > "$out/README.txt" <<'EOF'
 ChunkBuilder — Linux x64, self-contained single-file.
@@ -144,13 +147,13 @@ ChunkBuilder — Linux x64, self-contained single-file.
 Запуск:
   ./ChunkBuilderApp
 
-Дополнительно: dotnet не требуется. Для установки ярлыка можно использовать
+Дополнительно: dotnet не требуется. Для установки ярлыка и иконки можно использовать
 packaging/linux/install-launcher.sh (ожидает билд в artifacts/dist/linux-x64).
 EOF
 
     assert_file_magic "$out/ChunkBuilderApp" '\x7fELF'
-    zip_files "$dist/ChunkBuilder-linux-x64.zip" "$out" ChunkBuilderApp README.txt
-    assert_zip_entries "$dist/ChunkBuilder-linux-x64.zip" ChunkBuilderApp README.txt
+    zip_files "$dist/ChunkBuilder-linux-x64.zip" "$out" ChunkBuilderApp ChunkBuilder.png README.txt
+    assert_zip_entries "$dist/ChunkBuilder-linux-x64.zip" ChunkBuilderApp ChunkBuilder.png README.txt
     write_checksums
     echo "Готово: $dist/ChunkBuilder-linux-x64.zip"
 }
@@ -165,9 +168,10 @@ ChunkBuilder — Windows x64, self-contained single-file.
 Запуск:
   ChunkBuilderApp.exe
 
-Дополнительно: .NET Runtime не требуется.
+Дополнительно: .NET Runtime не требуется. Иконка exe встроена в билд.
 EOF
 
+    assert_file_magic "$desktop_icon" '\x00\x00\x01\x00'
     assert_file_magic "$out/ChunkBuilderApp.exe" 'MZ'
     zip_files "$dist/ChunkBuilder-win-x64.zip" "$out" ChunkBuilderApp.exe README.txt
     assert_zip_entries "$dist/ChunkBuilder-win-x64.zip" ChunkBuilderApp.exe README.txt
@@ -190,14 +194,17 @@ build_android() {
     cat > "$out/README.txt" <<'EOF'
 ChunkBuilder — Android APK, versionCode 1, versionName 1.0.
 
-minSdkVersion 24, ABI: arm64-v8a, x86_64.
+minSdkVersion 24, targetSdkVersion 37, Universal ABI: armeabi-v7a + arm64-v8a.
 Подпись: Android Debug (CN=Android Debug) — для боковой установки,
 не для публикации в магазин. Релизный keystore не предоставлен.
 
 Установка: adb install ChunkBuilder-1.0-debug.apk
 EOF
 
-    assert_zip_contains "$out/ChunkBuilder-1.0-debug.apk" META-INF/MANIFEST.MF AndroidManifest.xml classes.dex
+    assert_zip_contains "$out/ChunkBuilder-1.0-debug.apk" \
+        META-INF/MANIFEST.MF AndroidManifest.xml classes.dex \
+        lib/armeabi-v7a/libSkiaSharp.so lib/armeabi-v7a/libmonodroid.so \
+        lib/arm64-v8a/libSkiaSharp.so lib/arm64-v8a/libmonodroid.so
     write_checksums
     echo "Готово: $out/ChunkBuilder-1.0-debug.apk"
 }

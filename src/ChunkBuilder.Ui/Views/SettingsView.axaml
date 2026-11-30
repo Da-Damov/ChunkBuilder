@@ -39,6 +39,10 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <Button Classes="ghost" Content="Очистить историю" HorizontalAlignment="Right"
+                            IsVisible="{Binding HasRecentWorlds}" IsEnabled="{Binding !IsBusy}"
+                            Foreground="{DynamicResource DangerBrush}"
+                            Command="{Binding ClearHistoryCommand}" />
                 </StackPanel>
             </Border>
 
@@ -59,6 +63,43 @@
                                 Content="Авто" HorizontalAlignment="Left"
                                 Command="{Binding ThemeAutoCommand}" />
                     </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Иконки и Шрифты" />
+                        <Border Classes="rowline" Padding="8">
+                            <StackPanel Spacing="8">
+                                <TextBlock Classes="sub" Text="Боковое меню" />
+                                <Grid ColumnDefinitions="*,120" ColumnSpacing="10">
+                                    <TextBlock Text="Размер иконок" VerticalAlignment="Center" />
+                                    <NumericUpDown Grid.Column="1" Minimum="{Binding UiSizeMinimum}" Maximum="{Binding UiSizeMaximum}" Increment="1"
+                                                   ClipValueToMinMax="True"
+                                                   Value="{Binding SidebarIconSize, Mode=TwoWay}" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,120" ColumnSpacing="10">
+                                    <TextBlock Text="Размер шрифта" VerticalAlignment="Center" />
+                                    <NumericUpDown Grid.Column="1" Minimum="{Binding UiSizeMinimum}" Maximum="{Binding UiSizeMaximum}" Increment="1"
+                                                   ClipValueToMinMax="True"
+                                                   Value="{Binding SidebarFontSize, Mode=TwoWay}" />
+                                </Grid>
+                                <TextBlock Classes="sub" Text="Пункты внутри разделов" Margin="0,4,0,0" />
+                                <Grid ColumnDefinitions="*,120" ColumnSpacing="10">
+                                    <TextBlock Text="Размер иконок" VerticalAlignment="Center" />
+                                    <NumericUpDown Grid.Column="1" Minimum="{Binding UiSizeMinimum}" Maximum="{Binding UiSizeMaximum}" Increment="1"
+                                                   ClipValueToMinMax="True"
+                                                   Value="{Binding SectionIconSize, Mode=TwoWay}" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,120" ColumnSpacing="10">
+                                    <TextBlock Text="Размер шрифта" VerticalAlignment="Center" />
+                                    <NumericUpDown Grid.Column="1" Minimum="{Binding UiSizeMinimum}" Maximum="{Binding UiSizeMaximum}" Increment="1"
+                                                   ClipValueToMinMax="True"
+                                                   Value="{Binding SectionFontSize, Mode=TwoWay}" />
+                                </Grid>
+                                <Button Classes="ghost" Content="Сбросить размеры"
+                                        HorizontalAlignment="Left" Command="{Binding ResetUiSizesCommand}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
                     <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="34"
                                 IsVisible="{Binding IsDesktop}">
                         <CheckBox Classes="switch" IsChecked="{Binding DragDropEnabled}" />

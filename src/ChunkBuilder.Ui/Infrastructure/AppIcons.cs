@@ -19,6 +19,7 @@ public static class AppIcons
     public static IImage Folder => Get("folder");
     public static IImage Import => Get("import");
     public static IImage Pin => Get("pin");
+    public static IImage Redactor => Get("redactor");
     public static IImage Settings => Get("settings");
     public static IImage Sign => Get("sign");
     public static IImage Upload => Get("upload");

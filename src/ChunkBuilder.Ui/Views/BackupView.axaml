@@ -23,6 +23,7 @@
                             </StackPanel>
                         </Button>
                     </StackPanel>
+                    <TextBlock Classes="sub" Text="{Binding Status}" TextWrapping="Wrap" />
                     <Grid ColumnDefinitions="1.4*,1.1*,1.4*,0.8*,Auto" ColumnSpacing="6" Margin="6,0,6,0">
                         <TextBlock Grid.Column="0" Classes="th" Text="МИР" />
                         <TextBlock Grid.Column="1" Classes="th" Text="ДАТА" />
@@ -42,15 +43,25 @@
                                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="3" Text="{Binding SizeBytes, Converter={StaticResource FileSizeConverter}}"
                                                    VerticalAlignment="Center" />
-                                        <Button Grid.Column="4" Content="Восстановить" Padding="12,0"
-                                                HorizontalAlignment="Right"
-                                                Command="{Binding #BackupList.DataContext.RestoreCommand}"
-                                                CommandParameter="{Binding}" />
+                                        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6"
+                                                    HorizontalAlignment="Right">
+                                            <Button Content="Восстановить" Padding="12,0"
+                                                    Command="{Binding #BackupList.DataContext.RestoreCommand}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Classes="ghost" Content="JSON" Padding="10,0"
+                                                    Command="{Binding #BackupList.DataContext.ViewJsonCommand}"
+                                                    CommandParameter="{Binding}" />
+                                        </StackPanel>
                                     </Grid>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <StackPanel Spacing="4" Margin="6,6,6,0">
+                        <TextBlock Classes="field-label" Text="operation.json" />
+                        <TextBox Classes="mono" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                 MinHeight="90" MaxHeight="220" Text="{Binding OperationJson}" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

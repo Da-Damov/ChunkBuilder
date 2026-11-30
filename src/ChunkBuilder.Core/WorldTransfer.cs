@@ -5,6 +5,9 @@ namespace ChunkBuilder;
 /// <summary>Counts for one whole-world zip transfer (bytes are uncompressed file bytes).</summary>
 public sealed record WorldTransferResult(string WorldPath, int Files, long Bytes);
 
+/// <summary>One world file as seen by whole-world enumeration; paths are world-relative with '/'.</summary>
+public sealed record WorldFileInfo(string FullPath, string RelativePath, long Bytes);
+
 /// <summary>
 /// Whole-world pack/unpack through Stream. No SAF TryGetLocalPath(): Android UI copies the
 /// world into a private directory with UnpackFromStream, Core works with that ordinary path,
@@ -17,20 +20,17 @@ public static class WorldTransfer
     public const int MaxChunks = BsBuildReader.MaxChunks;
     public const long MaxUnpackedBytes = BsBuildWriter.MaxUnpackedBytes;
 
-    /// <summary>Reads a world folder into a zip stream. The caller owns the stream.</summary>
-    public static WorldTransferResult PackToStream(string worldRoot, Stream destination,
-        IProgress<OperationProgress>? progress = null, CancellationToken ct = default)
+    /// <summary>
+    /// Read-only enumeration of every world file with the same safety checks and limits as
+    /// PackToStream. Used by whole-world backups so UI never enumerates the world itself.
+    /// </summary>
+    public static IReadOnlyList<WorldFileInfo> ListFiles(string worldRoot, CancellationToken ct = default)
     {
-        if (destination is null)
-            throw new ArgumentNullException(nameof(destination));
-        if (!destination.CanWrite)
-            throw new ArgumentException("Поток недоступен для записи.", nameof(destination));
-
         string root = WorldPaths.NormalizeWorld(worldRoot);
         if (!Directory.Exists(root))
             throw new DirectoryNotFoundException("Папка мира не найдена: " + root);
 
-        var files = new List<(string Full, string Relative)>();
+        var files = new List<WorldFileInfo>();
         long total = 0;
         int chunkCount = 0;
         foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
@@ -53,32 +53,46 @@ public static class WorldTransfer
             total += length;
             if (relative.EndsWith(".chunk", StringComparison.OrdinalIgnoreCase))
                 chunkCount++;
-            files.Add((full, relative));
+            files.Add(new WorldFileInfo(full, relative, length));
         }
 
         if (files.Count > MaxEntries || chunkCount > MaxChunks)
             throw new InvalidOperationException("Слишком много файлов или чанков в мире: "
                                                 + files.Count + "/" + chunkCount + ".");
 
-        files.Sort((a, b) => string.Compare(a.Relative, b.Relative, StringComparison.Ordinal));
+        files.Sort((a, b) => string.CompareOrdinal(a.RelativePath, b.RelativePath));
+        return files;
+    }
+
+    /// <summary>Reads a world folder into a zip stream. The caller owns the stream.</summary>
+    public static WorldTransferResult PackToStream(string worldRoot, Stream destination,
+        IProgress<OperationProgress>? progress = null, CancellationToken ct = default)
+    {
+        if (destination is null)
+            throw new ArgumentNullException(nameof(destination));
+        if (!destination.CanWrite)
+            throw new ArgumentException("Поток недоступен для записи.", nameof(destination));
+
+        IReadOnlyList<WorldFileInfo> files = ListFiles(worldRoot, ct);
         progress?.Report(new OperationProgress(files.Count, 0, ""));
 
         using var zip = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
         int done = 0;
-        foreach ((string full, string relative) in files)
+        foreach (WorldFileInfo file in files)
         {
             ct.ThrowIfCancellationRequested();
-            progress?.Report(new OperationProgress(files.Count, done, relative));
+            progress?.Report(new OperationProgress(files.Count, done, file.RelativePath));
 
-            ZipArchiveEntry entry = zip.CreateEntry(relative, CompressionLevel.Optimal);
-            using Stream input = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read);
+            ZipArchiveEntry entry = zip.CreateEntry(file.RelativePath, CompressionLevel.Optimal);
+            using Stream input = new FileStream(file.FullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
             using Stream output = entry.Open();
             input.CopyTo(output);
             done++;
         }
 
         progress?.Report(new OperationProgress(files.Count, done, ""));
-        return new WorldTransferResult(root, done, total);
+        return new WorldTransferResult(WorldPaths.NormalizeWorld(worldRoot), done,
+            files.Sum(f => f.Bytes));
     }
 
     /// <summary>

@@ -19,12 +19,17 @@ public sealed class SettingsViewModel : ViewModelBase
     private string defaultChestConflict = "skip";
     private string language = "ru";
     private bool dragDropEnabled = true;
+    private decimal? sidebarIconSize = (decimal)UiPreferencesService.DefaultSidebarIconSize;
+    private decimal? sidebarFontSize = (decimal)UiPreferencesService.DefaultSidebarFontSize;
+    private decimal? sectionIconSize = (decimal)UiPreferencesService.DefaultSectionIconSize;
+    private decimal? sectionFontSize = (decimal)UiPreferencesService.DefaultSectionFontSize;
 
     public SettingsViewModel(AppServices services)
     {
         this.services = services;
 
-        ClearHistoryCommand = new RelayCommand(ClearHistory);
+        // Подтверждение живёт в оболочке: здесь только запрос, не диалог и не бизнес-логика.
+        ClearHistoryCommand = new RelayCommand(() => ClearHistoryRequested?.Invoke(), () => !isBusy);
         RemoveRecentCommand = new RelayCommand<RecentWorldRow?>(RemoveRecent, row => row is not null);
         TogglePinCommand = new RelayCommand<RecentWorldRow?>(TogglePin, row => row is not null);
         OpenWorldCommand = new RelayCommand<RecentWorldRow?>(row =>
@@ -33,6 +38,13 @@ public sealed class SettingsViewModel : ViewModelBase
         }, row => row is not null);
         PickBackupDirectoryCommand = new RelayCommand(() => BackupDirectoryPickRequested?.Invoke());
         ThemeAutoCommand = new RelayCommand(services.Theme.UseAuto);
+        ResetUiSizesCommand = new RelayCommand(() =>
+        {
+            SidebarIconSize = (decimal)UiPreferencesService.DefaultSidebarIconSize;
+            SidebarFontSize = (decimal)UiPreferencesService.DefaultSidebarFontSize;
+            SectionIconSize = (decimal)UiPreferencesService.DefaultSectionIconSize;
+            SectionFontSize = (decimal)UiPreferencesService.DefaultSectionFontSize;
+        });
 
         DefaultCollisions = Enum.GetValues<CollisionPolicy>().ToList();
         DefaultChestCollisions = new[] { CollisionPolicy.Skip, CollisionPolicy.Overwrite };
@@ -50,6 +62,8 @@ public sealed class SettingsViewModel : ViewModelBase
     public event Action? BackupDirectoryPickRequested;
     public event Action<string?>? BackupRootChanged;
     public event Action<string>? OpenWorldRequested;
+    /// <summary>Оболочка спрашивает подтверждение и затем вызывает RequestClearHistory().</summary>
+    public event Action? ClearHistoryRequested;
 
     public ObservableCollection<RecentWorldRow> RecentWorlds { get; } = new();
 
@@ -59,6 +73,7 @@ public sealed class SettingsViewModel : ViewModelBase
     public ICommand OpenWorldCommand { get; }
     public ICommand PickBackupDirectoryCommand { get; }
     public ICommand ThemeAutoCommand { get; }
+    public ICommand ResetUiSizesCommand { get; }
 
     public IReadOnlyList<CollisionPolicy> DefaultCollisions { get; }
     public IReadOnlyList<CollisionPolicy> DefaultChestCollisions { get; }
@@ -143,10 +158,43 @@ public sealed class SettingsViewModel : ViewModelBase
         set => SetProperty(ref dragDropEnabled, value);
     }
 
+    /// <summary>Границы NumericUpDown задаются здесь, чтобы не дублировать их в XAML.</summary>
+    public decimal UiSizeMinimum => (decimal)UiPreferencesService.MinSize;
+    public decimal UiSizeMaximum => (decimal)UiPreferencesService.MaxSize;
+
+    public decimal? SidebarIconSize
+    {
+        get => sidebarIconSize;
+        set => SetUiSize(ref sidebarIconSize, value, nameof(SidebarIconSize));
+    }
+
+    public decimal? SidebarFontSize
+    {
+        get => sidebarFontSize;
+        set => SetUiSize(ref sidebarFontSize, value, nameof(SidebarFontSize));
+    }
+
+    public decimal? SectionIconSize
+    {
+        get => sectionIconSize;
+        set => SetUiSize(ref sectionIconSize, value, nameof(SectionIconSize));
+    }
+
+    public decimal? SectionFontSize
+    {
+        get => sectionFontSize;
+        set => SetUiSize(ref sectionFontSize, value, nameof(SectionFontSize));
+    }
+
     public bool IsBusy
     {
         get => isBusy;
-        private set => SetProperty(ref isBusy, value);
+        private set
+        {
+            if (!SetProperty(ref isBusy, value))
+                return;
+            ((RelayCommand)ClearHistoryCommand).NotifyCanExecuteChanged();
+        }
     }
 
     public void Refresh()
@@ -160,6 +208,14 @@ public sealed class SettingsViewModel : ViewModelBase
         defaultChestConflict = current.DefaultChestConflict;
         OnPropertyChanged(nameof(DefaultChestCollision));
         Language = current.Language;
+        sidebarIconSize = (decimal?)services.UiPreferences.SidebarIconSize;
+        sidebarFontSize = (decimal?)services.UiPreferences.SidebarFontSize;
+        sectionIconSize = (decimal?)services.UiPreferences.SectionIconSize;
+        sectionFontSize = (decimal?)services.UiPreferences.SectionFontSize;
+        OnPropertyChanged(nameof(SidebarIconSize));
+        OnPropertyChanged(nameof(SidebarFontSize));
+        OnPropertyChanged(nameof(SectionIconSize));
+        OnPropertyChanged(nameof(SectionFontSize));
         suppressEvents = false;
         OnPropertyChanged(nameof(IsDarkTheme));
         OnPropertyChanged(nameof(IsAutoTheme));
@@ -200,7 +256,8 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    private void ClearHistory()
+    /// <summary>Вызывается оболочкой только после подтверждения.</summary>
+    public void RequestClearHistory()
     {
         IsBusy = true;
         try
@@ -227,5 +284,36 @@ public sealed class SettingsViewModel : ViewModelBase
         if (row is not null)
             row.IsPinned = !row.IsPinned;
     }
+
+    private void ApplyUiPreferences()
+    {
+        if (suppressEvents)
+            return;
+        services.UiPreferences.Update(
+            (double)(sidebarIconSize ?? (decimal)UiPreferencesService.DefaultSidebarIconSize),
+            (double)(sidebarFontSize ?? (decimal)UiPreferencesService.DefaultSidebarFontSize),
+            (double)(sectionIconSize ?? (decimal)UiPreferencesService.DefaultSectionIconSize),
+            (double)(sectionFontSize ?? (decimal)UiPreferencesService.DefaultSectionFontSize));
+    }
+
+    /// <summary>
+    /// NumericUpDown.Value — decimal?; пустой ввод приходит как null. Возвращаем предыдущее
+    /// значение обратно в контрол, чтобы поле не оставалось пустым и не падало приведение.
+    /// </summary>
+    private void SetUiSize(ref decimal? field, decimal? value, string propertyName)
+    {
+        decimal fallback = field ?? (decimal)UiPreferencesService.DefaultSidebarFontSize;
+        decimal next = NormalizeUiSize(value ?? fallback);
+        bool changed = SetProperty(ref field, (decimal?)next, propertyName);
+        if (!changed && value is null)
+            OnPropertyChanged(propertyName);
+        if (changed)
+            ApplyUiPreferences();
+    }
+
+    private static decimal NormalizeUiSize(decimal value)
+        => Math.Clamp(decimal.Round(value),
+            (decimal)UiPreferencesService.MinSize,
+            (decimal)UiPreferencesService.MaxSize);
 
 }

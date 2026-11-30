@@ -35,6 +35,10 @@ public sealed class HomeViewModel : ViewModelBase
     private string importPath = string.Empty;
     private bool isBusy;
     private CutMode selectedCutMode = CutMode.Delete;
+    private readonly ImportArchivePreviewService importPreviewService = new();
+    private ImportArchiveResult? importArchive;
+    private bool isArchivePreviewBusy;
+    private int importPreviewVersion;
 
     private static readonly ushort[] DesignBlockIds =
     {
@@ -202,9 +206,22 @@ public sealed class HomeViewModel : ViewModelBase
                 return resolved;
             string def = WorldArtifactPaths.Resolve(services.DataPaths, null, null, worldPath,
                 selectedOperation == OperationType.Cut);
+            if (selectedOperation == OperationType.Cut && !string.IsNullOrWhiteSpace(worldPath))
+            {
+                try
+                {
+                    def = WorldArtifactPaths.FreeCutWorldFolder(def, worldPath);
+                }
+                catch (ArgumentException)
+                {
+                    // The plan reports the invalid world name; the hint keeps the Cut root.
+                }
+            }
             return string.IsNullOrWhiteSpace(exportFileName)
                 ? $"По умолчанию: {def}"
-                : $"Архив: {resolved}";
+                : selectedOperation == OperationType.Cut
+                    ? $"Папка Cut: {resolved}"
+                    : $"Архив: {resolved}";
         }
     }
 
@@ -222,6 +239,7 @@ public sealed class HomeViewModel : ViewModelBase
             if (SetProperty(ref worldPath, next))
             {
                 OnPropertyChanged(nameof(HasWorld));
+                RebuildArchivePlan();
                 RefreshPlan();
             }
         }
@@ -299,6 +317,7 @@ public sealed class HomeViewModel : ViewModelBase
     public bool IsAir => selectedBlock.Id == 1;
     public string DataLabel => IsAir ? "Освещение" : "Data (0–255)";
     public byte EffectiveData => IsAir ? selectedLight.Data : (byte)dataValue;
+    private byte EffectiveCutLight => selectedCutMode == CutMode.Air ? selectedLight.Data : CutOperation.DefaultLight;
 
     public AirLightMode LightMode => selectedLight.Data switch
     {
@@ -362,6 +381,20 @@ public sealed class HomeViewModel : ViewModelBase
 
     public bool HasImportFile => importFileName.Length > 0 || importBytes is not null;
 
+    /// <summary>Превью архива строится до подтверждения операции, записи на диск нет.</summary>
+    public bool HasArchivePreview => importArchive is not null && importArchive.Ok;
+    public bool IsArchivePreviewBusy => isArchivePreviewBusy;
+    public ArchivePreview? ArchivePreview => importArchive?.Preview;
+    public string ArchiveSummaryText => importArchive?.Preview.Summary ?? ImportFileName;
+    public string ArchiveCountsText => importArchive?.Preview.CountsText ?? string.Empty;
+    public string ArchiveSha256Text => importArchive?.Preview.Sha256Text ?? string.Empty;
+    public string ArchiveFilesText => importArchive?.Preview.FilesText ?? string.Empty;
+    public string ArchivePlanText => importArchive?.Preview.PlanText ?? string.Empty;
+    public IReadOnlyList<ArchiveFilePreviewRow> ArchiveFormatRows =>
+        importArchive?.Preview.FormatRows ?? Array.Empty<ArchiveFilePreviewRow>();
+    public IReadOnlyList<string> ArchivePreviewErrors =>
+        importArchive?.Preview.Errors ?? Array.Empty<string>();
+
     public string TargetWorldPath
     {
         get => targetWorldPath;
@@ -373,9 +406,9 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    public int CenterX { get => centerX; set => SetProperty(ref centerX, value); }
-    public int CenterY { get => centerY; set => SetProperty(ref centerY, value); }
-    public int CenterZ { get => centerZ; set => SetProperty(ref centerZ, value); }
+    public int CenterX { get => centerX; set => SetCenter(ref centerX, value); }
+    public int CenterY { get => centerY; set => SetCenter(ref centerY, value); }
+    public int CenterZ { get => centerZ; set => SetCenter(ref centerZ, value); }
 
     private CollisionPolicy collision = CollisionPolicy.Overwrite;
 
@@ -385,7 +418,10 @@ public sealed class HomeViewModel : ViewModelBase
         set
         {
             if (SetProperty(ref collision, value))
+            {
+                RebuildArchivePlan();
                 RefreshPlan();
+            }
         }
     }
 
@@ -399,7 +435,7 @@ public sealed class HomeViewModel : ViewModelBase
         importPath = string.Empty;
         importBytes = bytes;
         OnPropertyChanged(nameof(HasImportFile));
-        RefreshPlan();
+        RequestArchivePreview();
     }
 
     public void SetImportPath(string path)
@@ -408,7 +444,90 @@ public sealed class HomeViewModel : ViewModelBase
         importPath = BlockResolver.CleanPath(path);
         ImportFileName = string.IsNullOrWhiteSpace(path) ? string.Empty : Path.GetFileName(path);
         OnPropertyChanged(nameof(HasImportFile));
+        RequestArchivePreview();
+    }
+
+    private void SetCenter(ref int field, int value)
+    {
+        if (SetProperty(ref field, value))
+            RebuildArchivePlan();
+    }
+
+    private BsBuildConflictOptions ImportConflicts() => new()
+    {
+        ChunkConflict = Collision == CollisionPolicy.Skip ? "skip" : "replace",
+        ChestConflict = "skip"
+    };
+
+    private void RequestArchivePreview()
+    {
+        int version = ++importPreviewVersion;
+        importArchive = null;
+        isArchivePreviewBusy = HasImportFile;
+        NotifyArchivePreview();
         RefreshPlan();
+        if (!HasImportFile)
+            return;
+
+        string name = ImportFileName;
+        string? path = importBytes is null ? importPath : null;
+        byte[]? bytes = importBytes;
+        string world = worldPath;
+        int cx = centerX, cy = centerY, cz = centerZ;
+        BsBuildConflictOptions conflicts = ImportConflicts();
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                return importPreviewService.Read(name, path, bytes, world, cx, cy, cz, conflicts);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                var failed = new BsBuildReadResult { SourcePath = name };
+                failed.Errors.Add(ex.Message);
+                return importPreviewService.Build(name, failed, world, cx, cy, cz, conflicts);
+            }
+        }).ContinueWith(task =>
+        {
+            ImportArchiveResult result = task.Result;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (version != importPreviewVersion)
+                    return;
+                importArchive = result.Archive is null
+                    ? result
+                    : importPreviewService.Build(result.DisplayName, result.Read, worldPath,
+                        centerX, centerY, centerZ, ImportConflicts());
+                isArchivePreviewBusy = false;
+                NotifyArchivePreview();
+                RefreshPlan();
+            });
+        });
+    }
+
+    /// <summary>Новые координаты/мир/политика меняют план, но не требуют повторного чтения архива.</summary>
+    private void RebuildArchivePlan()
+    {
+        if (importArchive?.Archive is null)
+            return;
+        importArchive = importPreviewService.Build(importArchive.DisplayName, importArchive.Read,
+            worldPath, centerX, centerY, centerZ, ImportConflicts());
+        NotifyArchivePreview();
+    }
+
+    private void NotifyArchivePreview()
+    {
+        OnPropertyChanged(nameof(HasArchivePreview));
+        OnPropertyChanged(nameof(IsArchivePreviewBusy));
+        OnPropertyChanged(nameof(ArchivePreview));
+        OnPropertyChanged(nameof(ArchiveSummaryText));
+        OnPropertyChanged(nameof(ArchiveCountsText));
+        OnPropertyChanged(nameof(ArchiveSha256Text));
+        OnPropertyChanged(nameof(ArchiveFilesText));
+        OnPropertyChanged(nameof(ArchivePlanText));
+        OnPropertyChanged(nameof(ArchiveFormatRows));
+        OnPropertyChanged(nameof(ArchivePreviewErrors));
     }
 
     public void SetExportPath(string path)
@@ -556,26 +675,28 @@ public sealed class HomeViewModel : ViewModelBase
                         PlanText = outPath;
                         return;
                     }
-                    CutPlan plan = CutOperation.BuildPlan(worldPath, span, outPath, EffectiveData, selectedCutMode);
+                    byte cutLight = EffectiveCutLight;
+                    CutPlan plan = CutOperation.BuildPlan(worldPath, span, outPath, cutLight, selectedCutMode);
                     string modeText = selectedCutMode switch
                     {
                         CutMode.Delete => "удаление чанков из мира",
                         CutMode.Copy => "копирование без изменения мира",
-                        CutMode.Air => $"замена на Air(1,{EffectiveData})",
+                        CutMode.Air => $"замена на Air(1,{cutLight})",
                         _ => "неизвестный режим"
                     };
                     PlanText = plan.Ok
-                        ? $"Вырезка: {span.Count} чанков, режим: {modeText}.\nАрхив: {outPath}\n" +
+                        ? $"Вырезка: {span.Count} чанков, режим: {modeText}.\nПапка Cut: {plan.OutPath}\n" +
                           "Бэкап создаётся перед фазой B (кроме режима Копировать).\n" +
                           PlanPreviewFormatter.FormatList("Предупреждения", plan.Warnings)
                         : "Ошибки плана:\n• " + string.Join("\n• ", plan.Errors);
                     return;
                 }
                 case OperationType.Import:
-                    PlanText = HasImportFile
-                        ? $"Импорт: {ImportFileName}. Центральный чанк HUD ({CenterX}, {CenterY}, {CenterZ}). " +
-                          "Точный план будет построен после проверки архива при запуске."
-                        : "Выберите файл .bsbuild.";
+                    PlanText = isArchivePreviewBusy
+                        ? "Проверка архива…"
+                        : importArchive is null
+                            ? "Выберите файл .bsbuild."
+                            : importArchive.Preview.PlanText;
                     return;
                 case OperationType.Copy:
                     PlanText = targetWorldPath.Length > 0
@@ -709,16 +830,17 @@ public sealed class HomeViewModel : ViewModelBase
                 string outPath = SafeResolveExportPath(cut: true);
                 if (outPath.StartsWith("Ошибка пути:", StringComparison.Ordinal))
                     return PreparedOperation.Fail(selectedOperation, OperationTitle, outPath);
-                CutPlan plan = CutOperation.BuildPlan(worldPath, span, outPath, EffectiveData, selectedCutMode);
+                byte cutLight = EffectiveCutLight;
+                CutPlan plan = CutOperation.BuildPlan(worldPath, span, outPath, cutLight, selectedCutMode);
                 string modeText = selectedCutMode switch
                 {
                     CutMode.Delete => "удаление чанков",
                     CutMode.Copy => "копирование без изменения мира",
-                    CutMode.Air => $"замена на Air(1,{EffectiveData})",
+                    CutMode.Air => $"замена на Air(1,{cutLight})",
                     _ => "неизвестный режим"
                 };
                 string preview = plan.Ok
-                    ? $"Вырезка: {span.Count} чанков, режим: {modeText}.\nАрхив: {outPath}."
+                    ? $"Вырезка: {span.Count} чанков, режим: {modeText}.\nПапка Cut: {plan.OutPath}."
                     : "Ошибки плана:\n• " + string.Join("\n• ", plan.Errors);
                 return new PreparedOperation(selectedOperation, OperationTitle, null, null, plan, null, null,
                     preview, plan.Replace?.Files.Count ?? 1, new List<string>(plan.Errors), new List<string>(plan.Warnings), null)
@@ -729,36 +851,21 @@ public sealed class HomeViewModel : ViewModelBase
                 if (!HasImportFile)
                     return PreparedOperation.Fail(selectedOperation, OperationTitle, "Файл .bsbuild не выбран.");
 
-                BsBuildArchive? archive;
-                if (importBytes is not null)
-                {
-                    using var stream = new MemoryStream(importBytes, writable: false);
-                    BsBuildReadResult read = BsBuildReader.Read(stream, ImportFileName);
-                    if (!read.Ok)
-                        return PreparedOperation.Fail(selectedOperation, OperationTitle, string.Join("; ", read.Errors), read.Warnings);
-                    archive = read.Archive;
-                }
-                else
-                {
-                    BsBuildReadResult read = BsBuildReader.Read(importPath);
-                    if (!read.Ok)
-                        return PreparedOperation.Fail(selectedOperation, OperationTitle, string.Join("; ", read.Errors), read.Warnings);
-                    archive = read.Archive;
-                }
+                ImportArchiveResult result = importArchive is not null && importArchive.Ok
+                    ? importArchive
+                    : await Task.Run(() => importPreviewService.Read(
+                        ImportFileName,
+                        importBytes is null ? importPath : null,
+                        importBytes,
+                        worldPath, centerX, centerY, centerZ, ImportConflicts()), ct);
+                if (!result.Ok || result.Plan is null)
+                    return PreparedOperation.Fail(selectedOperation, OperationTitle,
+                        string.Join("; ", result.Read.Errors), result.Read.Warnings);
 
-                if (archive is null)
-                    return PreparedOperation.Fail(selectedOperation, OperationTitle, "Архив пуст.");
-
-                (int ox, int oy, int oz) = ImportOffsets(archive);
-                var conflicts = new BsBuildConflictOptions
-                {
-                    ChunkConflict = Collision == CollisionPolicy.Skip ? "skip" : "replace",
-                    ChestConflict = "skip"
-                };
-                OperationPlan plan = BsBuildImporter.BuildPlan(worldPath, archive, ox, oy, oz, conflicts);
-                string preview = $"Импорт: {ImportFileName}, {plan.ChunkCount} чанков, смещение ({ox}, {oy}, {oz}).";
-                return new PreparedOperation(selectedOperation, OperationTitle, plan, null, null, null, archive,
-                    preview, plan.ActionableCount, new List<string>(plan.Errors), new List<string>(plan.Warnings), null);
+                OperationPlan plan = result.Plan;
+                return new PreparedOperation(selectedOperation, OperationTitle, plan, null, null, null,
+                    result.Archive, result.Preview.PlanText, plan.ActionableCount,
+                    new List<string>(plan.Errors), new List<string>(plan.Warnings), null);
             }
             case OperationType.Copy:
             {
@@ -816,18 +923,6 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Смещение в чанках: центральный чанк архива совмещается с HUD-координатой пользователя.</summary>
-    private (int ox, int oy, int oz) ImportOffsets(BsBuildArchive archive)
-    {
-        int cx = ChunkFiles.ChunkIndex(centerX);
-        int cy = ChunkFiles.ChunkIndex(centerY);
-        int cz = ChunkFiles.ChunkIndex(centerZ);
-        int ax = archive.Manifest.Origin.Cx + Math.Max(0, archive.Manifest.Size.X - 1) / 2;
-        int ay = archive.Manifest.Origin.Cy + Math.Max(0, archive.Manifest.Size.Y - 1) / 2;
-        int az = archive.Manifest.Origin.Cz + Math.Max(0, archive.Manifest.Size.Z - 1) / 2;
-        return (cx - ax, cy - ay, cz - az);
-    }
-
     private OperationReportUi Execute(PreparedOperation prepared, IProgress<OperationProgress> progress, CancellationToken ct)
     {
         var options = new OperationOptions
@@ -880,7 +975,8 @@ public sealed class HomeViewModel : ViewModelBase
             case OperationType.Cut:
             {
                 string outPath = prepared.OutPath ?? SafeResolveExportPath(cut: true);
-                CutResult result = CutOperation.Run(worldPath, CurrentSpan, outPath, EffectiveData,
+                byte cutLight = prepared.CutMode == CutMode.Air ? selectedLight.Data : CutOperation.DefaultLight;
+                CutResult result = CutOperation.Run(worldPath, CurrentSpan, outPath, cutLight,
                     prepared.CutMode, services.DataPaths, options);
                 IEnumerable<string> files = (result.Export?.Files.Select(f => f.Path)
                     ?? Enumerable.Empty<string>())
