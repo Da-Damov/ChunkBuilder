@@ -107,7 +107,7 @@ public sealed class BackupsViewModel : ViewModelBase
                 info.WorldName,
                 info.CreatedUtc,
                 info.FileCount.ToString(CultureInfo.InvariantCulture) + " файлов",
-                info.FileCount,
+                GetBackupSize(info.BackupPath),
                 info.OperationType,
                 info.Status,
                 info.BackupPath));
@@ -127,6 +127,25 @@ public sealed class BackupsViewModel : ViewModelBase
             : "Бэкапов: " + Backups.Count.ToString(CultureInfo.InvariantCulture) + ".";
     }
 
+    /// <summary>Размер снимка бэкапа: сумма файлов папки снимка.</summary>
+    static long GetBackupSize(string backupPath)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(backupPath) || !Directory.Exists(backupPath))
+                return 0;
+
+            long total = 0;
+            foreach (string file in Directory.EnumerateFiles(backupPath))
+                total += new FileInfo(file).Length;
+            return total;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return 0;
+        }
+    }
+
     private async Task CreateBackupAsync()
     {
         if (worldPath.Length == 0 || isBusy)
@@ -141,19 +160,43 @@ public sealed class BackupsViewModel : ViewModelBase
                 "HUD ({0}, {1}, {2}) .. ({3}, {4}, {5})",
                 span.OriginX, span.OriginZ, span.OriginY,
                 span.LastX, span.LastZ, span.LastY);
+            BackupScopeSelection selection = new BackupScopeSelection
+            {
+                WorldPath = worldPath,
+                From = new HudPoint(span.OriginX, span.OriginZ, span.OriginY),
+                To = new HudPoint(span.LastX, span.LastZ, span.LastY)
+            };
+            List<RecentWorldRow> recents = new();
+            foreach (WorldInfo worldInfo in services.RecentWorlds.GetRecentWorlds())
+                recents.Add(new RecentWorldRow(worldInfo.Name, worldInfo.FullPath, worldInfo.LastOpenedUtc, worldInfo.Exists));
             BackupScopeChoice? choice = await dialogs.ConfirmBackupScopeAsync(
-                worldName, rangeText, checked((int)Math.Min(int.MaxValue, span.Count)), CancellationToken.None);
+                worldName, rangeText, checked((int)Math.Min(int.MaxValue, span.Count)),
+                selection, recents, worldPath, CancellationToken.None);
             if (choice is null)
             {
                 Status = "Создание бэкапа отменено.";
                 return;
             }
 
-            BackupScope scope = choice == BackupScopeChoice.WholeWorld
-                ? BackupScope.WholeWorld
-                : BackupScope.CurrentRange;
+            if (!string.IsNullOrWhiteSpace(selection.WorldPath)
+                && !string.Equals(BlockResolver.CleanPath(selection.WorldPath), BlockResolver.CleanPath(worldPath), StringComparison.Ordinal))
+            {
+                WorldPath = selection.WorldPath;
+            }
 
-            BackupPlan plan = await Task.Run(() => services.Backups.BuildPlan(worldPath, scope, span));
+            BackupScope scope = choice.Value switch
+            {
+                BackupScopeChoice.WholeWorld => BackupScope.WholeWorld,
+                BackupScopeChoice.CustomRange or BackupScopeChoice.CurrentRange => BackupScope.CurrentRange,
+                _ => BackupScope.CurrentRange
+            };
+
+            string targetWorldPath = BlockResolver.CleanPath(selection.WorldPath ?? worldPath);
+            ChunkSpan? backupSpan = scope == BackupScope.WholeWorld
+                ? null
+                : BuildSpan(selection);
+
+            BackupPlan plan = await Task.Run(() => services.Backups.BuildPlan(targetWorldPath, scope, backupSpan));
             if (!plan.Ok)
             {
                 Status = "Не удалось построить план бэкапа: " + string.Join("; ", plan.Errors);
@@ -167,8 +210,8 @@ public sealed class BackupsViewModel : ViewModelBase
             };
             if (scope == BackupScope.CurrentRange)
             {
-                parameters["rangeHudFrom"] = $"{span.OriginX},{span.OriginZ},{span.OriginY}";
-                parameters["rangeHudTo"] = $"{span.LastX},{span.LastZ},{span.LastY}";
+                parameters["rangeHudFrom"] = $"{backupSpan!.Value.OriginX},{backupSpan!.Value.OriginZ},{backupSpan!.Value.OriginY}";
+                parameters["rangeHudTo"] = $"{backupSpan!.Value.LastX},{backupSpan!.Value.LastZ},{backupSpan!.Value.LastY}";
             }
 
             BackupInfo info = await Task.Run(() => services.Backups.CreateBackup(plan, opId, "manual", parameters));
@@ -187,6 +230,14 @@ public sealed class BackupsViewModel : ViewModelBase
         {
             IsBusy = false;
         }
+    }
+
+    /// <summary>Диапазон из выбора диалога бэкапа: HUD (X, Z, Y) → Core ChunkSpan.</summary>
+    static ChunkSpan BuildSpan(BackupScopeSelection selection)
+    {
+        HudPoint from = selection.From ?? new HudPoint(0, 0, 0);
+        HudPoint to = selection.To is null || !selection.To.HasValue ? from : selection.To.Value;
+        return ChunkSpan.Between(from, to);
     }
 
     private async Task RestoreAsync(BackupRow? backup)

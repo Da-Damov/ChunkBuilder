@@ -51,14 +51,19 @@ public sealed class StatusBrushConverter : IValueConverter
         BindingOperations.DoNothing;
 }
 
-/// <summary>Размер бэкапа в МБ с русской десятичной запятой.</summary>
+/// <summary>Размер бэкапа: меньше 128 КБ — в КБ, иначе в МБ (русская локаль).</summary>
 public sealed class FileSizeConverter : IValueConverter
 {
+    const double Kilobyte = 1024d;
+    const double Megabyte = 1024d * 1024d;
+    const double KilobyteThreshold = 128d;
+
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         if (value is not long bytes) return "—";
-        double mb = bytes / 1024d / 1024d;
-        return mb.ToString("0.0", CultureInfo.GetCultureInfo("ru-RU")) + " МБ";
+        if (bytes < KilobyteThreshold * Kilobyte)
+            return (bytes / Kilobyte).ToString("0.0", CultureInfo.GetCultureInfo("ru-RU")) + " КБ";
+        return (bytes / Megabyte).ToString("0.0", CultureInfo.GetCultureInfo("ru-RU")) + " МБ";
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>

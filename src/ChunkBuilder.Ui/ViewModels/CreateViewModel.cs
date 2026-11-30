@@ -28,7 +28,8 @@ public sealed class CreateViewModel : ViewModelBase
     string existingMetaText = string.Empty;
     string metaReadError = string.Empty;
     string status = string.Empty;
-    int spawnX, spawnY = 64, spawnZ;
+    // HUD-координаты спавна по умолчанию: X=0, глубина Z=0, высота Y=64 (уровень земли).
+    int spawnX = 0, spawnY = 0, spawnZ = 64;
     string? templateSourceFolder;
     string templateDraftName = string.Empty;
     bool isTemplateDraft;
@@ -44,7 +45,7 @@ public sealed class CreateViewModel : ViewModelBase
 
         ApplyCommand = new AsyncRelayCommand(ApplyAsync, () => CanApply);
         CancelCommand = new RelayCommand(() => CancelRequested?.Invoke());
-        PickWorldFolderCommand = new RelayCommand(() => WorldFolderPickRequested?.Invoke());
+        OpenWorldPickerCommand = new RelayCommand(() => WorldPickerRequested?.Invoke(), () => !isBusy);
         ImportArchiveCommand = new AsyncRelayCommand(ImportArchiveAsync, () => !isBusy);
         ExportArchiveCommand = new AsyncRelayCommand(ExportArchiveAsync, () => !isBusy && HasWorldFolder);
         CopyTemplateCommand = new AsyncRelayCommand(CopyTemplateAsync, () => CanCopyTemplate);
@@ -59,7 +60,7 @@ public sealed class CreateViewModel : ViewModelBase
         status = "Укажите папку мира; пустой seed оставляет прежний. Затем нажмите «Записать мета-файлы».";
     }
 
-    public event Action? WorldFolderPickRequested;
+    public event Action? WorldPickerRequested;
     public event Action? CancelRequested;
     public event Action<string, int>? ProgressStarted;
     public event Action<double, int, int>? ProgressChanged;
@@ -70,7 +71,7 @@ public sealed class CreateViewModel : ViewModelBase
 
     public ICommand ApplyCommand { get; }
     public ICommand CancelCommand { get; }
-    public ICommand PickWorldFolderCommand { get; }
+    public ICommand OpenWorldPickerCommand { get; }
     public ICommand ImportArchiveCommand { get; }
     public ICommand ExportArchiveCommand { get; }
     public ICommand CopyTemplateCommand { get; }
@@ -176,6 +177,7 @@ public sealed class CreateViewModel : ViewModelBase
             ((AsyncRelayCommand)ImportArchiveCommand).NotifyCanExecuteChanged();
             ((AsyncRelayCommand)ExportArchiveCommand).NotifyCanExecuteChanged();
             ((AsyncRelayCommand)CopyTemplateCommand).NotifyCanExecuteChanged();
+            ((AsyncRelayCommand)OpenWorldPickerCommand).NotifyCanExecuteChanged();
             ((RelayCommand)UseCurrentSpawnCommand).NotifyCanExecuteChanged();
         }
     }
@@ -602,6 +604,7 @@ public sealed class CreateViewModel : ViewModelBase
             return;
         OnPropertyChanged(nameof(HasWorldFolder));
         ((AsyncRelayCommand)ExportArchiveCommand).NotifyCanExecuteChanged();
+        ((AsyncRelayCommand)OpenWorldPickerCommand).NotifyCanExecuteChanged();
         ((AsyncRelayCommand)CopyTemplateCommand).NotifyCanExecuteChanged();
         NotifyInputChanged();
         LoadMeta();

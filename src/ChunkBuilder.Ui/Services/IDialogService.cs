@@ -56,4 +56,9 @@ public interface IDialogService
     /// <summary>Выбор объёма ручного бэкапа: текущий диапазон чанков или весь мир.</summary>
     Task<BackupScopeChoice?> ConfirmBackupScopeAsync(string worldName, string rangeText, int rangeChunks,
         CancellationToken ct);
+
+    /// <summary>Выбор объёма ручного бэкапа: текущий/свой диапазон или весь мир, с миром и диапазоном из диалога.</summary>
+    Task<BackupScopeChoice?> ConfirmBackupScopeAsync(string worldName, string rangeText, int rangeChunks,
+        BackupScopeSelection? selection, IReadOnlyList<RecentWorldRow>? recents, string? currentWorldPath,
+        CancellationToken ct);
 }

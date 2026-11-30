@@ -73,7 +73,7 @@ public sealed class MainWindowViewModel : ViewModelBase
             cancellation.Cancel();
             Navigate(worldNavItem);
         };
-        createCore.WorldFolderPickRequested += () => CreateWorldFolderPickRequested?.Invoke();
+        createCore.WorldPickerRequested += () => WorldPickerRequested?.Invoke();
         createCore.ProgressStarted += (label, total) => StartProgress(label, total);
         createCore.ProgressChanged += (percent, current, total) => ReportProgress(percent, current, total);
         createCore.ProgressFinished += StopProgress;
@@ -125,7 +125,6 @@ public sealed class MainWindowViewModel : ViewModelBase
     public event Action? WorldTargetPickRequested;
     public event Action? BackupDirectoryPickRequested;
     public event Action? BackupFolderOpenRequested;
-    public event Action? CreateWorldFolderPickRequested;
 
     public IDialogService Dialogs { get; }
     public AppServices Services => services;

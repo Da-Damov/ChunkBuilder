@@ -74,7 +74,7 @@ public sealed class WorldCreatorViewModel : ViewModelBase
 
     public ICommand ApplyCommand => inner.ApplyCommand;
     public ICommand CancelCommand => inner.CancelCommand;
-    public ICommand PickWorldFolderCommand => inner.PickWorldFolderCommand;
+    public ICommand OpenWorldPickerCommand => inner.OpenWorldPickerCommand;
     public ICommand ImportArchiveCommand => inner.ImportArchiveCommand;
     public ICommand ExportArchiveCommand => inner.ExportArchiveCommand;
     public ICommand CopyTemplateCommand => inner.CopyTemplateCommand;
