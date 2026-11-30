@@ -15,8 +15,8 @@ public enum CutMode
 public sealed class CutPlan
 {
     public string WorldPath { get; init; } = "";
-    /// <summary>Destination folder for .chunk/.chest files (not a .bsbuild file).</summary>
-    public string OutPath { get; init; } = "";
+    /// <summary>Actual &lt;Cut root&gt;/&lt;world name&gt; folder with Sign and raw region files.</summary>
+    public string OutPath { get; set; } = "";
     public ChunkSpan Span { get; init; }
     public CutMode Mode { get; init; } = CutMode.Air;
     public byte Light { get; init; } = CutOperation.DefaultLight;
@@ -56,8 +56,9 @@ public sealed record CutResult
 }
 
 /// <summary>
-/// Cut = two phases. A: copy the span's .chunk and .chest files into the Cut folder with the
-/// world's region layout and prove every copied byte against the still-untouched source. B: apply
+/// Cut = two phases. A: copy Sign and the span's .chunk/.chest files into
+/// &lt;Cut root&gt;/&lt;world name&gt; with the world's layout and prove every copied byte against the
+/// still-untouched source. B: apply
 /// the chosen mode — legacy Air(1,light) replacement, delete the chunk/chest files, or copy only
 /// (no world writes). The backup is made by OperationRunner immediately before phase B and also
 /// includes Sign. Cut never writes a .bsbuild archive: export owns that.
@@ -112,6 +113,18 @@ public static class CutOperation
         if (plan.OutPath.Length == 0)
         {
             plan.Errors.Add("Не задана папка Cut.");
+            return plan;
+        }
+
+        // The caller passes the Cut root; the world name subfolder is added here so every entry
+        // point (CLI, UI, direct Core calls) gets the same Cut/<world name> layout.
+        try
+        {
+            plan.OutPath = WorldArtifactPaths.FreeCutWorldFolder(plan.OutPath, worldRoot);
+        }
+        catch (ArgumentException ex)
+        {
+            plan.Errors.Add(ex.Message);
             return plan;
         }
 
@@ -188,8 +201,8 @@ public static class CutOperation
         // Copy mode never touches the world, including Sign.
         if (mode != CutMode.Copy)
         {
-            // Sign: clean entries inside span only when round-trip gate passes. Sign is not copied
-            // to the Cut folder; it is backed up by OperationRunner before phase B.
+            // Sign: clean entries inside span only when round-trip gate passes. The original bytes
+            // are already raw-copied to Cut in phase A; OperationRunner also backs up Sign before B.
             string signPath = SignFile.SignPath(worldRoot);
             if (File.Exists(signPath))
             {

@@ -91,7 +91,7 @@ internal static class Program
         "  cut --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] [--out <dir>]\n" +
         "      [--cut-mode delete|copy|air] [--copy] [--light 0..12] [--dry-run] [--yes] [--json]\n" +
         "      [--backup-root <dir>]\n" +
-        "  # export пишет .bsbuild в <данные>/Export; cut копирует .chunk/.chest в <данные>/Cut\n" +
+        "  # export пишет .bsbuild в <данные>/Export; cut копирует Sign и .chunk/.chest в <данные>/Cut/<имя мира>\n" +
         "  # cut по умолчанию удаляет чанки; --light без --cut-mode включает legacy Air\n" +
         "  import --world <dir> --file <file.bsbuild> [--offset-cx N] [--offset-cy N] [--offset-cz N]\n" +
         "         [--chunk-conflict replace|skip] [--chest-conflict skip|replace] [--dry-run] [--yes] [--json]\n" +
@@ -671,6 +671,8 @@ internal static class Program
                 },
                 cutFolder = new
                 {
+                    path = outcome.ArchivePath,
+                    worldName = WorldPaths.WorldName(world),
                     verified = outcome.Verify?.Ok == true,
                     files = outcome.Export?.Files.Select(f => f.Path).ToList() ?? new List<string>(),
                     skipped = outcome.Export?.Skipped ?? new List<string>()
@@ -687,7 +689,7 @@ internal static class Program
         else
         {
             Console.WriteLine("Мир: " + world);
-            Console.WriteLine("Папка Cut: " + Path.GetFullPath(outPath));
+            Console.WriteLine("Папка Cut: " + outcome.ArchivePath);
             Console.WriteLine("Режим: " + mode.ToString().ToLowerInvariant());
             Console.WriteLine("Air data (light): " + light.ToString(CultureInfo.InvariantCulture));
             if (outcome.Plan?.Replace is { } plan)

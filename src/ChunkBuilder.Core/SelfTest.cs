@@ -1559,8 +1559,13 @@ public static partial class SelfTest
             if (!preview.Export!.Entries.All(e => !e.ArchivePath.StartsWith("chunks/", StringComparison.Ordinal)
                                                   && !e.ArchivePath.StartsWith("chests/", StringComparison.Ordinal)))
                 return "cut plan uses archive paths";
-            if (preview.Export.Entries.Any(e => e.Kind == "sign"))
+            BsBuildEntry? previewSign = preview.Export.Entries.SingleOrDefault(e => e.Kind == "sign");
+            if (previewSign == null || previewSign.ArchivePath != "Sign"
+                || !File.ReadAllBytes(previewSign.SourcePath).AsSpan().SequenceEqual(signBytes))
                 return "cut plan selected Sign";
+            string previewWorld = Path.Combine(previewFolder, WorldPaths.WorldName(world.Root));
+            if (!string.Equals(preview.OutPath, previewWorld, StringComparison.Ordinal))
+                return "cut plan world folder: " + preview.OutPath;
 
             string dryFolder = Path.Combine(data.Root, "dry-cut");
             CutResult dry = CutOperation.Run(world.Root, span, dryFolder, light, paths,
@@ -1591,20 +1596,24 @@ public static partial class SelfTest
                 return "failed cut staging tmpwrite";
             File.Delete(blocker);
 
-            string cutFolder = Path.Combine(data.Root, "cut");
-            CutResult cut = CutOperation.Run(world.Root, span, cutFolder, light, paths, new OperationOptions());
+            string cutRoot = Path.Combine(data.Root, "cut");
+            CutResult cut = CutOperation.Run(world.Root, span, cutRoot, light, paths, new OperationOptions());
             if (!cut.Ok || cut.Status != "ok")
                 return "cut result " + cut.Status + ": " + string.Join("; ", cut.Errors);
-            if (cut.Export?.Chunks != 3 || cut.Export.Chests != 1 || cut.Export.HasSign)
+            if (cut.Export?.Chunks != 3 || cut.Export.Chests != 1 || !cut.Export.HasSign)
                 return "cut staging counts " + cut.Export?.Chunks + "/" + cut.Export?.Chests;
-            if (cut.Verify?.Ok != true || !Directory.Exists(cutFolder))
+            if (cut.Verify?.Ok != true || !Directory.Exists(cut.ArchivePath))
                 return "cut folder not verified";
+            string cutFolder = Path.Combine(cutRoot, WorldPaths.WorldName(world.Root));
+            if (!string.Equals(cut.ArchivePath, cutFolder, StringComparison.Ordinal))
+                return "cut folder world name: " + cut.ArchivePath;
             if (string.IsNullOrEmpty(cut.BackupPath))
                 return "cut has no backup";
 
             var stagedExpected = new Dictionary<string, byte[]>(originals, StringComparer.Ordinal)
             {
-                ["0_0_0/40_5_40.chest"] = insideChest
+                ["0_0_0/40_5_40.chest"] = insideChest,
+                ["Sign"] = signBytes
             };
             int stagedFiles = 0;
             foreach (string file in Directory.EnumerateFiles(cutFolder, "*", SearchOption.AllDirectories))
@@ -1669,7 +1678,7 @@ public static partial class SelfTest
                 return "cut operation.json misses air chunk create";
 
             // The Cut folder is usable without .bsbuild: copying its files back restores the
-            // chunk/chest bytes (Sign stays in the backup, not in Cut).
+            // chunk/chest bytes and the pre-cut Sign.
             using TestWorld restoredFromCut = TestWorld.Create("cut-back");
             foreach (KeyValuePair<string, byte[]> pair in stagedExpected)
             {

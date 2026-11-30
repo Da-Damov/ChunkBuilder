@@ -24,6 +24,10 @@ public static partial class SelfTest
         if (cutFolderCheck != "ok")
             return cutFolderCheck;
 
+        string cutLayout = CheckCutWorldLayout();
+        if (cutLayout != "ok")
+            return cutLayout;
+
         string conflicts = CheckCopyConflictChoice();
         if (conflicts != "ok")
             return conflicts;
@@ -52,6 +56,9 @@ public static partial class SelfTest
         string cutNamed = WorldArtifactPaths.Resolve(paths, null, "hall", world.Root, cut: true);
         if (!string.Equals(cutNamed, paths.CutDir, StringComparison.Ordinal))
             return "cut name must not create an archive: " + cutNamed;
+        string cutWorld = WorldArtifactPaths.CutWorldFolder(cut, world.Root);
+        if (!string.Equals(cutWorld, Path.Combine(paths.CutDir, WorldPaths.WorldName(world.Root)), StringComparison.Ordinal))
+            return "cut world folder: " + cutWorld;
 
         string named = WorldArtifactPaths.Resolve(paths, null, "hall", world.Root, cut: false);
         if (!string.Equals(Path.GetFileName(named), "hall.bsbuild", StringComparison.Ordinal))
@@ -113,9 +120,17 @@ public static partial class SelfTest
         if (copy.Plan?.Replace is not { NeedsBackup: false }
             || copy.Replace == null || copy.Replace.Written != 0 || copy.Replace.Deleted != 0)
             return "cut copy mode wrote world files";
-        string copiedChunk = Path.Combine(copyFolder, "0_0_0", "0_0_0.chunk");
+        string copyWorld = Path.Combine(copyFolder, WorldPaths.WorldName(world.Root));
+        if (!string.Equals(copy.Plan?.OutPath, copyWorld, StringComparison.Ordinal)
+            || !string.Equals(copy.ArchivePath, copyWorld, StringComparison.Ordinal))
+            return "cut copy folder path: " + copy.ArchivePath;
+        string copiedChunk = Path.Combine(copyWorld, "0_0_0", "0_0_0.chunk");
         if (!File.Exists(copiedChunk) || !File.ReadAllBytes(copiedChunk).AsSpan().SequenceEqual(first))
             return "cut copy folder bytes";
+        string copiedSign = Path.Combine(copyWorld, "Sign");
+        if (!File.Exists(copiedSign) || !File.ReadAllBytes(copiedSign).AsSpan().SequenceEqual(signBytes)
+            || copy.Export?.HasSign != true)
+            return "cut copy folder Sign";
         if (Directory.EnumerateFiles(copyFolder, "*.bsbuild", SearchOption.AllDirectories).Any())
             return "cut copy wrote .bsbuild";
 
@@ -135,15 +150,17 @@ public static partial class SelfTest
         if (string.IsNullOrEmpty(deleted.BackupPath))
             return "cut delete mode has no backup";
 
-        string stagedFirst = Path.Combine(deleteFolder, "0_0_0", "0_0_0.chunk");
-        string stagedSecond = Path.Combine(deleteFolder, "0_0_0", "1_0_0.chunk");
-        string stagedChest = Path.Combine(deleteFolder, "0_0_0", "10_5_20.chest");
+        string deleteWorld = Path.Combine(deleteFolder, WorldPaths.WorldName(world.Root));
+        string stagedFirst = Path.Combine(deleteWorld, "0_0_0", "0_0_0.chunk");
+        string stagedSecond = Path.Combine(deleteWorld, "0_0_0", "1_0_0.chunk");
+        string stagedChest = Path.Combine(deleteWorld, "0_0_0", "10_5_20.chest");
         if (!File.ReadAllBytes(stagedFirst).AsSpan().SequenceEqual(first)
             || !File.ReadAllBytes(stagedSecond).AsSpan().SequenceEqual(second)
             || !File.ReadAllBytes(stagedChest).AsSpan().SequenceEqual(insideChest))
             return "cut delete folder lost original bytes";
-        if (File.Exists(Path.Combine(deleteFolder, "Sign")))
-            return "cut copied Sign into Cut folder";
+        // Cut keeps the Sign bytes from before phase B, while the world's Sign is cleaned.
+        if (!File.ReadAllBytes(Path.Combine(deleteWorld, "Sign")).AsSpan().SequenceEqual(signBytes))
+            return "cut delete folder Sign bytes";
 
         Dictionary<string, byte[]> backup = ReadZip(Path.Combine(deleted.BackupPath, "snapshot.zip"));
         if (!backup.TryGetValue("0_0_0/0_0_0.chunk", out byte[]? savedFirst)
@@ -231,8 +248,9 @@ public static partial class SelfTest
             || File.Exists(Path.Combine(world.Root, "0_0_0", "10_5_20.chest")))
             return "cut delete run left chunk/chest";
 
-        string staged = Path.Combine(archive, "0_0_0", "0_0_0.chunk");
-        string stagedChest = Path.Combine(archive, "0_0_0", "10_5_20.chest");
+        string archiveWorld = Path.Combine(archive, WorldPaths.WorldName(world.Root));
+        string staged = Path.Combine(archiveWorld, "0_0_0", "0_0_0.chunk");
+        string stagedChest = Path.Combine(archiveWorld, "0_0_0", "10_5_20.chest");
         if (!File.ReadAllBytes(staged).AsSpan().SequenceEqual(original)
             || !File.ReadAllBytes(stagedChest).AsSpan().SequenceEqual(chestBytes))
             return "cut delete run folder lost bytes";
@@ -248,9 +266,9 @@ public static partial class SelfTest
     }
 
     /// <summary>
-    /// Cut deposits raw files in world-like region folders: negative coordinates, chests,
-    /// no .bsbuild and no Sign. Repeated cut is idempotent and a Cut folder inside the world
-    /// is rejected.
+    /// Cut deposits raw files into Cut/&lt;world name&gt;: Sign plus region folders with negative
+    /// coordinates and chests, no .bsbuild. Repeated cut keeps the first folder and writes a
+    /// &lt;world name&gt;-2 sibling; a Cut folder inside the world is rejected.
     /// </summary>
     static string CheckCutFolderContract()
     {
@@ -285,23 +303,30 @@ public static partial class SelfTest
         if (!firstRun.Ok)
             return "cut folder run: " + string.Join("; ", firstRun.Errors);
 
+        string cutWorld = Path.Combine(paths.CutDir, WorldPaths.WorldName(world.Root));
+        if (!string.Equals(firstRun.ArchivePath, cutWorld, StringComparison.Ordinal)
+            || !Directory.Exists(cutWorld)
+            || Directory.EnumerateFileSystemEntries(paths.CutDir).Count() != 1)
+            return "cut world folder missing: " + firstRun.ArchivePath;
+
         string firstRelative = ChunkFiles.RegionName(-2, 0, -2) + "/" + ChunkFiles.ChunkName(-2, 0, -2);
         string secondRelative = ChunkFiles.RegionName(-1, 0, -1) + "/" + ChunkFiles.ChunkName(-1, 0, -1);
         string chestRelative = ChunkFiles.RegionName(-2, 0, -2) + "/-40_5_-40.chest";
         foreach ((string relative, byte[] expected) in new[]
                  {
-                     (firstRelative, first), (secondRelative, second), (chestRelative, chestBytes)
+                     (firstRelative, first), (secondRelative, second), (chestRelative, chestBytes),
+                     ("Sign", signBytes)
                  })
         {
-            string file = Path.Combine(paths.CutDir, relative.Replace('/', Path.DirectorySeparatorChar));
+            string file = Path.Combine(cutWorld, relative.Replace('/', Path.DirectorySeparatorChar));
             if (!File.Exists(file) || !File.ReadAllBytes(file).AsSpan().SequenceEqual(expected))
                 return "cut folder negative coordinates: " + relative;
         }
 
-        if (Directory.EnumerateFiles(paths.CutDir, "*", SearchOption.AllDirectories).Count() != 3)
+        if (Directory.EnumerateFiles(cutWorld, "*", SearchOption.AllDirectories).Count() != 4)
             return "cut folder unexpected files";
-        if (File.Exists(Path.Combine(paths.CutDir, "Sign")))
-            return "cut copied Sign";
+        if (firstRun.Export?.HasSign != true || firstRun.Export.HasSigns)
+            return "cut Sign flags";
         if (Directory.EnumerateFiles(paths.CutDir, "*.bsbuild", SearchOption.AllDirectories).Any())
             return "cut wrote .bsbuild";
         if (!SameSnapshot(worldBefore, SnapshotWorld(world.Root)))
@@ -309,11 +334,19 @@ public static partial class SelfTest
         if (!SameSnapshot(exportBefore, SnapshotWorld(paths.ExportDir)))
             return "cut changed Export folder";
 
-        Dictionary<string, byte[]> stagedBefore = SnapshotWorld(paths.CutDir);
+        Dictionary<string, byte[]> stagedBefore = SnapshotWorld(cutWorld);
         CutResult secondRun = CutOperation.Run(world.Root, span, paths.CutDir, CutOperation.DefaultLight,
             CutMode.Copy, paths, new OperationOptions());
-        if (!secondRun.Ok || !SameSnapshot(stagedBefore, SnapshotWorld(paths.CutDir)))
-            return "cut folder is not idempotent";
+        string repeatedWorld = cutWorld + "-2";
+        if (!secondRun.Ok || !string.Equals(secondRun.ArchivePath, repeatedWorld, StringComparison.Ordinal))
+            return "repeated cut folder: " + secondRun.ArchivePath;
+        if (!SameSnapshot(stagedBefore, SnapshotWorld(cutWorld)))
+            return "repeated cut changed first folder";
+        Dictionary<string, byte[]> repeated = SnapshotWorld(repeatedWorld);
+        if (!SameSnapshot(stagedBefore, repeated))
+            return "repeated cut bytes differ";
+        if (Directory.EnumerateFileSystemEntries(paths.CutDir).Count() != 2)
+            return "repeated cut root entries";
 
         // md-4 and unknown chunks are copied byte for byte with warnings, never rewritten.
         using TestWorld raw = TestWorld.Create("cut-raw");
@@ -330,9 +363,93 @@ public static partial class SelfTest
             || !rawCut.Warnings.Exists(w => w.Contains("md-4", StringComparison.Ordinal))
             || !rawCut.Warnings.Exists(w => w.Contains("неизвестный формат", StringComparison.Ordinal)))
             return "cut raw format warnings: " + string.Join("; ", rawCut.Warnings);
-        if (!File.ReadAllBytes(Path.Combine(rawFolder, "0_0_0", "0_0_0.chunk")).AsSpan().SequenceEqual(md4)
-            || !File.ReadAllBytes(Path.Combine(rawFolder, "0_0_0", "1_0_0.chunk")).AsSpan().SequenceEqual(unknown))
+        string rawWorldFolder = Path.Combine(rawFolder, WorldPaths.WorldName(raw.Root));
+        if (!File.ReadAllBytes(Path.Combine(rawWorldFolder, "0_0_0", "0_0_0.chunk")).AsSpan().SequenceEqual(md4)
+            || !File.ReadAllBytes(Path.Combine(rawWorldFolder, "0_0_0", "1_0_0.chunk")).AsSpan().SequenceEqual(unknown)
+            || File.Exists(Path.Combine(rawWorldFolder, "Sign")) || rawCut.Export?.HasSign != false)
             return "cut raw bytes changed";
+
+        return "ok";
+    }
+
+    /// <summary>
+    /// Every cut destination, including an explicit --out, is a Cut root: each world gets its own
+    /// <world name> folder with Sign and region folders. Two worlds never share a subfolder;
+    /// repeating a cut adds -2/-3 siblings instead of overwriting.
+    /// </summary>
+    static string CheckCutWorldLayout()
+    {
+        using TestWorld first = TestWorld.Create("cut-layout-first");
+        using TestWorld second = TestWorld.Create("cut-layout-second");
+        using TestWorld data = TestWorld.Create("cut-layout-data");
+        var paths = new DataPaths(data.Root);
+
+        byte[] firstChunk = ChunkFiles.CreatePayload(8, 3);
+        byte[] secondChunk = ChunkFiles.CreatePayload(9, 4);
+        byte[] firstSign = SignFile.Build(new[] { new SignEntry(10, 5, 20, "first") });
+        byte[] secondSign = SignFile.Build(new[] { new SignEntry(10, 5, 20, "second") });
+        foreach ((TestWorld world, byte[] chunk, byte[] sign) in new[]
+                 {
+                     (first, firstChunk, firstSign), (second, secondChunk, secondSign)
+                 })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(world.ChunkPath(0, 0, 0))!);
+            File.WriteAllBytes(world.ChunkPath(0, 0, 0), chunk);
+            File.WriteAllBytes(SignFile.SignPath(world.Root), sign);
+        }
+
+        string outRoot = Path.Combine(data.Root, "explicit-cut");
+        ChunkSpan span = SmallSpan();
+        CutResult firstRun = CutOperation.Run(first.Root, span, outRoot, CutOperation.DefaultLight,
+            CutMode.Copy, paths, new OperationOptions());
+        CutResult secondRun = CutOperation.Run(second.Root, span, outRoot, CutOperation.DefaultLight,
+            CutMode.Copy, paths, new OperationOptions());
+        if (!firstRun.Ok || !secondRun.Ok)
+            return "cut layout runs: " + string.Join("; ", firstRun.Errors.Concat(secondRun.Errors));
+
+        string firstFolder = Path.Combine(outRoot, WorldPaths.WorldName(first.Root));
+        string secondFolder = Path.Combine(outRoot, WorldPaths.WorldName(second.Root));
+        CutResult repeatRun = CutOperation.Run(first.Root, span, outRoot, CutOperation.DefaultLight,
+            CutMode.Copy, paths, new OperationOptions());
+        CutResult repeatRun2 = CutOperation.Run(first.Root, span, outRoot, CutOperation.DefaultLight,
+            CutMode.Copy, paths, new OperationOptions());
+        if (!repeatRun.Ok || !repeatRun2.Ok
+            || !string.Equals(repeatRun.ArchivePath, firstFolder + "-2", StringComparison.Ordinal)
+            || !string.Equals(repeatRun2.ArchivePath, firstFolder + "-3", StringComparison.Ordinal))
+            return "repeated cut folders: " + repeatRun.ArchivePath + " / " + repeatRun2.ArchivePath;
+        if (!string.Equals(firstRun.ArchivePath, firstFolder, StringComparison.Ordinal)
+            || !string.Equals(secondRun.ArchivePath, secondFolder, StringComparison.Ordinal)
+            || string.Equals(firstFolder, secondFolder, StringComparison.Ordinal))
+            return "cut layout folders: " + firstRun.ArchivePath + " / " + secondRun.ArchivePath;
+        if (Directory.EnumerateFileSystemEntries(outRoot).Count() != 4)
+            return "cut root has unexpected entries";
+
+        foreach ((string folder, byte[] chunk, byte[] sign, CutResult run) in new[]
+                 {
+                     (firstFolder, firstChunk, firstSign, firstRun),
+                     (secondFolder, secondChunk, secondSign, secondRun)
+                 })
+        {
+            string relative = "0_0_0/0_0_0.chunk";
+            string chunkPath = Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.ReadAllBytes(chunkPath).AsSpan().SequenceEqual(chunk))
+                return "cut layout chunk bytes: " + relative;
+            if (!File.ReadAllBytes(Path.Combine(folder, "Sign")).AsSpan().SequenceEqual(sign))
+                return "cut layout Sign bytes";
+            if (Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Count() != 2)
+                return "cut layout file count";
+            if (run.Export?.HasSign != true
+                || !run.Export.Files.Any(f => f.Path == "Sign")
+                || !run.Export.Files.Any(f => f.Path == relative))
+                return "cut layout report";
+            if (run.Verify?.Ok != true)
+                return "cut layout verification";
+        }
+
+        string repeatFolder = firstFolder + "-2";
+        if (!File.ReadAllBytes(Path.Combine(repeatFolder, "Sign")).AsSpan().SequenceEqual(firstSign)
+            || Directory.EnumerateFiles(repeatFolder, "*", SearchOption.AllDirectories).Count() != 2)
+            return "repeated cut folder files";
 
         return "ok";
     }

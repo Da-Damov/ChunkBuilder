@@ -202,6 +202,17 @@ public sealed class HomeViewModel : ViewModelBase
                 return resolved;
             string def = WorldArtifactPaths.Resolve(services.DataPaths, null, null, worldPath,
                 selectedOperation == OperationType.Cut);
+            if (selectedOperation == OperationType.Cut && !string.IsNullOrWhiteSpace(worldPath))
+            {
+                try
+                {
+                    def = WorldArtifactPaths.FreeCutWorldFolder(def, worldPath);
+                }
+                catch (ArgumentException)
+                {
+                    // The plan reports the invalid world name; the hint keeps the Cut root.
+                }
+            }
             return string.IsNullOrWhiteSpace(exportFileName)
                 ? $"По умолчанию: {def}"
                 : $"Архив: {resolved}";
@@ -565,7 +576,7 @@ public sealed class HomeViewModel : ViewModelBase
                         _ => "неизвестный режим"
                     };
                     PlanText = plan.Ok
-                        ? $"Вырезка: {span.Count} чанков, режим: {modeText}.\nАрхив: {outPath}\n" +
+                        ? $"Вырезка: {span.Count} чанков, режим: {modeText}.\nПапка Cut: {plan.OutPath}\n" +
                           "Бэкап создаётся перед фазой B (кроме режима Копировать).\n" +
                           PlanPreviewFormatter.FormatList("Предупреждения", plan.Warnings)
                         : "Ошибки плана:\n• " + string.Join("\n• ", plan.Errors);
@@ -718,7 +729,7 @@ public sealed class HomeViewModel : ViewModelBase
                     _ => "неизвестный режим"
                 };
                 string preview = plan.Ok
-                    ? $"Вырезка: {span.Count} чанков, режим: {modeText}.\nАрхив: {outPath}."
+                    ? $"Вырезка: {span.Count} чанков, режим: {modeText}.\nПапка Cut: {plan.OutPath}."
                     : "Ошибки плана:\n• " + string.Join("\n• ", plan.Errors);
                 return new PreparedOperation(selectedOperation, OperationTitle, null, null, plan, null, null,
                     preview, plan.Replace?.Files.Count ?? 1, new List<string>(plan.Errors), new List<string>(plan.Warnings), null)

@@ -1,8 +1,8 @@
 namespace ChunkBuilder;
 
 /// <summary>
-/// Phase A of cut: raw .chunk/.chest files copied into the Cut folder with the same
-/// region/cx_cy_cz layout as the world. No .bsbuild archive is created here — export owns that.
+/// Phase A of cut: raw Sign and .chunk/.chest files copied into &lt;Cut root&gt;/&lt;world name&gt;
+/// with the same layout as a world folder. No .bsbuild archive is created here — export owns that.
 /// The BsBuild DTOs below are reused only as neutral "selected/stored files" descriptors so the
 /// existing UI and CLI report contracts keep working; they do not describe a zip archive.
 /// </summary>
@@ -93,14 +93,27 @@ public static class CutFolder
             }
         }
 
-        if (plan.Entries.Count == 0)
+        // Sign is copied as whole raw bytes, never parsed or rewritten here. It is absent from
+        // Cut only when the world has no Sign file at all.
+        string signPath = SignFile.SignPath(worldRoot);
+        if (File.Exists(signPath))
+        {
+            plan.Entries.Add(new BsBuildEntry
+            {
+                ArchivePath = "Sign",
+                SourcePath = signPath,
+                Kind = "sign"
+            });
+        }
+
+        if (plan.Entries.Count(e => e.Kind != "sign") == 0)
             plan.Errors.Add("В области нет ни одного .chunk или .chest файла.");
 
         return plan;
     }
 
     /// <summary>
-    /// Copies every selected file into &lt;Cut&gt;/&lt;region&gt;/&lt;name&gt; atomically. A failure
+    /// Copies every selected file into &lt;Cut root&gt;/&lt;world name&gt;/&lt;rel path&gt; atomically. A failure
     /// leaves the world untouched; files already staged from an earlier run are replaced.
     /// </summary>
     public static BsBuildResult Write(BsBuildPlan plan, string outFolder, OperationOptions? options = null)
@@ -178,7 +191,7 @@ public static class CutFolder
             Status = status,
             Chunks = plan.Entries.Count(e => e.Kind == "chunk"),
             Chests = plan.Entries.Count(e => e.Kind == "chest"),
-            HasSign = false,
+            HasSign = plan.HasSign,
             HasSigns = false,
             Bytes = bytesTotal,
             Files = files,

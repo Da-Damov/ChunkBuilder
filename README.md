@@ -2,20 +2,27 @@
 Генератор чанков для игры **Block Story**, работает на Android (7.0 и выше), Windows, Linux
 
 ## Возможности
-1) Генерация чанков, заполненных какими-то блоками
-2) Экспорт/импорт построек из мира в формате **.bsproj**
-3) Перенос построек из мира в мир
-4) Генерация сундуков с лутом
-5) Бекапы
+1) Адаптивный дизайн под Андроид, боковая панель снизу
+2) Раздел Миры:
+а. Заполнение. Делает тоже самое, что и оригинал
+б. Вырезать.Три режима: Удалить (Перемещает чанки из мира в папку Cut). Копировать (Кидает в Cut копию чанков). Замещение воздухом (Заменяет чанки на воздух)
+в. Экспорт .bsbuild. Экспортирует выделенную область в формате ZIP архива в формате .bsbuild
+г. Мир → Мир. Перемещает чанки из Мира А в Мир Б
+3) Создать
+а. Свой. Изменение мета-файлов мира (имя мира, точка спавна, сид, режим игры)
+б. Шаблоны. Берет шаблоны миров из папки Template (нужно создать и закинуть туда шаблоны), позволяет менять мета-файлы и копировать измененный шаблон в любое удобное место
+4) Бэкапы. Хранит бэкапы чанков, файлов и прочего, чтобы в случае поломки, можно было легко откатиться
+5) Импорт. Импортировать постройку в мир из формата .bsbuild. Нужно указать центральный чанк для постройки
+6) Настройки. Смена темы (темная/светлая), последние миры, решение конфликтов и прочее
+7) Редактор сундуков. В разделе Миры. Можно менять содержимое сундука. Для того, чтобы сундук попал в этот список, нужно единоразово положить в него какой-то предмет и сохранить мир
+8) Редактор табличек. Можно менять текст на табличках
 
-## Сборка и запуск под Linux
-Требуется .NET SDK 11.
+Скачать с ГитХаба (там же исходники и релизные билды)
+https://github.com/Da-Damov/ChunkBuilder/releases/tag/1.0
 
 ## Сборка артефактов
 
-Headless-скрипт собирает Self-contained single-file для десктопа и APK для Android.
-Иконки приложения лежат в проектах: ICO встроен в exe, PNG используется для окна
-и Linux-лаунчера, mipmap-набор — для APK.
+Скрипты собирающие артефакты для десктопа и APK для Android:
 
 ```bash
 cd ChunkBuilder
@@ -25,36 +32,12 @@ cd ChunkBuilder
 ./packaging/build-artifacts.sh all
 ```
 
-Результат и контрольные суммы лежат в `artifacts/dist/`. `packaging/linux/install-launcher.sh`
-устанавливает `.desktop`-файл и иконку `chunkbuilder.png` в hicolor. Суммы пересчитываются после каждой сборки:
-
-```bash
-cd artifacts/dist && sha256sum -c SHA256SUMS.txt
-```
-
 ### Что нужно
 
 | Платформа | Требования | Артефакт |
 | --- | --- | --- |
-| Linux x64 | .NET SDK 11, python3 | `ChunkBuilder-linux-x64.zip` (внутри `ChunkBuilderApp`, `ChunkBuilder.png`, `README.txt`) |
+| Linux x64 | .NET SDK 11, python3 | `ChunkBuilder-linux-x64.zip` (внутри `ChunkBuilderApp`, `README.txt`) |
 | Windows x64 | .NET SDK 11, python3 | `ChunkBuilder-win-x64.zip` (внутри `ChunkBuilderApp.exe`, `README.txt`) |
-| Android (min 7.0, api 24; Universal: armeabi-v7a + arm64-v8a; target api 37) | .NET SDK 11 + workload `net11.0-android`, JDK, Android SDK (платформа `android-37`) | `android/ChunkBuilder-1.0-debug.apk` |
+| Android (min 7.0, api 24) | .NET SDK 11 + workload `net11.0-android`, JDK, Android SDK (платформа `android-37`) | `android/ChunkBuilder-1.0-debug.apk` |
 
-APK собирается с отладочной подписью Android Debug (для боковой установки, не для магазина):
-релизный keystore в проекте не определён. publishing-вызов для Android —
-`dotnet publish src/ChunkBuilder.Android/ChunkBuilder.Android.csproj -c Release -f net11.0-android`,
-после чего скрипт копирует `com.chunkbuilder.app-Signed.apk` из
-`src/ChunkBuilder.Android/bin/Release/net11.0-android/` в `artifacts/dist/android/`.
-Universal-ABI (`android-arm;android-arm64`) заданы в `Directory.Build.props`
-только для Android-проекта; на Core/CLI они не распространяются.
-
-### Проверки без игры
-
-```bash
-dotnet build ChunkBuilder.slnx -c Release
-CHUNK_EDITOR_SELFTEST=1 dotnet src/ChunkBuilder.Cli/bin/Release/net8.0/ChunkBuilder.Cli.dll
-```
-
-Скрипт дополнительно проверяет magic байтов исполняемого файла, состав zip/apk и
-пересчитывает SHA256. Запуск GUI и поведение в игре здесь не проверяются.
 
