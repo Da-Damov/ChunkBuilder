@@ -40,6 +40,13 @@ public sealed class WorldCreatorViewModel : ViewModelBase
                 OnPropertyChanged(nameof(HasCurrentSpawn));
             if (args.PropertyName == nameof(CreateViewModel.CurrentSpawnText))
                 OnPropertyChanged(nameof(CurrentSpawnText));
+            if (args.PropertyName == nameof(CreateViewModel.IsTemplateDraft))
+            {
+                OnPropertyChanged(nameof(IsTemplateDraft));
+                OnPropertyChanged(nameof(CanCopyTemplate));
+            }
+            if (args.PropertyName == nameof(CreateViewModel.TemplateDraftName))
+                OnPropertyChanged(nameof(TemplateDraftName));
         };
         inner.TemplatesChanged += ReloadTemplates;
         inner.CancelRequested += () => CancelRequested?.Invoke();
@@ -70,6 +77,7 @@ public sealed class WorldCreatorViewModel : ViewModelBase
     public ICommand PickWorldFolderCommand => inner.PickWorldFolderCommand;
     public ICommand ImportArchiveCommand => inner.ImportArchiveCommand;
     public ICommand ExportArchiveCommand => inner.ExportArchiveCommand;
+    public ICommand CopyTemplateCommand => inner.CopyTemplateCommand;
     public ICommand UseCurrentSpawnCommand => inner.UseCurrentSpawnCommand;
     public ICommand SelectModeCommand => inner.SelectModeCommand;
 
@@ -97,8 +105,16 @@ public sealed class WorldCreatorViewModel : ViewModelBase
     public bool CanApply => inner.CanApply;
     public bool IsAndroid => inner.IsAndroid;
     public bool IsDesktop => !IsAndroid;
+    public bool IsTemplateDraft => inner.IsTemplateDraft;
+    public bool CanCopyTemplate => inner.CanCopyTemplate;
+    public string TemplateDraftName => inner.TemplateDraftName;
 
-    public void SetWorldFolder(string path) => inner.SetWorldFolder(path);
+    public void SetWorldFolder(string path)
+    {
+        if (!ReferenceEquals(selectedTemplateOption, customOption))
+            SelectedTemplateOption = customOption;
+        inner.SetWorldFolder(path);
+    }
     public void Refresh() => inner.Refresh();
 
     void ReloadTemplates()
@@ -126,7 +142,17 @@ public sealed class WorldCreatorViewModel : ViewModelBase
     /// <summary>Подпись шаблона собирается из Core-полей; настройки буфера и слоя в UI не показываем.</summary>
     static string Describe(TemplateInfo template)
     {
-        string mode = string.IsNullOrWhiteSpace(template.Mode) ? "режим не задан" : "режим: " + template.Mode;
+        string label = template.Mode switch
+        {
+            "Story" => "История",
+            "Exploring" => "Творческий",
+            "Survival" => "Выживание",
+            "Hardcore" => "Хардкор",
+            _ => template.Mode
+        };
+        string mode = string.IsNullOrWhiteSpace(template.Mode)
+            ? "режим не задан"
+            : "режим: " + label;
         return string.IsNullOrWhiteSpace(template.Description)
             ? mode
             : template.Description + "\n" + mode;

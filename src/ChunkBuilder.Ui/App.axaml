@@ -63,6 +63,7 @@
             <converters:StatusBrushConverter x:Key="StatusBrushConverter" />
             <converters:FileSizeConverter x:Key="FileSizeConverter" />
             <converters:IconKeyConverter x:Key="IconKey" />
+            <converters:BlockEntryDisplayConverter x:Key="BlockEntryDisplay" />
         </ResourceDictionary>
     </Application.Resources>
 

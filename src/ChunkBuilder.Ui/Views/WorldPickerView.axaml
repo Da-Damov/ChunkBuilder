@@ -87,7 +87,7 @@
                         <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding DesignBlocks}" SelectedItem="{Binding SelectedBlock, Mode=TwoWay}">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate DataType="core:BlockEntry">
-                                    <TextBlock Text="{Binding Label}" />
+                                    <TextBlock Text="{Binding Converter={StaticResource BlockEntryDisplay}}" TextWrapping="Wrap" />
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
@@ -161,6 +161,14 @@
 
                                             <StackPanel Spacing="6" IsVisible="{Binding IsChest}">
                                                 <TextBlock Classes="sub" Text="Слоты сундука (не более 16)" />
+                                                <Grid ColumnDefinitions="28,*,80,88,Auto,Auto" ColumnSpacing="8" Margin="0,2">
+                                                    <TextBlock Grid.Column="0" Classes="eyebrow" Text="Слот" />
+                                                    <TextBlock Grid.Column="1" Classes="eyebrow" Text="Блок (Name / Type / ID)" />
+                                                    <TextBlock Grid.Column="2" Classes="eyebrow" Text="data" />
+                                                    <TextBlock Grid.Column="3" Classes="eyebrow" Text="Кол-во" />
+                                                    <TextBlock Grid.Column="4" Classes="eyebrow" Text="Действие" />
+                                                    <TextBlock Grid.Column="5" Classes="eyebrow" Text="Удалить" />
+                                                </Grid>
                                                 <ItemsControl ItemsSource="{Binding #ContainerItems.DataContext.ChestSlots}">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate DataType="models:ChestSlotDraft">
@@ -173,7 +181,7 @@
                                                                           SelectedItem="{Binding SelectedBlock, Mode=TwoWay}">
                                                                     <ComboBox.ItemTemplate>
                                                                         <DataTemplate DataType="core:BlockEntry">
-                                                                            <TextBlock Text="{Binding Label}" />
+                                                                            <TextBlock Text="{Binding Converter={StaticResource BlockEntryDisplay}}" TextWrapping="Wrap" />
                                                                         </DataTemplate>
                                                                     </ComboBox.ItemTemplate>
                                                                 </ComboBox>

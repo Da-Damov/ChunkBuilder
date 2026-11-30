@@ -236,6 +236,117 @@ public sealed class AvaloniaDialogService : IDialogService
         return root;
     }
 
+    public async Task<string?> CopyFolderToPickedDestinationAsync(string sourceFolder,
+        string suggestedName, CancellationToken ct)
+    {
+        if (!Directory.Exists(sourceFolder))
+            return null;
+
+        IStorageProvider? storage = GetStorage();
+        if (storage is not { CanOpen: true })
+            return null;
+
+        IReadOnlyList<IStorageFolder> folders = await storage.OpenFolderPickerAsync(
+            new FolderPickerOpenOptions { Title = "Папка для копирования шаблона", AllowMultiple = false });
+        if (folders.Count == 0)
+            return null;
+
+        string desired = SafeName(suggestedName);
+        if (desired.Length == 0)
+            desired = "world";
+
+        IStorageFolder parent = folders[0];
+        string? localParent = parent.TryGetLocalPath();
+        if (localParent is not null && Directory.Exists(localParent))
+        {
+            string name = FreeLocalName(localParent, desired);
+            string target = Path.Combine(localParent, name);
+            Directory.CreateDirectory(target);
+            CopyLocalTree(sourceFolder, target, ct);
+            return target;
+        }
+
+        // SAF: TryGetLocalPath() == null, поэтому пишем через IStorageFolder/IStorageFile.
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await foreach (IStorageItem item in parent.GetItemsAsync())
+            existing.Add(SafeName(item.Name));
+        string safeName = desired;
+        for (int i = 2; existing.Contains(safeName); i++)
+            safeName = desired + "-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        IStorageFolder? destination = await parent.CreateFolderAsync(safeName);
+        if (destination is null)
+            return null;
+        await CopyLocalTreeToStorageAsync(sourceFolder, destination, ct);
+        return parent.Name + "/" + safeName;
+    }
+
+    static string FreeLocalName(string parent, string desired)
+    {
+        string candidate = desired;
+        for (int i = 2; Directory.Exists(Path.Combine(parent, candidate)); i++)
+            candidate = desired + "-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return candidate;
+    }
+
+    static void CopyLocalTree(string source, string destination, CancellationToken ct)
+    {
+        foreach (string dir in Directory.EnumerateDirectories(source))
+        {
+            ct.ThrowIfCancellationRequested();
+            string name = SafeName(Path.GetFileName(dir));
+            if (name.Length == 0)
+                continue;
+            string target = Path.Combine(destination, name);
+            Directory.CreateDirectory(target);
+            CopyLocalTree(dir, target, ct);
+        }
+
+        foreach (string file in Directory.EnumerateFiles(source))
+        {
+            ct.ThrowIfCancellationRequested();
+            string name = SafeName(Path.GetFileName(file));
+            if (name.Length == 0)
+                continue;
+            File.Copy(file, Path.Combine(destination, name), overwrite: false);
+        }
+    }
+
+    static async Task CopyLocalTreeToStorageAsync(string source, IStorageFolder destination,
+        CancellationToken ct)
+    {
+        foreach (string dir in Directory.EnumerateDirectories(source))
+        {
+            ct.ThrowIfCancellationRequested();
+            string name = SafeName(Path.GetFileName(dir));
+            if (name.Length == 0)
+                continue;
+            IStorageFolder? subfolder = await destination.CreateFolderAsync(name);
+            if (subfolder is null)
+                continue;
+            await CopyLocalTreeToStorageAsync(dir, subfolder, ct);
+        }
+
+        foreach (string file in Directory.EnumerateFiles(source))
+        {
+            ct.ThrowIfCancellationRequested();
+            string name = SafeName(Path.GetFileName(file));
+            if (name.Length == 0)
+                continue;
+            IStorageFile? storageFile = await destination.CreateFileAsync(name);
+            if (storageFile is null)
+                continue;
+            Stream? output = await storageFile.OpenWriteAsync();
+            if (output is null)
+                continue;
+            await using (output)
+            {
+                await using Stream input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+                await input.CopyToAsync(output, ct);
+            }
+        }
+    }
+
     static async Task CopyFolderAsync(IStorageFolder source, string destination, CancellationToken ct)
     {
         await foreach (IStorageItem item in source.GetItemsAsync())

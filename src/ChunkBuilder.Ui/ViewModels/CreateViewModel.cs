@@ -27,6 +27,9 @@ public sealed class CreateViewModel : ViewModelBase
     string existingMetaText = string.Empty;
     string status = string.Empty;
     int spawnX, spawnY = 64, spawnZ;
+    string? templateSourceFolder;
+    string templateDraftName = string.Empty;
+    bool isTemplateDraft;
 
     public CreateViewModel(AppServices services, IDialogService dialogs, Func<CancellationToken> tokenProvider)
     {
@@ -42,6 +45,7 @@ public sealed class CreateViewModel : ViewModelBase
         PickWorldFolderCommand = new RelayCommand(() => WorldFolderPickRequested?.Invoke());
         ImportArchiveCommand = new AsyncRelayCommand(ImportArchiveAsync, () => !isBusy);
         ExportArchiveCommand = new AsyncRelayCommand(ExportArchiveAsync, () => !isBusy && HasWorldFolder);
+        CopyTemplateCommand = new AsyncRelayCommand(CopyTemplateAsync, () => CanCopyTemplate);
         UseCurrentSpawnCommand = new RelayCommand(UseCurrentSpawn, () => HasCurrentSpawn && !isBusy);
         SelectModeCommand = new RelayCommand<WorldMode?>(value =>
         {
@@ -67,6 +71,7 @@ public sealed class CreateViewModel : ViewModelBase
     public ICommand PickWorldFolderCommand { get; }
     public ICommand ImportArchiveCommand { get; }
     public ICommand ExportArchiveCommand { get; }
+    public ICommand CopyTemplateCommand { get; }
     public ICommand UseCurrentSpawnCommand { get; }
     public ICommand SelectModeCommand { get; }
 
@@ -78,16 +83,7 @@ public sealed class CreateViewModel : ViewModelBase
     public string WorldFolder
     {
         get => worldFolder;
-        set
-        {
-            string normalized = value?.Trim() ?? string.Empty;
-            if (!SetProperty(ref worldFolder, normalized))
-                return;
-            OnPropertyChanged(nameof(HasWorldFolder));
-            ((AsyncRelayCommand)ExportArchiveCommand).NotifyCanExecuteChanged();
-            NotifyInputChanged();
-            LoadMeta();
-        }
+        set => SetWorldFolderInternal(value);
     }
 
     public bool HasWorldFolder => worldFolder.Length > 0;
@@ -164,7 +160,7 @@ public sealed class CreateViewModel : ViewModelBase
     public bool HasCurrentSpawn => currentSpawnHud.HasValue;
 
     public string CurrentSpawnText => currentSpawnHud is { } hud
-        ? $"HUD (X, Y, Z): {hud.ScreenX}, {hud.ScreenY}, {hud.ScreenZ}"
+        ? $"HUD (X, Z, Y): {hud.ScreenX}, {hud.ScreenY}, {hud.ScreenZ}"
         : string.Empty;
 
     public bool IsBusy
@@ -177,6 +173,7 @@ public sealed class CreateViewModel : ViewModelBase
             ((AsyncRelayCommand)ApplyCommand).NotifyCanExecuteChanged();
             ((AsyncRelayCommand)ImportArchiveCommand).NotifyCanExecuteChanged();
             ((AsyncRelayCommand)ExportArchiveCommand).NotifyCanExecuteChanged();
+            ((AsyncRelayCommand)CopyTemplateCommand).NotifyCanExecuteChanged();
             ((RelayCommand)UseCurrentSpawnCommand).NotifyCanExecuteChanged();
         }
     }
@@ -185,25 +182,81 @@ public sealed class CreateViewModel : ViewModelBase
 
     public bool IsAndroid => OperatingSystem.IsAndroid();
 
+    /// <summary>True, когда редактируется черновик шаблона, а не сам шаблон из Template/.</summary>
+    public bool IsTemplateDraft => isTemplateDraft;
+
+    public string TemplateDraftName => templateDraftName;
+
+    public bool CanCopyTemplate => isTemplateDraft && !isBusy && Directory.Exists(worldFolder);
+
     public void SetWorldFolder(string path)
     {
-        WorldFolder = path;
+        if (IsTemplateSourcePath(path))
+        {
+            TemplateInfo? template = coreTemplates.FirstOrDefault(t =>
+                string.Equals(t.Name, WorldPaths.WorldName(path), StringComparison.OrdinalIgnoreCase));
+            if (template is not null)
+            {
+                ApplyTemplate(template);
+                return;
+            }
+        }
+
+        ClearTemplateDraft();
+        SetWorldFolderInternal(path);
         WorldName = string.IsNullOrWhiteSpace(path) ? string.Empty : WorldPaths.WorldName(path);
     }
 
-    /// <summary>Из шаблона применяется только режим: буфер и слой на этом экране не настраиваются.</summary>
+    /// <summary>
+    /// Шаблон из Template/ открывается как черновик в приватном каталоге: original не меняется.
+    /// Буфер и kill-layer на этом экране не настраиваются.
+    /// </summary>
     public void ApplyTemplate(TemplateInfo? template)
     {
         if (template is null)
+        {
+            ClearTemplateDraft();
+            Status = "Свой: мета-файлы задаются вручную.";
             return;
-        WorldMode parsed = default;
-        bool modeApplied = WorldMetaReader.IsValidMode(template.Mode)
-                           && Enum.TryParse(template.Mode, ignoreCase: true, out parsed);
-        if (modeApplied)
-            Mode = parsed;
-        Status = "Шаблон «" + template.Name + "»: "
-                 + (modeApplied ? "режим применён. Seed и спавн задайте вручную."
-                                : "режим из Core не распознан — задайте его вручную.");
+        }
+
+        string? source = FindTemplateFolder(template);
+        if (source is null)
+        {
+            ClearTemplateDraft();
+            ApplyMode(template.Mode);
+            Status = "У шаблона «" + template.Name + "» нет папки в Template: доступен только режим, копирование отредактированного шаблона недоступно.";
+            return;
+        }
+
+        if (string.Equals(templateSourceFolder, source, StringComparison.Ordinal))
+            return;
+
+        try
+        {
+            string draft = WorldWorkspace.CreateTemplateDraftRoot(template.Name);
+            CopyDirectoryTree(source, draft);
+            templateSourceFolder = source;
+            templateDraftName = template.Name;
+            isTemplateDraft = true;
+            SetWorldFolderInternal(draft);
+            WorldName = template.Name;
+
+            WorldMetaInfo meta = services.Meta.ReadMeta(draft);
+            if (!string.IsNullOrWhiteSpace(meta.Seed))
+                Seed = meta.Seed;
+            ApplyMode(string.IsNullOrWhiteSpace(meta.Mode) ? template.Mode : meta.Mode);
+            LoadMeta();
+            OnPropertyChanged(nameof(IsTemplateDraft));
+            OnPropertyChanged(nameof(TemplateDraftName));
+            ((AsyncRelayCommand)CopyTemplateCommand).NotifyCanExecuteChanged();
+            Status = "Шаблон «" + template.Name + "» открыт как черновик. Оригинал в Template/ не меняется; правки копируются командой «Сохранить шаблон как…».";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            ClearTemplateDraft();
+            Status = "Не удалось подготовить черновик шаблона: " + ex.Message;
+        }
     }
 
     public void UseCurrentSpawn()
@@ -232,6 +285,12 @@ public sealed class CreateViewModel : ViewModelBase
         {
             Status = error;
             ToastRequested?.Invoke(error);
+            return;
+        }
+        if (!TryRenameWorldIfNeeded(out string renameError))
+        {
+            Status = renameError;
+            ToastRequested?.Invoke(renameError);
             return;
         }
 
@@ -424,17 +483,13 @@ public sealed class CreateViewModel : ViewModelBase
             error = "Укажите seed — файл seed.txt обязателен.";
             return false;
         }
-        // Значения времени/beds/Plants фиксированы для нового мира: полей и проверок в UI нет.
-        // HUD (экран X, Y, Z) передаётся в Core; перевод в мировые оси делает WorldMetaEdit.
+        // version, time.dat, beds и Plants не редактируются: Core пишет только явно заданные поля.
+        // HUD (X, Z, Y) передаётся в Core; перевод в мировые оси делает WorldMetaEdit.
         edit = new WorldMetaEdit
         {
-            SetVersion = true,
             Mode = Mode.ToString(),
             Seed = seed.Trim(),
-            Time = WorldMetaReader.DefaultTime,
-            SpawnHud = new HudPoint(spawnX, spawnY, spawnZ),
-            Beds = 0,
-            Plants = 0
+            SpawnHud = new HudPoint(spawnX, spawnY, spawnZ)
         };
         return true;
     }
@@ -499,6 +554,204 @@ public sealed class CreateViewModel : ViewModelBase
         OnPropertyChanged(nameof(CurrentSpawnText));
         OnPropertyChanged(nameof(HasMeta));
         ((RelayCommand)UseCurrentSpawnCommand).NotifyCanExecuteChanged();
+    }
+
+    void SetWorldFolderInternal(string? path)
+    {
+        string normalized = path?.Trim() ?? string.Empty;
+        if (!SetProperty(ref worldFolder, normalized))
+            return;
+        OnPropertyChanged(nameof(HasWorldFolder));
+        ((AsyncRelayCommand)ExportArchiveCommand).NotifyCanExecuteChanged();
+        ((AsyncRelayCommand)CopyTemplateCommand).NotifyCanExecuteChanged();
+        NotifyInputChanged();
+        LoadMeta();
+    }
+
+    void ClearTemplateDraft()
+    {
+        templateSourceFolder = null;
+        templateDraftName = string.Empty;
+        if (!isTemplateDraft)
+            return;
+        isTemplateDraft = false;
+        OnPropertyChanged(nameof(IsTemplateDraft));
+        OnPropertyChanged(nameof(TemplateDraftName));
+        ((AsyncRelayCommand)CopyTemplateCommand).NotifyCanExecuteChanged();
+    }
+
+    bool IsTemplateSourcePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+            return false;
+
+        string root = Path.GetFullPath(services.Templates.TemplatesRoot);
+        string full = Path.GetFullPath(path);
+        StringComparison comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        return full.Equals(root, comparison)
+               || full.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar)
+                                  + Path.DirectorySeparatorChar, comparison);
+    }
+
+    string? FindTemplateFolder(TemplateInfo template)
+    {
+        string root = services.Templates.TemplatesRoot;
+        string name = Path.GetFileName(template.Name.Trim());
+        if (name.Length == 0 || name is "." or "..")
+            return null;
+        string direct = Path.Combine(root, name);
+        if (Directory.Exists(direct))
+            return Path.GetFullPath(direct);
+
+        try
+        {
+            foreach (string dir in Directory.EnumerateDirectories(root))
+            {
+                if (string.Equals(Path.GetFileName(dir), name, StringComparison.OrdinalIgnoreCase))
+                    return Path.GetFullPath(dir);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status = "Не удалось прочитать каталог шаблонов: " + ex.Message;
+        }
+
+        return null;
+    }
+
+    static void CopyDirectoryTree(string source, string destination)
+    {
+        foreach (string dir in Directory.EnumerateDirectories(source))
+        {
+            string target = Path.Combine(destination, Path.GetFileName(dir));
+            Directory.CreateDirectory(target);
+            CopyDirectoryTree(dir, target);
+        }
+
+        foreach (string file in Directory.EnumerateFiles(source))
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: false);
+    }
+
+    void ApplyMode(string mode)
+    {
+        if (WorldMetaReader.IsValidMode(mode)
+            && Enum.TryParse(mode, ignoreCase: true, out WorldMode parsed))
+            Mode = parsed;
+    }
+
+    bool TryRenameWorldIfNeeded(out string error)
+    {
+        error = string.Empty;
+        if (isTemplateDraft || !Directory.Exists(worldFolder))
+            return true;
+
+        string desired = WorldName.Trim();
+        string current = WorldPaths.WorldName(worldFolder);
+        if (desired.Length == 0 || string.Equals(desired, current, StringComparison.Ordinal))
+            return true;
+        if (desired is "." or ".." || desired.IndexOfAny(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }) >= 0)
+        {
+            error = "Имя мира не должно содержать разделителей пути.";
+            return false;
+        }
+
+        string? parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(worldFolder));
+        if (string.IsNullOrEmpty(parent))
+        {
+            error = "Не удалось определить родительскую папку мира.";
+            return false;
+        }
+
+        string oldPath = worldFolder;
+        string target = Path.Combine(parent, desired);
+        if (Directory.Exists(target))
+        {
+            error = "Папка с таким именем уже существует: " + target;
+            return false;
+        }
+
+        try
+        {
+            Directory.Move(oldPath, target);
+            SetWorldFolderInternal(target);
+            services.RecentWorlds.Remove(oldPath);
+            services.RecentWorlds.Add(target);
+            if (string.Equals(services.Settings.GetCurrent().LastWorld, oldPath, StringComparison.Ordinal))
+                services.Settings.Update(s => s.LastWorld = target);
+            Status = "Мир переименован: " + desired + ".";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            error = "Не удалось переименовать мир: " + ex.Message;
+            return false;
+        }
+
+        return true;
+    }
+
+    async Task CopyTemplateAsync()
+    {
+        if (isBusy || !isTemplateDraft || !Directory.Exists(worldFolder))
+            return;
+        if (!TryBuildEdit(out WorldMetaEdit edit, out string error))
+        {
+            Status = error;
+            ToastRequested?.Invoke(error);
+            return;
+        }
+
+        IsBusy = true;
+        Status = "Подготовка копии шаблона…";
+        CancellationToken ct = tokenProvider();
+        try
+        {
+            OperationPlan plan = services.Meta.PlanMetaEdit(worldFolder, edit);
+            if (plan.Errors.Count > 0)
+            {
+                Status = "План правки черновика отклонён: " + string.Join("; ", plan.Errors);
+                ToastRequested?.Invoke(Status);
+                return;
+            }
+
+            if (plan.Files.Count > 0)
+            {
+                OperationResult applied = await Task.Run(
+                    () => services.Meta.ApplyMetaEdit(plan, edit, ct), ct);
+                if (applied.Status != "ok")
+                {
+                    Status = "Не удалось применить правки шаблона: " + string.Join("; ", applied.Errors);
+                    ToastRequested?.Invoke(Status);
+                    return;
+                }
+            }
+
+            string? target = await dialogs.CopyFolderToPickedDestinationAsync(
+                worldFolder, WorldName, ct);
+            if (target is null)
+            {
+                Status = "Копирование шаблона отменено.";
+                return;
+            }
+
+            Status = "Отредактированный шаблон скопирован: " + target + ". Оригинал в Template/ не изменён.";
+            ToastRequested?.Invoke("Шаблон скопирован.");
+            OperationCompleted?.Invoke();
+        }
+        catch (OperationCanceledException)
+        {
+            Status = "Копирование шаблона отменено.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Status = "Ошибка копирования шаблона: " + ex.Message;
+            ToastRequested?.Invoke(Status);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     void NotifyInputChanged()

@@ -37,6 +37,14 @@ public interface IDialogService
     /// <summary>Поток для сохранения архива мира (zip) через SAF.</summary>
     Task<Stream?> SaveWorldArchiveStreamAsync(string suggestedName, CancellationToken ct);
 
+    /// <summary>
+    /// Выбрать папку назначения и скопировать в неё дерево каталога sourceFolder под именем
+    /// suggestedName. На Android работает через IStorageFolder/IStorageFile без локального пути.
+    /// Возвращает подпись созданной папки или null при отмене/ошибке.
+    /// </summary>
+    Task<string?> CopyFolderToPickedDestinationAsync(string sourceFolder, string suggestedName,
+        CancellationToken ct);
+
     /// <summary>Выбор мира из недавних Core-записей или через StorageProvider.</summary>
     Task<string?> PickWorldAsync(string title, IReadOnlyList<RecentWorldRow> recents, CancellationToken ct);
 

@@ -11,11 +11,11 @@
                 <TextBox Classes="mono" Text="{Binding FromXText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Spacing="6">
-                <TextBlock Classes="field-label" Text="Y" />
+                <TextBlock Classes="field-label" Text="Z (глубина)" />
                 <TextBox Classes="mono" Text="{Binding FromYText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="6">
-                <TextBlock Classes="field-label" Text="Z" />
+                <TextBlock Classes="field-label" Text="Y (высота)" />
                 <TextBox Classes="mono" Text="{Binding FromZText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="0" Spacing="6" >
@@ -23,16 +23,16 @@
                 <TextBox Classes="mono" PlaceholderText="—" Text="{Binding ToXText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6" >
-                <TextBlock Classes="field-label" Text="Y" />
+                <TextBlock Classes="field-label" Text="Z (глубина)" />
                 <TextBox Classes="mono" PlaceholderText="—" Text="{Binding ToYText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="2" Spacing="6" >
-                <TextBlock Classes="field-label" Text="Z" />
+                <TextBlock Classes="field-label" Text="Y (высота)" />
                 <TextBox Classes="mono" PlaceholderText="—" Text="{Binding ToZText, Mode=TwoWay}" />
             </StackPanel>
         </Grid>
 
         <TextBlock Classes="sub" TextWrapping="Wrap"
-                   Text="Пустое поле «До» = один чанк. Правка выполняется только целыми чанками 32×32×32." />
+                   Text="Порядок полей HUD: X, Z, Y (второе — глубина, третье — высота). Пустое поле «До» = один чанк. Правка выполняется только целыми чанками 32×32×32." />
     </StackPanel>
 </UserControl>

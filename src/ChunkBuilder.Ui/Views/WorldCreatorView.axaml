@@ -26,6 +26,14 @@
                         </ComboBox>
                         <TextBlock Classes="sub" Text="{Binding TemplateDescription}" TextWrapping="Wrap"
                                    IsVisible="{Binding TemplateDescription}" />
+                        <Border Classes="callout" IsVisible="{Binding IsTemplateDraft}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="sub" TextWrapping="Wrap"
+                                           Text="Шаблон открыт как черновик. Оригинал из Template/ не меняется." />
+                                <Button Content="Сохранить шаблон как…" Command="{Binding CopyTemplateCommand}"
+                                        IsEnabled="{Binding CanCopyTemplate}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -56,9 +64,9 @@
                     </StackPanel>
 
                     <StackPanel Spacing="6">
-                        <TextBlock Classes="field-label" Text="Имя мира (для справки)" />
+                        <TextBlock Classes="field-label" Text="Имя мира" />
                         <TextBox Text="{Binding WorldName}" PlaceholderText="my_world" />
-                        <TextBlock Classes="sub" Text="Имя не создаёт каталог: папка мира выбирается выше." />
+                        <TextBlock Classes="sub" Text="При записи мета-файлов папка мира переименовывается в это имя; для шаблона имя задаёт папку копии." />
                     </StackPanel>
 
                     <StackPanel Spacing="6">
@@ -70,7 +78,7 @@
                         <TextBlock Classes="field-label" Text="Режим (mode)" />
                         <Border Classes="segwrap">
                             <UniformGrid Rows="1">
-                                <ToggleButton Classes="seg" Content="Творческий"
+                                <ToggleButton Classes="seg" Content="История"
                                               IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Story}"
                                               Command="{Binding SelectModeCommand}"
                                               CommandParameter="{x:Static models:WorldMode.Story}" />
@@ -82,7 +90,7 @@
                                               IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Hardcore}"
                                               Command="{Binding SelectModeCommand}"
                                               CommandParameter="{x:Static models:WorldMode.Hardcore}" />
-                                <ToggleButton Classes="seg last" Content="История"
+                                <ToggleButton Classes="seg last" Content="Творческий"
                                               IsChecked="{Binding Mode, Converter={StaticResource EnumToBool}, ConverterParameter=Exploring}"
                                               Command="{Binding SelectModeCommand}"
                                               CommandParameter="{x:Static models:WorldMode.Exploring}" />
@@ -91,11 +99,14 @@
                     </StackPanel>
 
                     <StackPanel Spacing="6">
-                        <TextBlock Classes="field-label" Text="Спавн (x, y, z) — как на счетчике FPS" />
-                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                            <NumericUpDown Grid.Column="0" Classes="mono" Value="{Binding SpawnX}" />
-                            <NumericUpDown Grid.Column="1" Classes="mono" Value="{Binding SpawnY}" />
-                            <NumericUpDown Grid.Column="2" Classes="mono" Value="{Binding SpawnZ}" />
+                        <TextBlock Classes="field-label" Text="Спавн (X, Z, Y) — как на счетчике FPS" />
+                        <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="2">
+                            <TextBlock Grid.Row="0" Grid.Column="0" Classes="eyebrow" Text="X" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" Classes="eyebrow" Text="Z (глубина)" />
+                            <TextBlock Grid.Row="0" Grid.Column="2" Classes="eyebrow" Text="Y (высота)" />
+                            <NumericUpDown Grid.Row="1" Grid.Column="0" Classes="mono" Value="{Binding SpawnX}" />
+                            <NumericUpDown Grid.Row="1" Grid.Column="1" Classes="mono" Value="{Binding SpawnY}" />
+                            <NumericUpDown Grid.Row="1" Grid.Column="2" Classes="mono" Value="{Binding SpawnZ}" />
                         </Grid>
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <TextBlock Classes="sub" Text="{Binding CurrentSpawnText}" VerticalAlignment="Center" />

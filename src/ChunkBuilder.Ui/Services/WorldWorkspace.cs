@@ -1,12 +1,19 @@
 namespace ChunkBuilder.Services;
 
 /// <summary>
-/// Приватный каталог для миров, импортированных через Android SAF. Core работает с обычным
+/// Приватные каталоги UI: SAF-импорт и черновики шаблонов. Core работает с обычным
 /// локальным путём; UI только создаёт место для копирования файлов/распаковки потока.
 /// </summary>
 public static class WorldWorkspace
 {
     public static string CreateImportRoot(string label)
+        => CreateRoot("WorldImports", label);
+
+    /// <summary>Черновик шаблона: оригинал из Template/ остаётся нетронутым.</summary>
+    public static string CreateTemplateDraftRoot(string label)
+        => CreateRoot("TemplateDrafts", label);
+
+    static string CreateRoot(string category, string label)
     {
         string safe = Path.GetFileName((label ?? string.Empty).Trim());
         if (string.IsNullOrWhiteSpace(safe) || safe is "." or "..")
@@ -14,7 +21,7 @@ public static class WorldWorkspace
 
         string root = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ChunkBuilder", "WorldImports",
+            "ChunkBuilder", category,
             safe + "-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(root);
         return root;
