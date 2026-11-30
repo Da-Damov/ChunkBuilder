@@ -16,6 +16,10 @@ public static partial class SelfTest
         if (cut != "ok")
             return cut;
 
+        string light = CheckCutLightArgument();
+        if (light != "ok")
+            return light;
+
         string conflicts = CheckCopyConflictChoice();
         if (conflicts != "ok")
             return conflicts;
@@ -146,6 +150,93 @@ public static partial class SelfTest
             return "cut delete restore: " + restored.Status;
         if (!SameSnapshot(before, SnapshotWorld(world.Root)))
             return "cut delete restore mismatch";
+
+        return "ok";
+    }
+
+    /// <summary>
+    /// UI passes one data byte for every operation. It can be a block's data (0..255), not an Air
+    /// light: only CutMode.Air may validate it. Delete/Copy must still build and run a valid plan.
+    /// </summary>
+    static string CheckCutLightArgument()
+    {
+        const byte uiBlockData = 128; // valid block data, invalid Air light
+        using TestWorld world = TestWorld.Create("cut-light");
+        using TestWorld data = TestWorld.Create("cut-light-data");
+        var paths = new DataPaths(data.Root);
+        ChunkSpan span = SmallSpan();
+
+        byte[] original = ChunkFiles.CreatePayload(8, uiBlockData);
+        Directory.CreateDirectory(Path.GetDirectoryName(world.ChunkPath(0, 0, 0))!);
+        File.WriteAllBytes(world.ChunkPath(0, 0, 0), original);
+        byte[] chestBytes = { 9, 9, 9 };
+        WriteChest(world.Root, 10, 5, 20, chestBytes);
+        Dictionary<string, byte[]> before = SnapshotWorld(world.Root);
+
+        CutPlan copyPlan = CutOperation.BuildPlan(world.Root, span,
+            Path.Combine(data.Root, "copy-plan.bsbuild"), uiBlockData, CutMode.Copy);
+        if (!copyPlan.Ok)
+            return "cut copy plan with block data: " + string.Join("; ", copyPlan.Errors);
+        if (copyPlan.Light != CutOperation.DefaultLight || copyPlan.Mode != CutMode.Copy)
+            return "cut copy plan light/mode: " + copyPlan.Light + "/" + copyPlan.Mode;
+        if (copyPlan.Replace is not { NeedsBackup: false }
+            || copyPlan.Replace.Files.Any(f => f.Action is PlanAction.Create or PlanAction.Overwrite))
+            return "cut copy plan writes world";
+        if (!SameSnapshot(before, SnapshotWorld(world.Root)))
+            return "cut copy plan changed world";
+
+        CutPlan deletePlan = CutOperation.BuildPlan(world.Root, span,
+            Path.Combine(data.Root, "delete-plan.bsbuild"), uiBlockData, CutMode.Delete);
+        if (!deletePlan.Ok)
+            return "cut delete plan with block data: " + string.Join("; ", deletePlan.Errors);
+        if (deletePlan.Light != CutOperation.DefaultLight || deletePlan.Mode != CutMode.Delete)
+            return "cut delete plan light/mode: " + deletePlan.Light + "/" + deletePlan.Mode;
+        if (deletePlan.Replace?.Overwrite.Count != 0 || deletePlan.Replace.Create.Count != 0)
+            return "cut delete plan writes air";
+        if (!deletePlan.Replace.Delete.Contains("0_0_0/0_0_0.chunk", StringComparer.Ordinal)
+            || !deletePlan.Replace.Delete.Contains("0_0_0/10_5_20.chest", StringComparer.Ordinal))
+            return "cut delete plan misses chunk/chest delete";
+
+        CutPlan airPlan = CutOperation.BuildPlan(world.Root, span,
+            Path.Combine(data.Root, "air-plan.bsbuild"), uiBlockData, CutMode.Air);
+        if (airPlan.Ok || !airPlan.Errors.Exists(e => e.Contains("--light", StringComparison.Ordinal)))
+            return "cut air accepted invalid light";
+        CutPlan airMaxPlan = CutOperation.BuildPlan(world.Root, span,
+            Path.Combine(data.Root, "air-max.bsbuild"), 12, CutMode.Air);
+        if (!airMaxPlan.Ok || airMaxPlan.Light != 12)
+            return "cut air rejected max light: " + string.Join("; ", airMaxPlan.Errors);
+
+        CutResult copy = CutOperation.Run(world.Root, span,
+            Path.Combine(data.Root, "copy-run.bsbuild"), uiBlockData, CutMode.Copy, paths,
+            new OperationOptions());
+        if (!copy.Ok || copy.Verify?.Ok != true)
+            return "cut copy run with block data: " + copy.Status + " " + string.Join("; ", copy.Errors);
+        if (!SameSnapshot(before, SnapshotWorld(world.Root)))
+            return "cut copy run changed world";
+
+        string archive = Path.Combine(data.Root, "delete-run.bsbuild");
+        CutResult deleted = CutOperation.Run(world.Root, span, archive, uiBlockData, CutMode.Delete,
+            paths, new OperationOptions());
+        if (!deleted.Ok || deleted.Plan?.Light != CutOperation.DefaultLight)
+            return "cut delete run with block data: " + deleted.Status + " " + string.Join("; ", deleted.Errors);
+        if (File.Exists(world.ChunkPath(0, 0, 0))
+            || File.Exists(Path.Combine(world.Root, "0_0_0", "10_5_20.chest")))
+            return "cut delete run left chunk/chest";
+
+        BsBuildReadResult read = BsBuildReader.Read(archive);
+        if (!read.Ok
+            || !read.Archive!.Bytes.TryGetValue("chunks/0_0_0/0_0_0.chunk", out byte[]? archived)
+            || !archived.AsSpan().SequenceEqual(original)
+            || !read.Archive.Bytes.TryGetValue("chests/0_0_0/10_5_20.chest", out byte[]? archivedChest)
+            || !archivedChest.AsSpan().SequenceEqual(chestBytes))
+            return "cut delete run archive lost bytes";
+
+        if (string.IsNullOrEmpty(deleted.BackupPath))
+            return "cut delete run has no backup";
+        Dictionary<string, byte[]> backup = ReadZip(Path.Combine(deleted.BackupPath, "snapshot.zip"));
+        if (!backup.TryGetValue("0_0_0/0_0_0.chunk", out byte[]? saved)
+            || !saved.AsSpan().SequenceEqual(original))
+            return "cut delete run backup lost chunk";
 
         return "ok";
     }

@@ -67,13 +67,16 @@ public static class CutOperation
     /// <summary>Read-only planning for a specific cut mode.</summary>
     public static CutPlan BuildPlan(string worldRoot, ChunkSpan span, string outPath, byte light, CutMode mode)
     {
+        // Delete/Copy never write Air. Callers may pass an unrelated block data byte (0..255)
+        // there; only the legacy Air mode interprets the argument as a light (0..12).
+        byte effectiveLight = mode == CutMode.Air ? light : DefaultLight;
         var plan = new CutPlan
         {
             WorldPath = worldRoot,
             OutPath = string.IsNullOrWhiteSpace(outPath) ? "" : Path.GetFullPath(outPath),
             Span = span,
             Mode = mode,
-            Light = light
+            Light = effectiveLight
         };
 
         if (string.IsNullOrWhiteSpace(worldRoot) || !Directory.Exists(worldRoot))
@@ -88,7 +91,7 @@ public static class CutOperation
             return plan;
         }
 
-        if (light > 12)
+        if (mode == CutMode.Air && light > 12)
         {
             plan.Errors.Add("--light должно быть 0..12.");
             return plan;
@@ -123,7 +126,7 @@ public static class CutOperation
         {
             CutMode.Delete => "Вырезка: удаление чанков после проверки архива",
             CutMode.Copy => "Копирование области в архив без изменения мира",
-            _ => "Вырезка в Air(1," + light.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")"
+            _ => "Вырезка в Air(1," + effectiveLight.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")"
         };
         var replace = new OperationPlan
         {
@@ -143,7 +146,7 @@ public static class CutOperation
                 packed.Add(entry.ArchivePath["chunks/".Length..]);
         }
 
-        byte[] air = ChunkFiles.CreatePayload(1, light);
+        byte[] air = ChunkFiles.CreatePayload(1, effectiveLight);
         foreach ((int cx, int cy, int cz) in span.Enumerate())
         {
             string relative = ChunkFiles.RegionName(cx, cy, cz) + "/" + ChunkFiles.ChunkName(cx, cy, cz);
