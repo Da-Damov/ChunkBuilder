@@ -8,12 +8,12 @@
     <ScrollViewer Classes="page">
         <StackPanel MaxWidth="1180" HorizontalAlignment="Stretch">
 
-            <!-- Выбор шаблона: данные приходят из Core WorldTemplatesService.ListTemplates() -->
+            <!-- Выбор шаблона -->
             <Border Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Выбор шаблона" />
                     <TextBlock Classes="sub" TextWrapping="Wrap"
-                               Text="Список шаблонов предоставляет Core. «Свой» — без шаблона: мета-файлы задаются вручную." />
+                               Text="«Свой» — без шаблона: мета-файлы задаются вручную." />
                     <StackPanel Spacing="6">
                         <TextBlock Classes="field-label" Text="Шаблон" />
                         <ComboBox ItemsSource="{Binding TemplateOptions}"
@@ -45,7 +45,7 @@
 
                     <Border Classes="callout" IsVisible="{Binding IsAndroid}">
                         <TextBlock Classes="sub" TextWrapping="Wrap"
-                                   Text="На Android выберите папку через SAF или архив .zip: Core WorldTransfer распакует мир в приватный каталог. Готовый мир можно упаковать обратно в .zip." />
+                                   Text="На Android выберите папку через SAF или архив .zip: мир будет распакован в приватный каталог. Готовый мир можно упаковать обратно в .zip." />
                     </Border>
 
                     <StackPanel Spacing="6">
@@ -113,7 +113,7 @@
                             <Button Content="Взять из last.pos" Command="{Binding UseCurrentSpawnCommand}"
                                     IsEnabled="{Binding HasCurrentSpawn}" />
                         </StackPanel>
-                        <TextBlock Classes="sub" Text="Core переводит HUD-координаты в мировые оси last.pos." />
+                        <TextBlock Classes="sub" Text="HUD-координаты переводятся в мировые оси last.pos." />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Spacing="10">
@@ -124,7 +124,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- Прочитанные Core текущие значения, только для показа -->
+            <!-- Прочитанные текущие значения, только для показа -->
             <Border Classes="card" IsVisible="{Binding HasMeta}">
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Текущие мета-файлы" />

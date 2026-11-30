@@ -17,7 +17,7 @@
                         <TextBlock Classes="field-label" Text="Целевой мир" />
                         <Border Classes="rowline" IsVisible="{Binding HasWorld}">
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                                <Image Grid.Column="0" Source="{x:Static infra:AppIcons.Folder}"
+                                <Image Grid.Column="0" Source="{x:Static infra:AppIcons.World}"
                                        Width="18" Height="18" Stretch="Uniform" />
                                 <TextBlock Grid.Column="1" Classes="mono" Text="{Binding WorldPath}"
                                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
@@ -25,6 +25,8 @@
                                         Command="{Binding OpenWorldPickerCommand}" />
                             </Grid>
                         </Border>
+                        <TextBlock Classes="sub" IsVisible="{Binding HasWorld}"
+                                   Text="{Binding WorldName, StringFormat=Название мира: {0}}" />
                         <Border Classes="callout err" IsVisible="{Binding !HasWorld}">
                             <StackPanel Spacing="8">
                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">

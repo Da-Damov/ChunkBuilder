@@ -28,7 +28,11 @@ public sealed class ImportViewModel : ViewModelBase
         home.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName is nameof(HomeViewModel.WorldPath))
+            {
                 OnPropertyChanged(nameof(HasWorld));
+                OnPropertyChanged(nameof(WorldPath));
+                OnPropertyChanged(nameof(WorldName));
+            }
             if (args.PropertyName is nameof(HomeViewModel.ImportFileName) or nameof(HomeViewModel.HasImportFile))
             {
                 OnPropertyChanged(nameof(HasFile));
@@ -52,6 +56,9 @@ public sealed class ImportViewModel : ViewModelBase
     public bool AllowDropFiles => !OperatingSystem.IsAndroid();
 
     public string WorldPath => home.WorldPath;
+    public string WorldName => string.IsNullOrWhiteSpace(home.WorldPath)
+        ? string.Empty
+        : WorldPaths.WorldName(home.WorldPath);
     public bool HasWorld => home.HasWorld;
 
     public string ImportFile => home.ImportFileName;
@@ -59,7 +66,7 @@ public sealed class ImportViewModel : ViewModelBase
 
     public string FileInfoText => !HasFile
         ? "Файл не выбран."
-        : ImportFile + " · импорт через Core BsBuildImporter.";
+        : ImportFile + " · готов к импорту.";
 
     public int CenterX { get => home.CenterX; set => home.CenterX = value; }
     public int CenterY { get => home.CenterY; set => home.CenterY = value; }

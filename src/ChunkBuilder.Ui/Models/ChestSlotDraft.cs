@@ -2,14 +2,13 @@ using System.Globalization;
 
 namespace ChunkBuilder.Models;
 
-/// <summary>Один из 16 слотов редактора сундука. Запись на диск идёт только через Core.</summary>
+/// <summary>Один из 16 слотов редактора сундука.</summary>
 public sealed class ChestSlotDraft : ObservableObject
 {
     private string name;
     private int data;
     private int count;
     private BlockEntry? selectedBlock;
-    private bool canApply;
 
     public ChestSlotDraft(int index, string name, int data, int count, bool occupied)
     {
@@ -18,14 +17,12 @@ public sealed class ChestSlotDraft : ObservableObject
         this.data = data;
         this.count = count;
         IsOccupied = occupied;
-        canApply = occupied;
     }
 
     public int Index { get; }
     public bool IsOccupied { get; }
 
     public string SlotLabel => (Index + 1).ToString(CultureInfo.InvariantCulture);
-    public string ActionLabel => IsOccupied ? "Изменить" : "Добавить";
 
     public string Name
     {
@@ -54,12 +51,5 @@ public sealed class ChestSlotDraft : ObservableObject
             if (SetProperty(ref selectedBlock, value) && value is BlockEntry block)
                 Name = block.Name;
         }
-    }
-
-    /// <summary>Пустой слот можно заполнить только следующим по порядку (Core Add всегда добавляет в конец).</summary>
-    public bool CanApply
-    {
-        get => canApply;
-        set => SetProperty(ref canApply, value);
     }
 }

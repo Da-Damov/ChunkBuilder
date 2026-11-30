@@ -7,18 +7,39 @@ public sealed class ContainerEntry : ObservableObject
 
     public required string Kind { get; init; } // chest | sign
     public required HudPoint Point { get; init; }
-    public required string Summary { get; init; }
-    public required string FilePath { get; init; }
-    public bool Valid { get; init; } = true;
+    private string summary = string.Empty;
+    private bool valid = true;
+    private IReadOnlyList<ChestItem> items = Array.Empty<ChestItem>();
+    private IReadOnlyList<string> warnings = Array.Empty<string>();
 
-    /// <summary>Предметы сундука в формате Core.</summary>
-    public IReadOnlyList<ChestItem> Items { get; init; } = Array.Empty<ChestItem>();
+    public required string Summary
+    {
+        get => summary;
+        set => SetProperty(ref summary, value);
+    }
+    public required string FilePath { get; init; }
+    public bool Valid
+    {
+        get => valid;
+        set => SetProperty(ref valid, value);
+    }
+
+    /// <summary>Предметы сундука.</summary>
+    public IReadOnlyList<ChestItem> Items
+    {
+        get => items;
+        set => SetProperty(ref items, value);
+    }
 
     /// <summary>Четыре строки таблички.</summary>
     public IReadOnlyList<string> Lines { get; init; } = Array.Empty<string>();
 
-    /// <summary>Предупреждения Core (round-trip gate, отсутствующий чанк).</summary>
-    public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
+    /// <summary>Предупреждения (round-trip gate, отсутствующий чанк).</summary>
+    public IReadOnlyList<string> Warnings
+    {
+        get => warnings;
+        set => SetProperty(ref warnings, value);
+    }
 
     /// <summary>Редактор раскрывается только под этой строкой.</summary>
     public bool IsEditorOpen

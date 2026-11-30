@@ -266,7 +266,7 @@ public sealed class CreateViewModel : ViewModelBase
         SpawnX = hud.ScreenX;
         SpawnY = hud.ScreenY;
         SpawnZ = hud.ScreenZ;
-        Status = "Спавн подставлен из last.pos через Core (HUD → мир).";
+        Status = "Спавн подставлен из last.pos (HUD → мир).";
     }
 
     /// <summary>Перечитать каталог шаблонов и мета-файлы после смены мира/операции.</summary>
@@ -287,12 +287,10 @@ public sealed class CreateViewModel : ViewModelBase
             ToastRequested?.Invoke(error);
             return;
         }
-        if (!TryRenameWorldIfNeeded(out string renameError))
-        {
-            Status = renameError;
-            ToastRequested?.Invoke(renameError);
+
+        CancellationToken preCt = tokenProvider();
+        if (!await TryRenameWorldIfNeededAsync(preCt))
             return;
-        }
 
         OperationPlan plan;
         try
@@ -315,7 +313,7 @@ public sealed class CreateViewModel : ViewModelBase
         string planText = PlanPreviewFormatter.Format(plan.ToDto());
         string warning = Directory.Exists(worldFolder)
                          && Directory.EnumerateFileSystemEntries(worldFolder).Any()
-            ? "\n\nПапка не пуста: существующие файлы будут перезаписаны. Core создаст бэкап."
+            ? "\n\nПапка не пуста: существующие файлы будут перезаписаны. Перед записью будет создан бэкап."
             : string.Empty;
         bool confirmed = await dialogs.ConfirmAsync(
             "Запись мета-файлов",
@@ -597,6 +595,9 @@ public sealed class CreateViewModel : ViewModelBase
 
     string? FindTemplateFolder(TemplateInfo template)
     {
+        if (!string.IsNullOrWhiteSpace(template.SourcePath) && Directory.Exists(template.SourcePath))
+            return Path.GetFullPath(template.SourcePath);
+
         string root = services.Templates.TemplatesRoot;
         string name = Path.GetFileName(template.Name.Trim());
         if (name.Length == 0 || name is "." or "..")
@@ -623,15 +624,19 @@ public sealed class CreateViewModel : ViewModelBase
 
     static void CopyDirectoryTree(string source, string destination)
     {
-        foreach (string dir in Directory.EnumerateDirectories(source))
+        foreach (string dir in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
         {
-            string target = Path.Combine(destination, Path.GetFileName(dir));
-            Directory.CreateDirectory(target);
-            CopyDirectoryTree(dir, target);
+            string relative = Path.GetRelativePath(source, dir);
+            Directory.CreateDirectory(Path.Combine(destination, relative));
         }
 
-        foreach (string file in Directory.EnumerateFiles(source))
-            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: false);
+        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(source, file);
+            string target = Path.Combine(destination, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, overwrite: false);
+        }
     }
 
     void ApplyMode(string mode)
@@ -641,9 +646,8 @@ public sealed class CreateViewModel : ViewModelBase
             Mode = parsed;
     }
 
-    bool TryRenameWorldIfNeeded(out string error)
+    async Task<bool> TryRenameWorldIfNeededAsync(CancellationToken ct)
     {
-        error = string.Empty;
         if (isTemplateDraft || !Directory.Exists(worldFolder))
             return true;
 
@@ -651,44 +655,78 @@ public sealed class CreateViewModel : ViewModelBase
         string current = WorldPaths.WorldName(worldFolder);
         if (desired.Length == 0 || string.Equals(desired, current, StringComparison.Ordinal))
             return true;
-        if (desired is "." or ".." || desired.IndexOfAny(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }) >= 0)
+
+        WorldRenamePlan plan = services.WorldRename.BuildPlan(worldFolder, desired);
+        if (plan.Warnings.Count > 0)
+            Status = "Предупреждения переименования:\n" + string.Join("\n", plan.Warnings);
+        if (!plan.Ok)
         {
-            error = "Имя мира не должно содержать разделителей пути.";
+            Status = "Переименование отклонено: " + string.Join("; ", plan.Errors);
+            ToastRequested?.Invoke(Status);
             return false;
         }
 
-        string? parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(worldFolder));
-        if (string.IsNullOrEmpty(parent))
+        string preview = "Переименовать мир:\n" + plan.OldName + " → " + plan.NewName
+                         + "\n\nФайлов в бэкапе: " + plan.Files.Count.ToString(CultureInfo.InvariantCulture);
+        if (plan.Warnings.Count > 0)
+            preview += "\n\n" + PlanPreviewFormatter.FormatList("Предупреждения", plan.Warnings);
+        bool confirmed = await dialogs.ConfirmAsync(
+            "Переименование мира",
+            preview + "\n\nПродолжить?",
+            CancellationToken.None,
+            "Переименовать",
+            danger: true);
+        if (!confirmed)
         {
-            error = "Не удалось определить родительскую папку мира.";
+            Status = "Переименование отменено пользователем.";
             return false;
         }
 
-        string oldPath = worldFolder;
-        string target = Path.Combine(parent, desired);
-        if (Directory.Exists(target))
+        WorldRenameResult result = await Task.Run(
+            () => services.WorldRename.Rename(plan, ct), ct);
+        if (!result.Ok)
         {
-            error = "Папка с таким именем уже существует: " + target;
+            Status = "Ошибка переименования: " + string.Join("; ", result.Errors);
+            ToastRequested?.Invoke(Status);
             return false;
         }
 
-        try
-        {
-            Directory.Move(oldPath, target);
-            SetWorldFolderInternal(target);
-            services.RecentWorlds.Remove(oldPath);
-            services.RecentWorlds.Add(target);
-            if (string.Equals(services.Settings.GetCurrent().LastWorld, oldPath, StringComparison.Ordinal))
-                services.Settings.Update(s => s.LastWorld = target);
-            Status = "Мир переименован: " + desired + ".";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            error = "Не удалось переименовать мир: " + ex.Message;
-            return false;
-        }
-
+        SetWorldFolderInternal(result.NewPath);
+        Status = "Мир переименован: " + WorldPaths.WorldName(result.NewPath) + ".";
+        ToastRequested?.Invoke(Status);
         return true;
+    }
+
+    async Task<string?> PickTemplateDestinationAsync(CancellationToken ct)
+    {
+        string suggested = WorldName;
+        if (string.IsNullOrWhiteSpace(suggested))
+            suggested = templateDraftName;
+        if (string.IsNullOrWhiteSpace(suggested))
+            suggested = "template";
+
+        if (OperatingSystem.IsAndroid())
+        {
+            Stream? stream = await dialogs.SaveWorldArchiveStreamAsync(suggested + ".zip", ct);
+            if (stream is null)
+                return null;
+
+            await using (stream)
+            {
+                TemplateInfo draftTemplate = new(templateDraftName, string.Empty, Mode.ToString(), false, 0, worldFolder);
+                await Task.Run(() => services.TemplateCopy.CopyToStream(draftTemplate, stream, null, ct), ct);
+            }
+            return suggested + ".zip";
+        }
+
+        string? folder = await dialogs.PickFolderAsync("Папка назначения шаблона", ct);
+        if (string.IsNullOrWhiteSpace(folder))
+            return null;
+
+        string name = Path.GetFileName(suggested.Trim());
+        if (name.Length == 0)
+            name = "template";
+        return Path.Combine(folder, name);
     }
 
     async Task CopyTemplateAsync()
@@ -727,11 +765,44 @@ public sealed class CreateViewModel : ViewModelBase
                 }
             }
 
-            string? target = await dialogs.CopyFolderToPickedDestinationAsync(
-                worldFolder, WorldName, ct);
-            if (target is null)
+            string? target = await PickTemplateDestinationAsync(ct);
+            if (string.IsNullOrWhiteSpace(target))
             {
                 Status = "Копирование шаблона отменено.";
+                return;
+            }
+
+            TemplateInfo? sourceTemplate = coreTemplates.FirstOrDefault(t =>
+                string.Equals(t.Name, templateDraftName, StringComparison.OrdinalIgnoreCase));
+            TemplateInfo draftTemplate = sourceTemplate is null
+                ? new TemplateInfo(templateDraftName, string.Empty, Mode.ToString(), false, 0, worldFolder)
+                : sourceTemplate with { SourcePath = worldFolder };
+
+            OperationPlan copyPlan = services.TemplateCopy.BuildPlan(draftTemplate, target, overwrite: false);
+            if (copyPlan.Errors.Count > 0)
+            {
+                Status = "План копирования шаблона отклонён: " + string.Join("; ", copyPlan.Errors);
+                ToastRequested?.Invoke(Status);
+                return;
+            }
+
+            bool confirmed = await dialogs.ConfirmAsync(
+                "Сохранить шаблон как…",
+                PlanPreviewFormatter.Format(copyPlan.ToDto()) + "\n\nПродолжить?",
+                CancellationToken.None,
+                "Скопировать");
+            if (!confirmed)
+            {
+                Status = "Копирование шаблона отменено.";
+                return;
+            }
+
+            OperationResult copied = await Task.Run(
+                () => services.TemplateCopy.CopyTo(draftTemplate, target, overwrite: false, ct), ct);
+            if (!copied.Ok)
+            {
+                Status = "Ошибка копирования шаблона: " + string.Join("; ", copied.Errors);
+                ToastRequested?.Invoke(Status);
                 return;
             }
 

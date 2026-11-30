@@ -216,7 +216,10 @@ public sealed class HomeViewModel : ViewModelBase
         get => worldPath;
         set
         {
-            if (SetProperty(ref worldPath, BlockResolver.CleanPath(value)))
+            string next = BlockResolver.CleanPath(value);
+            if (string.Equals(worldPath, next, StringComparison.Ordinal))
+                return;
+            if (SetProperty(ref worldPath, next))
             {
                 OnPropertyChanged(nameof(HasWorld));
                 RefreshPlan();
@@ -362,7 +365,12 @@ public sealed class HomeViewModel : ViewModelBase
     public string TargetWorldPath
     {
         get => targetWorldPath;
-        set => SetProperty(ref targetWorldPath, BlockResolver.CleanPath(value));
+        set
+        {
+            string next = BlockResolver.CleanPath(value);
+            if (SetProperty(ref targetWorldPath, next))
+                RefreshPlan();
+        }
     }
 
     public int CenterX { get => centerX; set => SetProperty(ref centerX, value); }

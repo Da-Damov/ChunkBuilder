@@ -180,7 +180,7 @@ public sealed class BackupsViewModel : ViewModelBase
 
         bool ok = await dialogs.ConfirmAsync(
             "Восстановление бэкапа",
-            "Восстановить снимок «" + backup.OpId + "»? Перед восстановлением Core создаст свежий бэкап.",
+            "Восстановить снимок «" + backup.OpId + "»? Перед восстановлением будет создан свежий бэкап.",
             CancellationToken.None, "Восстановить", danger: true);
         if (!ok)
         {

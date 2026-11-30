@@ -29,6 +29,9 @@ public sealed class WorldPickerViewModel : ViewModelBase
     private string containerStatus = string.Empty;
     private string[] signLines = new[] { string.Empty, string.Empty, string.Empty, string.Empty };
     private bool isEditorBusy;
+    private bool suppressChestSave;
+    private readonly Dictionary<int, CancellationTokenSource> chestSaveDebounce = new();
+    private readonly HashSet<int> pendingChestSaveIndexes = new();
 
     public WorldPickerViewModel(HomeViewModel home, AppServices services, IDialogService dialogs)
     {
@@ -61,8 +64,7 @@ public sealed class WorldPickerViewModel : ViewModelBase
                 OpenEditor(entry);
         }, entry => entry is not null);
         CloseEditorCommand = new RelayCommand(() => CloseEditor());
-        SaveChestSlotCommand = new AsyncRelayCommand<ChestSlotDraft?>(SaveChestSlotAsync);
-        RemoveChestSlotCommand = new AsyncRelayCommand<ChestSlotDraft?>(RemoveChestSlotAsync);
+        ClearChestSlotCommand = new AsyncRelayCommand<ChestSlotDraft?>(ClearChestSlotAsync);
         SaveSignCommand = new AsyncRelayCommand(SaveSignAsync);
 
         home.PropertyChanged += OnHomePropertyChanged;
@@ -74,8 +76,7 @@ public sealed class WorldPickerViewModel : ViewModelBase
     public ICommand SelectContainerTabCommand { get; }
     public ICommand EditContainerCommand { get; }
     public ICommand CloseEditorCommand { get; }
-    public ICommand SaveChestSlotCommand { get; }
-    public ICommand RemoveChestSlotCommand { get; }
+    public ICommand ClearChestSlotCommand { get; }
     public ICommand SaveSignCommand { get; }
     public ICommand OpenWorldPickerCommand => home.OpenWorldPickerCommand;
     public ICommand PickTargetWorldCommand => home.PickTargetWorldCommand;
@@ -96,7 +97,29 @@ public sealed class WorldPickerViewModel : ViewModelBase
         new CutModeOption(CutMode.Air, "Заместить воздухом (legacy)")
     };
 
-    public string WorldPath => home.WorldPath;
+    public event Action<string>? WorldPathChangeRequested;
+
+    public string WorldPath
+    {
+        get => home.WorldPath;
+        set
+        {
+            string next = value?.Trim() ?? string.Empty;
+            if (string.Equals(home.WorldPath, next, StringComparison.Ordinal))
+                return;
+            if (next.Length == 0)
+            {
+                home.WorldPath = string.Empty;
+                return;
+            }
+            if (!Directory.Exists(next))
+                return;
+            WorldPathChangeRequested?.Invoke(next);
+        }
+    }
+    public string WorldName => string.IsNullOrWhiteSpace(home.WorldPath)
+        ? string.Empty
+        : WorldPaths.WorldName(home.WorldPath);
     public string WorldStatus => home.WorldStatus;
     public bool HasWorld => home.HasWorld;
     public string ChunkCountText => home.ChunkCountText;
@@ -156,6 +179,9 @@ public sealed class WorldPickerViewModel : ViewModelBase
 
     public string ExportFileName { get => home.ExportFileName; set => home.ExportFileName = value; }
     public string TargetWorldPath { get => home.TargetWorldPath; set => home.TargetWorldPath = value; }
+    public string TargetWorldName => string.IsNullOrWhiteSpace(home.TargetWorldPath)
+        ? string.Empty
+        : WorldPaths.WorldName(home.TargetWorldPath);
 
     public string SelectedContainerTab
     {
@@ -295,13 +321,24 @@ public sealed class WorldPickerViewModel : ViewModelBase
             OnPropertyChanged(nameof(ResolvedExportPath));
             OnPropertyChanged(nameof(ExportDestinationHint));
         }
-        if (args.PropertyName is nameof(HomeViewModel.WorldPath)
-            or nameof(HomeViewModel.FromX) or nameof(HomeViewModel.FromY) or nameof(HomeViewModel.FromZ)
+        if (args.PropertyName is nameof(HomeViewModel.WorldPath))
+        {
+            OnPropertyChanged(nameof(WorldPath));
+            OnPropertyChanged(nameof(WorldName));
+            RefreshContainers();
+        }
+        if (args.PropertyName is nameof(HomeViewModel.FromX) or nameof(HomeViewModel.FromY) or nameof(HomeViewModel.FromZ)
             or nameof(HomeViewModel.ToX) or nameof(HomeViewModel.ToY) or nameof(HomeViewModel.ToZ)
             or nameof(HomeViewModel.ToIsEmpty))
         {
             RefreshContainers();
         }
+        if (args.PropertyName is nameof(HomeViewModel.TargetWorldPath))
+        {
+            OnPropertyChanged(nameof(TargetWorldPath));
+            OnPropertyChanged(nameof(TargetWorldName));
+        }
+
         if (args.PropertyName is not null)
             OnPropertyChanged(args.PropertyName);
     }
@@ -339,19 +376,27 @@ public sealed class WorldPickerViewModel : ViewModelBase
 
         if (entry.IsChest)
         {
-            chestSlots.Clear();
-            int occupied = Math.Min(entry.Items.Count, MaxChestSlots);
-            for (int i = 0; i < MaxChestSlots; i++)
+            suppressChestSave = true;
+            try
             {
-                ChestItem? item = i < occupied ? entry.Items[i] : null;
-                string name = item?.Name ?? string.Empty;
-                int count = item is null ? 1 : (int)Math.Min(item.Count, int.MaxValue);
-                var draft = new ChestSlotDraft(i, name, item?.Data ?? 0, count, item is not null)
+                chestSlots.Clear();
+                int occupied = Math.Min(entry.Items.Count, MaxChestSlots);
+                for (int i = 0; i < MaxChestSlots; i++)
                 {
-                    SelectedBlock = FindAvailable(name) ?? availableItems.FirstOrDefault(),
-                    CanApply = item is not null || i == occupied
-                };
-                chestSlots.Add(draft);
+                    ChestItem? item = i < occupied ? entry.Items[i] : null;
+                    string name = item?.Name ?? string.Empty;
+                    int count = item is null ? 1 : (int)Math.Min(item.Count, int.MaxValue);
+                    var draft = new ChestSlotDraft(i, name, item?.Data ?? 0, count, item is not null)
+                    {
+                        SelectedBlock = FindAvailable(name) ?? availableItems.FirstOrDefault()
+                    };
+                    WireChestDraft(draft);
+                    chestSlots.Add(draft);
+                }
+            }
+            finally
+            {
+                suppressChestSave = false;
             }
         }
         else
@@ -377,10 +422,13 @@ public sealed class WorldPickerViewModel : ViewModelBase
 
     private void CloseEditor(bool notifyStatus = true)
     {
+        CancelChestSaveDebounce();
         if (editingEntry is not null)
             editingEntry.IsEditorOpen = false;
         editingEntry = null;
         editingKey = null;
+        foreach (ChestSlotDraft draft in chestSlots)
+            UnwireChestDraft(draft);
         chestSlots.Clear();
         NotifyEditor();
         if (notifyStatus)
@@ -395,6 +443,44 @@ public sealed class WorldPickerViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsSignEditor));
     }
 
+    private void UpdateChestEditorAfterWrite(ChestDetail detail)
+    {
+        if (editingEntry is null)
+            return;
+
+        var warnings = detail.Warnings.ToList();
+        editingEntry.Valid = detail.Valid;
+        editingEntry.Items = detail.Items;
+        editingEntry.Warnings = warnings;
+        editingEntry.Summary = ChestSummary(detail.Items, warnings);
+
+        suppressChestSave = true;
+        try
+        {
+            int occupied = Math.Min(detail.Items.Count, MaxChestSlots);
+            for (int i = 0; i < chestSlots.Count && i < MaxChestSlots; i++)
+            {
+                ChestItem? item = i < occupied ? detail.Items[i] : null;
+                string name = item?.Name ?? string.Empty;
+                int count = item is null ? 1 : (int)Math.Min(item.Count, int.MaxValue);
+                ChestSlotDraft draft = chestSlots[i];
+                BlockEntry? selected = FindAvailable(name) ?? availableItems.FirstOrDefault();
+                if (!Equals(draft.SelectedBlock, selected))
+                    draft.SelectedBlock = selected;
+                if (!string.Equals(draft.Name, name, StringComparison.Ordinal))
+                    draft.Name = name;
+                if (draft.Data != (item?.Data ?? 0))
+                    draft.Data = item?.Data ?? 0;
+                if (draft.Count != count)
+                    draft.Count = count;
+            }
+        }
+        finally
+        {
+            suppressChestSave = false;
+        }
+    }
+
     private void NotifySignLines()
     {
         OnPropertyChanged(nameof(SignLine1));
@@ -407,11 +493,92 @@ public sealed class WorldPickerViewModel : ViewModelBase
         => SetProperty(ref signLines[index], value,
             "SignLine" + (index + 1).ToString(CultureInfo.InvariantCulture));
 
-    private async Task SaveChestSlotAsync(ChestSlotDraft? draft)
+    private void WireChestDraft(ChestSlotDraft draft)
+        => draft.PropertyChanged += OnChestDraftPropertyChanged;
+
+    private void UnwireChestDraft(ChestSlotDraft draft)
+        => draft.PropertyChanged -= OnChestDraftPropertyChanged;
+
+    private void OnChestDraftPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (suppressChestSave || isEditorBusy)
+            return;
+        if (sender is not ChestSlotDraft draft || editingEntry is null || !editingEntry.IsChest)
+            return;
+        if (args.PropertyName is not (nameof(ChestSlotDraft.SelectedBlock)
+            or nameof(ChestSlotDraft.Name)
+            or nameof(ChestSlotDraft.Data)
+            or nameof(ChestSlotDraft.Count)))
+            return;
+
+        int occupied = editingEntry.Items.Count;
+        if (draft.Index > occupied)
+            return;
+
+        ScheduleChestSave(draft);
+    }
+
+    private void CancelChestSaveDebounce()
+    {
+        foreach (CancellationTokenSource cts in chestSaveDebounce.Values)
+            cts.Cancel();
+        chestSaveDebounce.Clear();
+        pendingChestSaveIndexes.Clear();
+    }
+
+    private void ScheduleChestSave(ChestSlotDraft draft)
+    {
+        if (chestSaveDebounce.TryGetValue(draft.Index, out CancellationTokenSource? existing))
+            existing.Cancel();
+
+        var cts = new CancellationTokenSource();
+        chestSaveDebounce[draft.Index] = cts;
+        _ = DebouncedSaveChestSlotAsync(draft.Index, cts.Token);
+    }
+
+    private async Task DebouncedSaveChestSlotAsync(int index, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(350, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            if (chestSaveDebounce.TryGetValue(index, out CancellationTokenSource? current)
+                && current.IsCancellationRequested)
+            {
+                chestSaveDebounce.Remove(index);
+            }
+        }
+
+        if (ct.IsCancellationRequested)
+            return;
+
+        if (pendingChestSaveIndexes.Contains(index))
+            return;
+        pendingChestSaveIndexes.Add(index);
+        try
+        {
+            ChestSlotDraft? draft = chestSlots.FirstOrDefault(s => s.Index == index);
+            if (draft is not null)
+                await SaveChestSlotAsync(draft, automatic: true);
+        }
+        finally
+        {
+            pendingChestSaveIndexes.Remove(index);
+        }
+    }
+
+    private async Task SaveChestSlotAsync(ChestSlotDraft? draft, bool automatic = false)
     {
         if (draft is null || editingEntry is null || !editingEntry.IsChest || isEditorBusy)
         {
-            ContainerStatus = "Выберите сундук в списке.";
+            if (!automatic)
+                ContainerStatus = "Выберите сундук в списке.";
             return;
         }
         if (home.WorldPath.Length == 0)
@@ -420,53 +587,58 @@ public sealed class WorldPickerViewModel : ViewModelBase
             return;
         }
 
-        string name = draft.Name.Trim();
-        if (name.Length == 0)
+        int occupied = editingEntry.Items.Count;
+        if (draft.Index > occupied)
         {
-            ContainerStatus = "Введите имя предмета.";
+            if (!automatic)
+                ContainerStatus = "Слот больше не существует — обновите список.";
             return;
         }
 
-        int occupied = editingEntry.Items.Count;
-        ChestEditKind kind;
-        int slot;
-        if (draft.IsOccupied)
+        string name = draft.Name.Trim();
+        byte data = (byte)Math.Clamp(draft.Data, 0, 255);
+        uint count = (uint)Math.Clamp(draft.Count, 0, int.MaxValue);
+
+        if (draft.Index == occupied)
         {
-            if (draft.Index >= occupied)
-            {
-                ContainerStatus = "Слот больше не существует — обновите список.";
+            if (name.Length == 0)
                 return;
-            }
-            kind = ChestEditKind.Set;
-            slot = draft.Index;
-        }
-        else
-        {
             if (occupied >= MaxChestSlots)
             {
                 ContainerStatus = "Сундук уже содержит 16 предметов.";
                 return;
             }
-            if (draft.Index != occupied)
-            {
-                ContainerStatus = "Новый предмет можно добавить только в следующий свободный слот.";
+
+            var addItem = new ChestItem(name, data, count);
+            ChestEditPlan addPlan = ChestService.BuildEdit(home.WorldPath, editingEntry.Point, ChestEditKind.Add, occupied, addItem);
+            if (!await ApplyChestPlanAsync(addPlan, "Добавить предмет", danger: false))
                 return;
-            }
-            kind = ChestEditKind.Add;
-            slot = draft.Index;
+            ContainerStatus = "Предмет добавлен в слот " + (occupied + 1).ToString(CultureInfo.InvariantCulture) + ".";
+            return;
         }
 
-        var item = new ChestItem(name, (byte)Math.Clamp(draft.Data, 0, 255),
-            (uint)Math.Clamp(draft.Count, 0, int.MaxValue));
-        ChestEditPlan plan = ChestService.BuildEdit(home.WorldPath, editingEntry.Point, kind, slot, item);
-        string label = ChestKindLabel(kind);
-        if (!await ApplyChestPlanAsync(plan, label, danger: false))
+        ChestItem current = editingEntry.Items[draft.Index];
+        if (name.Length == 0)
+        {
+            if (!automatic)
+                ContainerStatus = "Введите имя предмета.";
+            return;
+        }
+
+        if (string.Equals(current.Name, name, StringComparison.Ordinal)
+            && current.Data == data
+            && current.Count == count)
             return;
 
-        ContainerStatus = "Сундук обновлён: " + label + ", слот " + (slot + 1).ToString(CultureInfo.InvariantCulture) + ".";
+        var item = new ChestItem(name, data, count);
+        ChestEditPlan plan = ChestService.BuildEdit(home.WorldPath, editingEntry.Point, ChestEditKind.Set, draft.Index, item);
+        if (!await ApplyChestPlanAsync(plan, "Сохранить слот", danger: false, refresh: !automatic))
+            return;
+
+        ContainerStatus = "Слот " + (draft.Index + 1).ToString(CultureInfo.InvariantCulture) + " сохранён.";
     }
 
-    private async Task RemoveChestSlotAsync(ChestSlotDraft? draft)
+    private async Task ClearChestSlotAsync(ChestSlotDraft? draft)
     {
         if (draft is null || !draft.IsOccupied || editingEntry is null || !editingEntry.IsChest || isEditorBusy)
         {
@@ -484,15 +656,23 @@ public sealed class WorldPickerViewModel : ViewModelBase
             return;
         }
 
+        ChestItem current = editingEntry.Items[draft.Index];
+        var cleared = new ChestItem(string.Empty, 0, 0);
+        if (current.Name.Length == 0 && current.Data == 0 && current.Count == 0)
+        {
+            ContainerStatus = "Слот уже очищен.";
+            return;
+        }
+
         ChestEditPlan plan = ChestService.BuildEdit(home.WorldPath, editingEntry.Point,
-            ChestEditKind.Remove, draft.Index, null);
-        if (!await ApplyChestPlanAsync(plan, ChestKindLabel(ChestEditKind.Remove), danger: true))
+            ChestEditKind.Set, draft.Index, cleared);
+        if (!await ApplyChestPlanAsync(plan, "Очистить слот", danger: true))
             return;
 
-        ContainerStatus = "Слот " + (draft.Index + 1).ToString(CultureInfo.InvariantCulture) + " удалён из сундука.";
+        ContainerStatus = "Слот " + (draft.Index + 1).ToString(CultureInfo.InvariantCulture) + " очищен.";
     }
 
-    private async Task<bool> ApplyChestPlanAsync(ChestEditPlan plan, string label, bool danger)
+    private async Task<bool> ApplyChestPlanAsync(ChestEditPlan plan, string label, bool danger, bool refresh = true)
     {
         if (!plan.Ok)
         {
@@ -502,19 +682,6 @@ public sealed class WorldPickerViewModel : ViewModelBase
         if (plan.RawCopy)
         {
             ContainerStatus = "Файл не изменён (raw-copy): " + string.Join("\n", plan.Warnings);
-            return false;
-        }
-
-        string details = string.Join("\n", plan.Warnings);
-        bool confirmed = await dialogs.ConfirmAsync(
-            "Правка сундука",
-            label + ": " + plan.FilePath + "\n" + details + "\n\nПродолжить?",
-            CancellationToken.None,
-            label,
-            danger);
-        if (!confirmed)
-        {
-            ContainerStatus = "Правка отменена.";
             return false;
         }
 
@@ -528,7 +695,13 @@ public sealed class WorldPickerViewModel : ViewModelBase
                 ContainerStatus = "Ошибка записи сундука: " + (result.Error ?? result.Status);
                 return false;
             }
-            RefreshContainers();
+            if (refresh)
+                RefreshContainers();
+            else if (editingKey is { } key)
+            {
+                ChestDetail detail = ChestService.ShowChest(home.WorldPath, key.Point);
+                UpdateChestEditorAfterWrite(detail);
+            }
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -620,14 +793,6 @@ public sealed class WorldPickerViewModel : ViewModelBase
                + total.ToString(CultureInfo.InvariantCulture) + " штук)";
     }
 
-    private static string ChestKindLabel(ChestEditKind kind) => kind switch
-    {
-        ChestEditKind.Set => "Изменить слот",
-        ChestEditKind.Add => "Добавить предмет",
-        ChestEditKind.Remove => "Удалить слот",
-        _ => "Создать сундук"
-    };
-
     private static string FormatSignDiff(SignDiff? diff, string? error)
     {
         if (diff is null)
@@ -665,6 +830,7 @@ public sealed class WorldPickerViewModel : ViewModelBase
         OperationType.Import => OperationKind.Import,
         OperationType.Cut => OperationKind.Cut,
         OperationType.Copy => OperationKind.Copy,
+        OperationType.Fill => OperationKind.Fill,
         _ => OperationKind.Fill
     };
 

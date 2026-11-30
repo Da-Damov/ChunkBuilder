@@ -8,27 +8,27 @@
         <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
             <StackPanel Grid.Column="0" Spacing="6">
                 <TextBlock Classes="field-label" Text="От · X" />
-                <TextBox Classes="mono" Text="{Binding FromXText, Mode=TwoWay}" />
+                <TextBox Name="FromXBox" Classes="mono" Text="{Binding FromXText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Spacing="6">
                 <TextBlock Classes="field-label" Text="Z (глубина)" />
-                <TextBox Classes="mono" Text="{Binding FromYText, Mode=TwoWay}" />
+                <TextBox Name="FromYBox" Classes="mono" Text="{Binding FromYText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="6">
                 <TextBlock Classes="field-label" Text="Y (высота)" />
-                <TextBox Classes="mono" Text="{Binding FromZText, Mode=TwoWay}" />
+                <TextBox Name="FromZBox" Classes="mono" Text="{Binding FromZText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="0" Spacing="6" >
                 <TextBlock Classes="field-label" Text="До · X" />
-                <TextBox Classes="mono" PlaceholderText="—" Text="{Binding ToXText, Mode=TwoWay}" />
+                <TextBox Name="ToXBox" Classes="mono" PlaceholderText="—" Text="{Binding ToXText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6" >
                 <TextBlock Classes="field-label" Text="Z (глубина)" />
-                <TextBox Classes="mono" PlaceholderText="—" Text="{Binding ToYText, Mode=TwoWay}" />
+                <TextBox Name="ToYBox" Classes="mono" PlaceholderText="—" Text="{Binding ToYText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="2" Spacing="6" >
                 <TextBlock Classes="field-label" Text="Y (высота)" />
-                <TextBox Classes="mono" PlaceholderText="—" Text="{Binding ToZText, Mode=TwoWay}" />
+                <TextBox Name="ToZBox" Classes="mono" PlaceholderText="—" Text="{Binding ToZText, Mode=TwoWay}" />
             </StackPanel>
         </Grid>
 

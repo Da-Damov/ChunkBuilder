@@ -1,8 +1,8 @@
 namespace ChunkBuilder.Services;
 
 /// <summary>
-/// Единственная точка создания Core-сервисов для UI. Бизнес-логика не дублируется:
-/// ViewModel'ы работают только с публичными контрактами ChunkBuilder.Core.
+/// Единственная точка создания сервисов для UI. Бизнес-логика не дублируется:
+/// ViewModel'ы работают только с публичными контрактами.
 /// </summary>
 public sealed class AppServices
 {
@@ -19,7 +19,6 @@ public sealed class AppServices
         RecentWorlds = new RecentWorldsService(ConfigPaths, Settings);
         Templates = new WorldTemplatesService(ConfigPaths, Settings);
         ApplyDataPaths();
-        Meta = new WorldMetaService(DataPaths);
         DataPaths.EnsureCreated();
         ConfigPaths.EnsureCreated();
         DataPaths.CleanupStaleTemp();
@@ -27,7 +26,7 @@ public sealed class AppServices
 
     public ConfigPaths ConfigPaths { get; }
     public SettingsService Settings { get; }
-    /// <summary>Тема — UI-настройка, хранится отдельно от Core settings.json.</summary>
+    /// <summary>Тема — UI-настройка, хранится отдельно от settings.json.</summary>
     public ThemeService Theme { get; }
     public RecentWorldsService RecentWorlds { get; }
     public WorldTemplatesService Templates { get; }
@@ -36,6 +35,8 @@ public sealed class AppServices
     public RestoreService Restore { get; private set; } = null!;
     public OperationRunner Runner { get; private set; } = null!;
     public WorldMetaService Meta { get; private set; } = null!;
+    public WorldRenameService WorldRename { get; private set; } = null!;
+    public WorldTemplateCopyService TemplateCopy { get; private set; } = null!;
 
     /// <summary>Пересоздаёт сервисы данных после смены папки бэкапов в настройках.</summary>
     public void UseBackupRoot(string? root)
@@ -58,5 +59,7 @@ public sealed class AppServices
         Restore = new RestoreService(DataPaths);
         Runner = new OperationRunner(DataPaths);
         Meta = new WorldMetaService(DataPaths);
+        WorldRename = new WorldRenameService(DataPaths, RecentWorlds, Settings);
+        TemplateCopy = new WorldTemplateCopyService(Templates, DataPaths);
     }
 }

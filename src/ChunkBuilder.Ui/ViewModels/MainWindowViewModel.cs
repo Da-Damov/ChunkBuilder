@@ -41,6 +41,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         createCore = new CreateViewModel(this.services, Dialogs, () => cancellation.Token);
 
         WorldPage = new WorldPickerViewModel(HomePage, this.services, Dialogs);
+        WorldPage.WorldPathChangeRequested += SetWorldPath;
         ImportPage = new ImportViewModel(HomePage);
         BackupPage = new BackupViewModel(backupCore);
         CreatePage = new WorldCreatorViewModel(createCore);

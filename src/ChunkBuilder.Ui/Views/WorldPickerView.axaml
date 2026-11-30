@@ -17,13 +17,17 @@
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Мир" IsVisible="{Binding HasWorld}" />
                     <Border Classes="rowline" IsVisible="{Binding HasWorld}">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                            <TextBlock Grid.Column="0" Classes="mono" Text="{Binding WorldPath}"
-                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <Button Grid.Column="1" Content="Сменить" Padding="12,0"
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                            <Image Grid.Column="0" Source="{x:Static infra:AppIcons.World}"
+                                   Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1" Classes="mono" Text="{Binding WorldPath, Mode=TwoWay}"
+                                     VerticalAlignment="Center" />
+                            <Button Grid.Column="2" Content="Сменить" Padding="12,0"
                                     Command="{Binding OpenWorldPickerCommand}" />
                         </Grid>
                     </Border>
+                    <TextBlock Classes="sub" IsVisible="{Binding HasWorld}"
+                               Text="{Binding WorldName, StringFormat=Название мира: {0}}" />
                     <StackPanel Spacing="14" HorizontalAlignment="Center" IsVisible="{Binding !HasWorld}">
                         <Image Source="{x:Static infra:AppIcons.Folder}" Width="44" Height="44"
                                Stretch="Uniform" HorizontalAlignment="Center"
@@ -161,41 +165,30 @@
 
                                             <StackPanel Spacing="6" IsVisible="{Binding IsChest}">
                                                 <TextBlock Classes="sub" Text="Слоты сундука (не более 16)" />
-                                                <Grid ColumnDefinitions="28,*,80,88,Auto,Auto" ColumnSpacing="8" Margin="0,2">
+                                                <Grid ColumnDefinitions="28,*,80,88,Auto" ColumnSpacing="8" Margin="0,2">
                                                     <TextBlock Grid.Column="0" Classes="eyebrow" Text="Слот" />
                                                     <TextBlock Grid.Column="1" Classes="eyebrow" Text="Блок (Name / Type / ID)" />
                                                     <TextBlock Grid.Column="2" Classes="eyebrow" Text="data" />
                                                     <TextBlock Grid.Column="3" Classes="eyebrow" Text="Кол-во" />
                                                     <TextBlock Grid.Column="4" Classes="eyebrow" Text="Действие" />
-                                                    <TextBlock Grid.Column="5" Classes="eyebrow" Text="Удалить" />
                                                 </Grid>
                                                 <ItemsControl ItemsSource="{Binding #ContainerItems.DataContext.ChestSlots}">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate DataType="models:ChestSlotDraft">
-                                                            <Grid ColumnDefinitions="28,*,80,88,Auto,Auto"
+                                                            <Grid ColumnDefinitions="28,*,80,88,Auto"
                                                                   ColumnSpacing="8" Margin="0,2">
                                                                 <TextBlock Grid.Column="0" Classes="mono"
                                                                            Text="{Binding SlotLabel}" VerticalAlignment="Center" />
                                                                 <ComboBox Grid.Column="1" HorizontalAlignment="Stretch"
                                                                           ItemsSource="{Binding #ContainerItems.DataContext.AvailableItems}"
-                                                                          SelectedItem="{Binding SelectedBlock, Mode=TwoWay}">
-                                                                    <ComboBox.ItemTemplate>
-                                                                        <DataTemplate DataType="core:BlockEntry">
-                                                                            <TextBlock Text="{Binding Converter={StaticResource BlockEntryDisplay}}" TextWrapping="Wrap" />
-                                                                        </DataTemplate>
-                                                                    </ComboBox.ItemTemplate>
-                                                                </ComboBox>
+                                                                          SelectedItem="{Binding SelectedBlock, Mode=TwoWay}" />
                                                                 <NumericUpDown Grid.Column="2" Classes="mono" Minimum="0" Maximum="255"
                                                                                Value="{Binding Data, Mode=TwoWay}" />
                                                                 <NumericUpDown Grid.Column="3" Classes="mono" Minimum="0" Maximum="2147483647"
                                                                                Value="{Binding Count, Mode=TwoWay}" />
-                                                                <Button Grid.Column="4" Content="{Binding ActionLabel}"
-                                                                        IsEnabled="{Binding CanApply}"
-                                                                        Command="{Binding #ContainerItems.DataContext.SaveChestSlotCommand}"
-                                                                        CommandParameter="{Binding}" />
-                                                                <Button Grid.Column="5" Classes="ghost danger" Content="✕"
+                                                                <Button Grid.Column="4" Content="Очистить"
                                                                         IsVisible="{Binding IsOccupied}"
-                                                                        Command="{Binding #ContainerItems.DataContext.RemoveChestSlotCommand}"
+                                                                        Command="{Binding #ContainerItems.DataContext.ClearChestSlotCommand}"
                                                                         CommandParameter="{Binding}" />
                                                             </Grid>
                                                         </DataTemplate>
@@ -241,7 +234,7 @@
                     <TextBlock Classes="muted" Text="Контейнеров в диапазоне нет."
                                IsVisible="{Binding !HasVisibleContainers}" />
                     <TextBlock Classes="sub" TextWrapping="Wrap"
-                               Text="Правка содержимого выполняется целыми файлами через Core; поблочная правка мира недоступна." />
+                               Text="Правка содержимого выполняется целыми файлами; поблочная правка мира недоступна." />
                 </StackPanel>
             </Border>
 
@@ -285,11 +278,14 @@
                     <StackPanel Spacing="6">
                         <TextBlock Classes="field-label" Text="Мир-приёмник" />
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                            <TextBlock Grid.Column="0" Classes="mono" Text="{Binding TargetWorldPath}"
-                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="0" Classes="mono" Text="{Binding TargetWorldPath, Mode=TwoWay}"
+                                     VerticalAlignment="Center" />
                             <Button Grid.Column="1" Content="Выбрать мир…" Padding="12,0"
                                     Command="{Binding PickTargetWorldCommand}" />
                         </Grid>
+                        <TextBlock Classes="sub"
+                                   IsVisible="{Binding TargetWorldPath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                   Text="{Binding TargetWorldName, StringFormat=Название мира: {0}}" />
                     </StackPanel>
                     <TextBlock Classes="sub" TextWrapping="Wrap"
                                Text="Перед записью показываются конфликты чанков/сундуков: можно перезаписать или пропустить." />
