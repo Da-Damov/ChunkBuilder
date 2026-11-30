@@ -78,6 +78,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         createCore.OperationCompleted += RefreshAfterOperation;
         createCore.ToastRequested += ShowToast;
         SettingsPage.OpenWorldRequested += path => SetWorldPath(path);
+        SettingsPage.ClearHistoryRequested += ConfirmClearHistoryAsync;
 
         AppServices appServices = this.services;
         appServices.Settings.SettingsChanged += _ => SetOnUiThread(RefreshAfterOperation);
@@ -274,6 +275,17 @@ public sealed class MainWindowViewModel : ViewModelBase
         WorldPage.RefreshContainers();
         CreatePage.Refresh();
         OnPropertyChanged(nameof(AllowDragDrop));
+    }
+
+    /// <summary>Очистка истории недавних миров всегда идёт через общий диалог подтверждения.</summary>
+    private async void ConfirmClearHistoryAsync()
+    {
+        bool confirmed = await Dialogs.ConfirmAsync(
+            "Очистить историю",
+            "Удалить список недавних миров? Текущие настройки и папки миров не изменятся.",
+            CancellationToken.None, "Очистить", danger: true);
+        if (confirmed)
+            SettingsPage.RequestClearHistory();
     }
 
     public void StartProgress(string label, int total)

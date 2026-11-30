@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using ChunkBuilder.ViewModels;
@@ -28,6 +29,17 @@ public partial class ImportView : UserControl
     {
         if (DataContext is ImportViewModel vm && vm.PickFileCommand.CanExecute(null))
             vm.PickFileCommand.Execute(null);
+    }
+
+    private async void OnCopyFullSha256Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not ImportViewModel { HasFullSha256: true } vm)
+            return;
+        IClipboard? clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null)
+            return;
+        await clipboard.SetTextAsync(vm.PreviewFullSha256);
+        vm.NotifyFullSha256Copied();
     }
 
     private void OnDragOver(object? sender, DragEventArgs e)

@@ -24,7 +24,8 @@ public sealed class SettingsViewModel : ViewModelBase
     {
         this.services = services;
 
-        ClearHistoryCommand = new RelayCommand(ClearHistory);
+        // Подтверждение живёт в оболочке: здесь только запрос, не диалог и не бизнес-логика.
+        ClearHistoryCommand = new RelayCommand(() => ClearHistoryRequested?.Invoke(), () => !isBusy);
         RemoveRecentCommand = new RelayCommand<RecentWorldRow?>(RemoveRecent, row => row is not null);
         TogglePinCommand = new RelayCommand<RecentWorldRow?>(TogglePin, row => row is not null);
         OpenWorldCommand = new RelayCommand<RecentWorldRow?>(row =>
@@ -50,6 +51,8 @@ public sealed class SettingsViewModel : ViewModelBase
     public event Action? BackupDirectoryPickRequested;
     public event Action<string?>? BackupRootChanged;
     public event Action<string>? OpenWorldRequested;
+    /// <summary>Оболочка спрашивает подтверждение и затем вызывает RequestClearHistory().</summary>
+    public event Action? ClearHistoryRequested;
 
     public ObservableCollection<RecentWorldRow> RecentWorlds { get; } = new();
 
@@ -146,7 +149,12 @@ public sealed class SettingsViewModel : ViewModelBase
     public bool IsBusy
     {
         get => isBusy;
-        private set => SetProperty(ref isBusy, value);
+        private set
+        {
+            if (!SetProperty(ref isBusy, value))
+                return;
+            ((RelayCommand)ClearHistoryCommand).NotifyCanExecuteChanged();
+        }
     }
 
     public void Refresh()
@@ -200,7 +208,8 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    private void ClearHistory()
+    /// <summary>Вызывается оболочкой только после подтверждения.</summary>
+    public void RequestClearHistory()
     {
         IsBusy = true;
         try

@@ -39,6 +39,10 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <Button Classes="ghost" Content="Очистить историю" HorizontalAlignment="Right"
+                            IsVisible="{Binding HasRecentWorlds}" IsEnabled="{Binding !IsBusy}"
+                            Foreground="{DynamicResource DangerBrush}"
+                            Command="{Binding ClearHistoryCommand}" />
                 </StackPanel>
             </Border>
 
