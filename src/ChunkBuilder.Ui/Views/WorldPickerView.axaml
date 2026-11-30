@@ -19,7 +19,9 @@
                     <Border Classes="rowline" IsVisible="{Binding HasWorld}">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                             <Image Grid.Column="0" Source="{x:Static infra:AppIcons.World}"
-                                   Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" />
+                                   Width="{DynamicResource SectionItemIconSize}"
+                                   Height="{DynamicResource SectionItemIconSize}"
+                                   Stretch="Uniform" VerticalAlignment="Center" />
                             <TextBox Grid.Column="1" Classes="mono" Text="{Binding WorldPath, Mode=TwoWay}"
                                      VerticalAlignment="Center" />
                             <Button Grid.Column="2" Content="Сменить" Padding="12,0"
@@ -147,7 +149,9 @@
                                     <Border Classes="rowline">
                                         <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
                                             <Image Grid.Column="0" Source="{Binding IconKey, Converter={StaticResource IconKey}}"
-                                                   Width="18" Height="18" Stretch="Uniform" />
+                                                   Width="{DynamicResource SectionItemIconSize}"
+                                                   Height="{DynamicResource SectionItemIconSize}"
+                                                   Stretch="Uniform" />
                                             <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Title}"
                                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                             <TextBlock Grid.Column="2" Classes="sub" Text="{Binding Summary}"
@@ -268,9 +272,6 @@
                         </Grid>
                         <TextBlock Classes="sub mono" TextWrapping="Wrap" Text="{Binding ExportDestinationHint}" />
                     </StackPanel>
-                    <TextBlock Classes="sub" TextWrapping="Wrap"
-                               Text="По умолчанию создаётся папка &lt;данные&gt;/Cut/&lt;ИмяМира&gt; (или &lt;ИмяМира&gt;-N при повторе). Копия проверяется перед изменением мира."
-                               IsVisible="{Binding IsCut}" />
                 </StackPanel>
             </Border>
 

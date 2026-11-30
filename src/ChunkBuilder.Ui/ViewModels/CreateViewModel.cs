@@ -219,7 +219,7 @@ public sealed class CreateViewModel : ViewModelBase
         {
             ClearTemplateDraft();
             Seed = string.Empty;
-            Status = "Свой: мета-файлы задаются вручную. Пустой seed оставляет прежний.";
+            Status = string.Empty;
             return;
         }
 
