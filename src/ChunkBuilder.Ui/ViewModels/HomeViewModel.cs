@@ -456,10 +456,12 @@ public sealed class HomeViewModel : ViewModelBase
     private BsBuildConflictOptions ImportConflicts()
     {
         Settings settings = services.Settings.GetCurrent();
+        // Политика берётся из настроек Core и передаётся в Core напрямую: стратегия
+        // (в т.ч. резолв «ask» в безопасный fallback) выполняется Core, UI не дублирует её.
         return new BsBuildConflictOptions
         {
-            ChunkConflict = CollisionPolicyText.ToPlanPolicy(settings.DefaultChunkConflict, CollisionPolicyText.Replace),
-            ChestConflict = CollisionPolicyText.ToPlanPolicy(settings.DefaultChestConflict, CollisionPolicyText.Skip)
+            ChunkConflict = settings.DefaultChunkConflict,
+            ChestConflict = settings.DefaultChestConflict
         };
     }
 
@@ -887,8 +889,8 @@ public sealed class HomeViewModel : ViewModelBase
                         string.Join("; ", result.Read.Errors), result.Read.Warnings);
 
                 // «Спрашивать»: до запуска показываем существующие файлы и уточняем политику.
-                bool askChunks = CollisionPolicyText.IsAsk(settings.DefaultChunkConflict);
-                bool askChests = CollisionPolicyText.IsAsk(settings.DefaultChestConflict);
+                bool askChunks = BsBuildConflictOptions.IsAskPolicy(settings.DefaultChunkConflict);
+                bool askChests = BsBuildConflictOptions.IsAskPolicy(settings.DefaultChestConflict);
                 if (askChunks || askChests)
                 {
                     CopyConflictReport report = BuildConflictReport(result.Plan, conflicts, askChunks, askChests);
@@ -916,13 +918,12 @@ public sealed class HomeViewModel : ViewModelBase
                     return PreparedOperation.Fail(selectedOperation, OperationTitle, "Папка мира-приёмника не найдена.");
 
                 var settings = services.Settings.GetCurrent();
-                // «Спрашивать» до вопроса работает как безопасный skip: ничего не перезапишется.
-                bool askChunks = CollisionPolicyText.IsAsk(settings.DefaultChunkConflict);
-                bool askChests = CollisionPolicyText.IsAsk(settings.DefaultChestConflict);
+                // Хранимая политика (replace|skip|ask) передаётся в Core напрямую:
+                // резолв стратегии и проверка выполняются Core, UI не дублирует политики.
                 var conflictOptions = new BsBuildConflictOptions
                 {
-                    ChunkConflict = CollisionPolicyText.ToPlanPolicy(settings.DefaultChunkConflict, CollisionPolicyText.Replace),
-                    ChestConflict = CollisionPolicyText.ToPlanPolicy(settings.DefaultChestConflict, CollisionPolicyText.Skip)
+                    ChunkConflict = settings.DefaultChunkConflict,
+                    ChestConflict = settings.DefaultChestConflict
                 };
 
                 // Dry-run ничего не пишет: архив строится в памяти и проверяется.
@@ -931,7 +932,8 @@ public sealed class HomeViewModel : ViewModelBase
                     new OperationOptions { DryRun = true, CancellationToken = ct }, conflictOptions), ct);
 
                 bool hasConflicts = previewResult.Conflicts is { } c
-                    && ((askChunks && c.Chunk.Count > 0) || (askChests && c.Chest.Count > 0));
+                    && ((BsBuildConflictOptions.IsAskPolicy(settings.DefaultChunkConflict) && c.Chunk.Count > 0)
+                 || (BsBuildConflictOptions.IsAskPolicy(settings.DefaultChestConflict) && c.Chest.Count > 0));
                 if (hasConflicts)
                 {
                     conflictOptions = await dialogs.ConfirmCopyConflictsAsync(

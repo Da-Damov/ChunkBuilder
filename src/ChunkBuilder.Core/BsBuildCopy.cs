@@ -136,11 +136,12 @@ public static class BsBuildCopier
         if (!read.Ok)
             return Reject(result, true, string.Join("; ", read.Errors));
 
-        OperationPlan plan = BsBuildImporter.BuildPlan(targetWorld, read.Archive!, offsetCx, offsetCy, offsetCz, conflicts);
+        var resolved = ResolveConflicts(conflicts);
+        OperationPlan plan = BsBuildImporter.BuildPlan(targetWorld, read.Archive!, offsetCx, offsetCy, offsetCz, resolved);
         result = result with
         {
             Plan = plan,
-            Conflicts = CollectConflicts(targetWorld, plan, conflicts)
+            Conflicts = CollectConflicts(targetWorld, plan, resolved)
         };
         if (plan.Errors.Count > 0)
             return Reject(result, true, string.Join("; ", plan.Errors));
@@ -165,6 +166,16 @@ public static class BsBuildCopier
         return result;
     }
 
+    /// <summary>Stored → план-политика: ask резолвится в безопасный fallback (skip).</summary>
+    static BsBuildConflictOptions ResolveConflicts(BsBuildConflictOptions? conflicts)
+        => conflicts is null
+            ? new BsBuildConflictOptions()
+            : new BsBuildConflictOptions
+            {
+                ChunkConflict = BsBuildConflictOptions.ResolveAsk(conflicts.ChunkConflict, BsBuildConflictOptions.Skip),
+                ChestConflict = BsBuildConflictOptions.ResolveAsk(conflicts.ChestConflict, BsBuildConflictOptions.Skip)
+            };
+
     /// <summary>Read-only conflict list: a file is a conflict when it already exists in the target.</summary>
     static CopyConflictReport CollectConflicts(string targetWorld, OperationPlan plan,
         BsBuildConflictOptions? conflicts)
@@ -186,14 +197,9 @@ public static class BsBuildCopier
         return new CopyConflictReport(
             chunks,
             chests,
-            NormalizePolicy(conflicts?.ChunkConflict, "replace"),
-            NormalizePolicy(conflicts?.ChestConflict, "skip"));
+            BsBuildConflictOptions.ResolveAsk(conflicts?.ChunkConflict, BsBuildConflictOptions.Replace),
+            BsBuildConflictOptions.ResolveAsk(conflicts?.ChestConflict, BsBuildConflictOptions.Skip));
     }
-
-    static string NormalizePolicy(string? policy, string fallback)
-        => string.IsNullOrWhiteSpace(policy)
-            ? fallback
-            : policy.Trim().ToLowerInvariant();
 
     static BsBuildCopyResult Reject(BsBuildCopyResult result, bool validation, string message)
     {

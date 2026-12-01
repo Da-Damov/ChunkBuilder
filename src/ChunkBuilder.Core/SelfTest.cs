@@ -153,6 +153,10 @@ public static partial class SelfTest
         if (conflicts != "ok")
             return conflicts;
 
+        string ask = CheckBsBuildConflictAsk();
+        if (ask != "ok")
+            return ask;
+
         string importDryRun = CheckBsBuildImportDryRun();
         if (importDryRun != "ok")
             return importDryRun;
@@ -1393,6 +1397,73 @@ public static partial class SelfTest
             return "explicit chest replace bytes";
         if (!File.ReadAllBytes(Path.Combine(dst.Root, "Sign")).AsSpan().SequenceEqual(oldSign))
             return "explicit chest replace changed Sign";
+
+        return "ok";
+    }
+
+    static string CheckBsBuildConflictAsk()
+    {
+        // Stored vocabulary: skip | replace | ask; plan policy: skip | replace.
+        if (!BsBuildConflictOptions.IsStoredPolicy("ask") || !BsBuildConflictOptions.IsStoredPolicy("ASK"))
+            return "stored ask policy rejected";
+        if (!BsBuildConflictOptions.IsStoredPolicy("skip") || !BsBuildConflictOptions.IsStoredPolicy("replace"))
+            return "stored concrete policy rejected";
+        if (BsBuildConflictOptions.IsStoredPolicy("explode"))
+            return "stored unknown policy accepted";
+        if (BsBuildConflictOptions.IsValid("ask") || !BsBuildConflictOptions.IsValid("replace") || !BsBuildConflictOptions.IsValid("skip"))
+            return "plan policy vocabulary";
+
+        // Stored ask resolves to the safe fallback (skip): nothing is overwritten without consent.
+        if (BsBuildConflictOptions.ResolveAsk("ask", BsBuildConflictOptions.Skip) != BsBuildConflictOptions.Skip)
+            return "ask resolve to fallback";
+        if (BsBuildConflictOptions.ResolveAsk("replace", BsBuildConflictOptions.Skip) != "replace")
+            return "concrete resolve failed";
+        if (BsBuildConflictOptions.ResolveAsk(null, "replace") != "replace")
+            return "null resolve failed";
+
+        using TestWorld src = TestWorld.Create("bsconflictasksrc");
+        using TestWorld dst = TestWorld.Create("bsconflictaskdst");
+        using TestWorld data = TestWorld.Create("bsconflictaskdata");
+
+        ChunkFiles.WriteFilled(src.Root, 0, 0, 0, 8, 3);
+        byte[] sourceChest = { 1, 2, 3, 4 };
+        WriteChest(src.Root, 10, 5, 40, sourceChest);
+        // Целевой мир уже имеет чанк и сундук: ask должен безопасно пропустить их.
+        ChunkFiles.WriteFilled(dst.Root, 0, 0, 0, 9, 4);
+        WriteChest(dst.Root, 10, 5, 40, new byte[] { 8, 8, 8, 8 });
+        string made = WriteArchive(src, data, "ask", SmallSpan(), out string archive);
+        if (made != "ok")
+            return made;
+        BsBuildReadResult read = BsBuildReader.Read(archive);
+        if (!read.Ok)
+            return "ask read: " + string.Join("; ", read.Errors);
+
+        // Ask → безопасный skip: существующий чанк и сундук не перезаписываются, ошибок нет.
+        OperationPlan plan = BsBuildImporter.BuildPlan(dst.Root, read.Archive!, 0, 0, 0,
+            new BsBuildConflictOptions { ChunkConflict = "ask", ChestConflict = "ask" });
+        if (plan.Errors.Count > 0)
+            return "ask plan errors: " + string.Join("; ", plan.Errors);
+        if (!plan.Skip.Contains("0_0_0/0_0_0.chunk", StringComparer.Ordinal))
+            return "ask plan chunk not skipped";
+        if (!plan.Skip.Contains("0_0_0/10_5_40.chest", StringComparer.Ordinal))
+            return "ask plan chest not skipped";
+
+        var paths = new DataPaths(data.Root);
+        BsBuildCopyResult copyAsk = BsBuildCopier.Run(src.Root, SmallSpan(), dst.Root, 0, 0, 0, paths,
+            new OperationOptions { DryRun = true },
+            new BsBuildConflictOptions { ChunkConflict = "ask", ChestConflict = "ask" });
+        if (!copyAsk.Ok || copyAsk.Plan == null)
+            return "ask copy preview: " + string.Join("; ", copyAsk.Errors);
+        if (copyAsk.Conflicts is null || copyAsk.Conflicts.ChunkPolicy != "skip" || copyAsk.Conflicts.ChestPolicy != "skip")
+            return "ask copy conflict policy not resolved";
+        if (!copyAsk.Plan.Skip.Contains("0_0_0/0_0_0.chunk", StringComparer.Ordinal))
+            return "ask copy preview chunk not skipped";
+
+        // Неизвестная stored-политика → понятное сообщение об ошибке плана.
+        OperationPlan unknown = BsBuildImporter.BuildPlan(dst.Root, read.Archive!, 0, 0, 0,
+            new BsBuildConflictOptions { ChunkConflict = "explode", ChestConflict = "skip" });
+        if (unknown.Errors.Count == 0 || !unknown.Errors.Exists(e => e.Contains("Неизвестная политика конфликта чанков: explode.")))
+            return "unknown policy error: " + string.Join("; ", unknown.Errors);
 
         return "ok";
     }

@@ -17,8 +17,6 @@
 7) Редактор сундуков. В разделе Миры. Можно менять содержимое сундука. Для того, чтобы сундук попал в этот список, нужно единоразово положить в него какой-то предмет и сохранить мир
 8) Редактор табличек. Можно менять текст на табличках
 
-Скачать с ГитХаба (там же исходники и релизные билды)
-https://github.com/Da-Damov/ChunkBuilder/releases/tag/1.0
 
 ## Сборка артефактов
 
@@ -26,10 +24,11 @@ https://github.com/Da-Damov/ChunkBuilder/releases/tag/1.0
 
 ```bash
 cd ChunkBuilder
-./packaging/build-artifacts.sh linux     # artifacts/dist/ChunkBuilder-linux-x64.zip
-./packaging/build-artifacts.sh windows   # artifacts/dist/ChunkBuilder-win-x64.zip
-./packaging/build-artifacts.sh android   # artifacts/dist/android/ChunkBuilder-1.0-debug.apk
-./packaging/build-artifacts.sh all
+./packaging/build-artifacts.sh linux     # Linux x64
+./packaging/build-artifacts.sh windows   # Windows x64
+./packaging/build-artifacts.sh android   # APK
+./packaging/build-artifacts.sh all       # всё сразу
+./packaging/build-artifacts.sh checksums # только пересчитать SHA256SUMS.txt
 ```
 
 ### Что нужно

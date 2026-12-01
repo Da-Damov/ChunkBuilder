@@ -5,12 +5,41 @@ namespace ChunkBuilder;
 /// <summary>Collision policies: chunk replace by default, chest/sign skip by default.</summary>
 public sealed class BsBuildConflictOptions
 {
-    public string ChunkConflict { get; init; } = "replace";
-    public string ChestConflict { get; init; } = "skip";
+    public const string Replace = "replace";
+    public const string Skip = "skip";
+    public const string Ask = "ask";
 
+    public string ChunkConflict { get; init; } = Replace;
+    public string ChestConflict { get; init; } = Skip;
+
+    /// <summary>Хранимая политика конфликтов: skip | replace | ask (значение settings.json / config).</summary>
+    public static bool IsStoredPolicy(string? policy)
+        => IsConcretePolicy(policy) || IsAskPolicy(policy);
+
+    /// <summary>План-политика конкретной операции: skip | replace. Ask не является план-политикой.</summary>
     public static bool IsValid(string? policy)
-        => string.Equals(policy, "replace", StringComparison.OrdinalIgnoreCase)
-           || string.Equals(policy, "skip", StringComparison.OrdinalIgnoreCase);
+        => IsConcretePolicy(policy);
+
+    /// <summary>Хранимая политика «Спрашивать»: пользователь решает вместо фиксированной замены.</summary>
+    public static bool IsAskPolicy(string? policy)
+        => string.Equals(policy?.Trim(), Ask, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Stored → план-политика: ask резолвится в fallback (без согласия не перезаписываем — безопасный skip);
+    /// неизвестное значение → fallback.
+    /// </summary>
+    public static string ResolveAsk(string? stored, string fallback)
+    {
+        if (IsAskPolicy(stored))
+            return fallback;
+        if (IsConcretePolicy(stored))
+            return stored!.Trim().ToLowerInvariant();
+        return fallback;
+    }
+
+    static bool IsConcretePolicy(string? policy)
+        => string.Equals(policy?.Trim(), Replace, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(policy?.Trim(), Skip, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -42,12 +71,19 @@ public static class BsBuildImporter
 
         plan.Warnings.AddRange(archive.Warnings);
 
-        string chunkPolicy = conflicts?.ChunkConflict ?? "replace";
-        string chestPolicy = conflicts?.ChestConflict ?? "skip";
-        if (!BsBuildConflictOptions.IsValid(chunkPolicy))
-            plan.Errors.Add("Неизвестная политика конфликта чанков: " + chunkPolicy + ".");
-        if (!BsBuildConflictOptions.IsValid(chestPolicy))
-            plan.Errors.Add("Неизвестная политика конфликта сундуков: " + chestPolicy + ".");
+        string chunkPolicy = conflicts is null
+            ? BsBuildConflictOptions.Replace
+            : BsBuildConflictOptions.ResolveAsk(conflicts.ChunkConflict, BsBuildConflictOptions.Skip);
+        string chestPolicy = conflicts is null
+            ? BsBuildConflictOptions.Skip
+            : BsBuildConflictOptions.ResolveAsk(conflicts.ChestConflict, BsBuildConflictOptions.Skip);
+        if (conflicts is not null)
+        {
+            if (!BsBuildConflictOptions.IsStoredPolicy(conflicts.ChunkConflict))
+                plan.Errors.Add("Неизвестная политика конфликта чанков: " + conflicts.ChunkConflict + ".");
+            if (!BsBuildConflictOptions.IsStoredPolicy(conflicts.ChestConflict))
+                plan.Errors.Add("Неизвестная политика конфликта сундуков: " + conflicts.ChestConflict + ".");
+        }
 
         var destinations = new HashSet<string>(StringComparer.Ordinal);
         long shiftX = (long)offsetCx * ChunkFiles.Size;

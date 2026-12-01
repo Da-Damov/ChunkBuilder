@@ -94,10 +94,10 @@ internal static class Program
         "  # export пишет .bsbuild в <данные>/Export; cut копирует Sign и .chunk/.chest в <данные>/Cut/<имя мира>\n" +
         "  # cut по умолчанию удаляет чанки; --light без --cut-mode включает legacy Air\n" +
         "  import --world <dir> --file <file.bsbuild> [--offset-cx N] [--offset-cy N] [--offset-cz N]\n" +
-        "         [--chunk-conflict replace|skip] [--chest-conflict skip|replace] [--dry-run] [--yes] [--json]\n" +
+        "         [--chunk-conflict replace|skip|ask] [--chest-conflict skip|replace|ask] [--dry-run] [--yes] [--json]\n" +
         "  copy --source-world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --target-world <dir>\n" +
-        "       [--offset-cx N] [--offset-cy N] [--offset-cz N] [--chunk-conflict replace|skip]\n" +
-        "       [--chest-conflict skip|replace] [--dry-run] [--yes] [--json]\n" +
+        "       [--offset-cx N] [--offset-cy N] [--offset-cz N] [--chunk-conflict replace|skip|ask]\n" +
+        "       [--chest-conflict skip|replace|ask] [--dry-run] [--yes] [--json]\n" +
         "  backup list [--world <dir>] [--backup-root <dir>] [--json]\n" +
         "  backup create --world <dir> [--scope world|chunks] [--from \"(X, Z, Y)\"] [--to \"(X, Z, Y)\"]\n" +
         "                [--yes] [--dry-run] [--backup-root <dir>] [--json]\n" +
@@ -760,15 +760,15 @@ internal static class Program
 
         string chunkPolicy = f.Single("--chunk-conflict") ?? "replace";
         string chestPolicy = f.Single("--chest-conflict") ?? "skip";
-        if (!BsBuildConflictOptions.IsValid(chunkPolicy))
+        if (!BsBuildConflictOptions.IsStoredPolicy(chunkPolicy))
         {
-            error = "--chunk-conflict: только replace или skip.";
+            error = "--chunk-conflict: только replace, skip или ask.";
             return false;
         }
 
-        if (!BsBuildConflictOptions.IsValid(chestPolicy))
+        if (!BsBuildConflictOptions.IsStoredPolicy(chestPolicy))
         {
-            error = "--chest-conflict: только skip или replace.";
+            error = "--chest-conflict: только skip, replace или ask.";
             return false;
         }
 
@@ -2235,9 +2235,19 @@ internal static class Program
                 updated = source with { DefaultLighting = raw.Trim() };
                 return true;
             case "defaultChunkConflict":
+                if (!BsBuildConflictOptions.IsStoredPolicy(raw))
+                {
+                    error = "--value: только replace, skip или ask.";
+                    return false;
+                }
                 updated = source with { DefaultChunkConflict = raw.Trim() };
                 return true;
             case "defaultChestConflict":
+                if (!BsBuildConflictOptions.IsStoredPolicy(raw))
+                {
+                    error = "--value: только skip, replace или ask.";
+                    return false;
+                }
                 updated = source with { DefaultChestConflict = raw.Trim() };
                 return true;
             case "bufferChunks":
