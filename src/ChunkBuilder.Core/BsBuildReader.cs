@@ -83,6 +83,14 @@ public static class BsBuildReader
 
     /// <summary>Stream overload for Android SAF / network streams.</summary>
     public static BsBuildReadResult Read(Stream stream, string sourcePath = "")
+        => Read(stream, sourcePath, MaxUnpackedBytes);
+
+    /// <summary>
+    /// Same reader with an explicit unpacked-size limit. Production always uses
+    /// <see cref="MaxUnpackedBytes"/>; the overload exists so tests can exercise the limit
+    /// without building a 512 MB archive.
+    /// </summary>
+    internal static BsBuildReadResult Read(Stream stream, string sourcePath, long maxUnpackedBytes)
     {
         var result = new BsBuildReadResult { SourcePath = sourcePath };
         if (stream == null || !stream.CanRead)
@@ -90,6 +98,9 @@ public static class BsBuildReader
             result.Errors.Add("Поток архива недоступен для чтения.");
             return result;
         }
+
+        if (maxUnpackedBytes <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxUnpackedBytes));
 
         var bytes = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         try
@@ -117,21 +128,17 @@ public static class BsBuildReader
                     continue;
                 }
 
-                total += entry.Length;
-                if (total > MaxUnpackedBytes)
-                {
-                    result.Errors.Add("Архив больше лимита " + MaxUnpackedBytes + " байт.");
-                    return result;
-                }
-
                 using Stream source = entry.Open();
                 using var memory = new MemoryStream();
                 source.CopyTo(memory);
                 byte[] content = memory.ToArray();
+
+                // Count the actual bytes once. entry.Length duplicates this value and used to
+                // make the limit twice as strict as advertised.
                 total += content.Length;
-                if (total > MaxUnpackedBytes)
+                if (total > maxUnpackedBytes)
                 {
-                    result.Errors.Add("Архив больше лимита " + MaxUnpackedBytes + " байт.");
+                    result.Errors.Add("Архив больше лимита " + maxUnpackedBytes + " байт.");
                     return result;
                 }
 
