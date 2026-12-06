@@ -1,0 +1,283 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:core="using:ChunkBuilder"
+             xmlns:controls="using:ChunkBuilder.Views.Controls"
+             xmlns:infra="using:ChunkBuilder.Infrastructure"
+             x:Class="ChunkBuilder.Views.GenerationView"
+             x:DataType="vm:GenerationViewModel">
+
+    <ScrollViewer Classes="page">
+        <StackPanel MaxWidth="1180" HorizontalAlignment="Stretch" Spacing="0">
+
+            <!-- Мир -->
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Мир" IsVisible="{Binding HasWorld}" />
+                    <Border Classes="rowline" IsVisible="{Binding HasWorld}">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                            <Image Grid.Column="0" Source="{x:Static infra:AppIcons.World}"
+                                   Width="{DynamicResource SectionItemIconSize}"
+                                   Height="{DynamicResource SectionItemIconSize}"
+                                   Stretch="Uniform" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1" Classes="mono" Text="{Binding WorldPath, Mode=TwoWay}"
+                                     VerticalAlignment="Center" />
+                            <Button Grid.Column="2" Content="Сменить" Padding="12,0"
+                                    Command="{Binding OpenWorldPickerCommand}" />
+                        </Grid>
+                    </Border>
+                    <TextBlock Classes="sub" IsVisible="{Binding HasWorld}"
+                               Text="{Binding WorldName, StringFormat=Название мира: {0}}" />
+                    <StackPanel Spacing="14" HorizontalAlignment="Center" IsVisible="{Binding !HasWorld}">
+                        <Image Source="{x:Static infra:AppIcons.Folder}" Width="44" Height="44"
+                               Stretch="Uniform" HorizontalAlignment="Center"
+                               RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        <TextBlock Text="Мир не выбран" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        <TextBlock Classes="sub" TextWrapping="Wrap" HorizontalAlignment="Center"
+                                   Text="Выберите папку мира вручную — автопоиск отключён." />
+                        <Button Classes="primary" Content="Выбрать папку мира…"
+                                HorizontalAlignment="Center" Command="{Binding OpenWorldPickerCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Диапазон чанков -->
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                        <TextBlock Grid.Column="0" Classes="h2" Text="Диапазон чанков" VerticalAlignment="Center" />
+                        <Border Grid.Column="1" Classes="badge mono">
+                            <TextBlock Text="{Binding ChunkCountText}" />
+                        </Border>
+                    </Grid>
+                    <controls:ChunkRangePicker />
+                </StackPanel>
+            </Border>
+
+            <!-- Режим -->
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Режим" />
+                    <Border Classes="segwrap">
+                        <UniformGrid Rows="1">
+                            <ToggleButton Classes="seg" Content="Рельеф"
+                                          IsChecked="{Binding SelectedMode, Converter={StaticResource EnumToBool}, ConverterParameter=Terrain}"
+                                          Command="{Binding SelectModeCommand}"
+                                          CommandParameter="{x:Static core:GenerationMode.Terrain}" />
+                            <ToggleButton Classes="seg" Content="Поля"
+                                          IsChecked="{Binding SelectedMode, Converter={StaticResource EnumToBool}, ConverterParameter=Fields}"
+                                          Command="{Binding SelectModeCommand}"
+                                          CommandParameter="{x:Static core:GenerationMode.Fields}" />
+                            <ToggleButton Classes="seg last" Content="Красивый мир"
+                                          IsChecked="{Binding SelectedMode, Converter={StaticResource EnumToBool}, ConverterParameter=Beautiful}"
+                                          Command="{Binding SelectModeCommand}"
+                                          CommandParameter="{x:Static core:GenerationMode.Beautiful}" />
+                        </UniformGrid>
+                    </Border>
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="«Красивый мир» добавляет реки, озёра, водопады, снег и руды. Плоская заливка одним блоком остаётся в разделе «Миры»." />
+                </StackPanel>
+            </Border>
+
+            <!-- Параметры -->
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Параметры" />
+
+                    <StackPanel Spacing="6" IsVisible="{Binding ShowPresets}">
+                        <TextBlock Classes="field-label" Text="Пресет" />
+                        <ComboBox HorizontalAlignment="Stretch"
+                                  ItemsSource="{Binding Presets}"
+                                  SelectedItem="{Binding SelectedPreset, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate DataType="core:GenerationPreset">
+                                    <TextBlock Text="{Binding Name}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <WrapPanel Orientation="Horizontal">
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Базовая высота (Y):" />
+                            <NumericUpDown Classes="mono" Minimum="-100" Maximum="200"
+                                           Value="{Binding BaseHeight, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6"
+                                    IsVisible="{Binding ShowAmplitude}">
+                            <TextBlock Classes="field-label" Text="Амплитуда гор:" />
+                            <NumericUpDown Classes="mono" Minimum="0" Maximum="100"
+                                           Value="{Binding Amplitude, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Частота шума:" />
+                            <NumericUpDown Classes="mono" Minimum="0.001" Maximum="1" Increment="0.01"
+                                           Value="{Binding Frequency, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Сглаживание:" />
+                            <NumericUpDown Classes="mono" Minimum="0" Maximum="32"
+                                           Value="{Binding FadeWidth, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6"
+                                    IsVisible="{Binding ShowFlatHeight}">
+                            <TextBlock Classes="field-label" Text="Высота плоского:" />
+                            <NumericUpDown Classes="mono" Minimum="-100" Maximum="200"
+                                           Value="{Binding FlatHeight, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Уровень воды (Y):" />
+                            <NumericUpDown Classes="mono" Minimum="-100" Maximum="200"
+                                           Value="{Binding WaterLevel, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Сид шума:" />
+                            <NumericUpDown Classes="mono" Minimum="0" Maximum="999999"
+                                           Value="{Binding Seed, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Глубина рек:" />
+                            <NumericUpDown Classes="mono" Minimum="1" Maximum="20"
+                                           Value="{Binding RiverDepth, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Уголь (%):" />
+                            <NumericUpDown Classes="mono" Minimum="0" Maximum="100"
+                                           Value="{Binding CoalPercent, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Железо (%):" />
+                            <NumericUpDown Classes="mono" Minimum="0" Maximum="100"
+                                           Value="{Binding IronPercent, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Золото (%):" />
+                            <NumericUpDown Classes="mono" Minimum="0" Maximum="100"
+                                           Value="{Binding GoldPercent, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Яркость (sun), 0–15:" />
+                            <NumericUpDown Classes="mono" Minimum="0" Maximum="15"
+                                           Value="{Binding SunLevel, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6"
+                                    IsVisible="{Binding ShowWaterfalls}">
+                            <TextBlock Classes="field-label" Text="Водопады:" />
+                            <CheckBox Content="Горы с водопадами" IsChecked="{Binding Waterfalls}" />
+                        </StackPanel>
+                    </WrapPanel>
+
+                    <TextBlock Classes="sub" TextWrapping="Wrap" IsVisible="{Binding !ShowAmplitude}"
+                               Text="{Binding AmplitudeHint}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Превью -->
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <TextBlock Grid.Column="0" Classes="h2" Text="Превью" VerticalAlignment="Center" />
+                        <Border Grid.Column="1" Classes="segwrap" Width="140">
+                            <UniformGrid Rows="1">
+                                <ToggleButton Classes="seg" Content="2D"
+                                              IsChecked="{Binding !Preview3D}"
+                                              Command="{Binding Show2DCommand}" />
+                                <ToggleButton Classes="seg last" Content="3D"
+                                              IsChecked="{Binding Preview3D}"
+                                              Command="{Binding Show3DCommand}" />
+                            </UniformGrid>
+                        </Border>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <CheckBox Content="Пересчитывать автоматически" IsChecked="{Binding AutoPreview}" />
+                        <Button Content="Обновить" Padding="12,0"
+                                Command="{Binding RefreshPreviewCommand}" />
+                        <TextBlock Classes="sub" Text="Пересчёт…" IsVisible="{Binding IsPreviewBusy}"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                            CornerRadius="6" ClipToBounds="True">
+                        <controls:HeightmapPreview Map="{Binding PreviewMap}" Is3D="{Binding Preview3D}"
+                                                   Height="300" />
+                    </Border>
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding PreviewStatus}" />
+                    <StackPanel Orientation="Horizontal" Spacing="14">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Border Width="12" Height="12" CornerRadius="3" Background="#4C8B3A" />
+                            <TextBlock Classes="sub" Text="трава" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Border Width="12" Height="12" CornerRadius="3" Background="#D8C27A" />
+                            <TextBlock Classes="sub" Text="песок" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Border Width="12" Height="12" CornerRadius="3" Background="#EDF2F7" />
+                            <TextBlock Classes="sub" Text="снег" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Border Width="12" Height="12" CornerRadius="3" Background="#2E6DB4" />
+                            <TextBlock Classes="sub" Text="вода" />
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- План -->
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="План" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Content="Рассчитать план" Command="{Binding BuildPlanCommand}" />
+                        <Button Content="План освещения" Command="{Binding BuildRelightPlanCommand}" />
+                    </StackPanel>
+                    <TextBox Classes="mono" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                             MinHeight="140" MaxHeight="260"
+                             Text="{Binding PlanText, Mode=OneWay}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding StatusText}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Запуск -->
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="h2" Text="Запуск" />
+                    <CheckBox Content="Перезаписать существующие"
+                              IsChecked="{Binding OverwriteExisting}"
+                              IsEnabled="{Binding !RebuildExisting}" />
+                    <CheckBox Content="Пересоздать существующие (удалить и создать заново)"
+                              IsChecked="{Binding RebuildExisting}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ConflictHint}" />
+                    <WrapPanel Orientation="Horizontal">
+                        <Button Classes="primary" Content="Сгенерировать" Margin="0,0,10,10"
+                                Command="{Binding RunCommand}" />
+                        <Button Classes="danger" Content="Пересоздать с освещением" Margin="0,0,10,10"
+                                Command="{Binding RebuildWithLightCommand}" />
+                    </WrapPanel>
+                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" />
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Classes="sub mono" Text="{Binding ProgressCount}"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Classes="danger" Content="Отмена" Padding="12,0"
+                                Command="{Binding CancelCommand}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Освещение готовых чанков -->
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="h2" Text="Осветить готовые чанки" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Classes="field-label" Text="Яркость (sun), 0–15:" VerticalAlignment="Center" />
+                        <NumericUpDown Classes="mono" Minimum="0" Maximum="15" Width="120"
+                                       Value="{Binding SunLevel, Mode=TwoWay}" />
+                        <Button Content="Осветить" Padding="14,0" Command="{Binding RelightCommand}" />
+                    </StackPanel>
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="Воздух и блоки получают выбранную яркость, вода остаётся 0, ID не меняются. Существующие чанки перезаписываются; отсутствующие и файлы другого формата пропускаются с предупреждением." />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -25,6 +25,14 @@ public sealed class AvaloniaDialogService : IDialogService
     public static void ShowOverlay(ViewModelBase dialog) => DialogHost?.Invoke(dialog);
     public static void CloseOverlay() => DialogHost?.Invoke(null);
 
+    public async Task<LimitChoice?> ConfirmLimitAsync(long planned, long limit, CancellationToken ct)
+    {
+        var vm = new LimitDialogViewModel(planned, limit);
+        var result = new TaskCompletionSource<LimitChoice?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.Closed += choice => result.TrySetResult(choice);
+        return await ShowAsync(vm, result.Task, ct);
+    }
+
     public async Task<bool> ConfirmAsync(string title, string message, CancellationToken ct,
         string confirmLabel = "Продолжить", bool danger = false)
     {

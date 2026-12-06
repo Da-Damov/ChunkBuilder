@@ -43,6 +43,8 @@ public sealed class MainWindowViewModel : ViewModelBase
 
         WorldPage = new WorldPickerViewModel(HomePage, this.services, Dialogs);
         WorldPage.WorldPathChangeRequested += SetWorldPath;
+        GenerationPage = new GenerationViewModel(HomePage, this.services, Dialogs);
+        GenerationPage.WorldPathChangeRequested += SetWorldPath;
         ImportPage = new ImportViewModel(HomePage);
         BackupPage = new BackupViewModel(backupCore);
         CreatePage = new WorldCreatorViewModel(createCore);
@@ -102,6 +104,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         NavigationItems = new ObservableCollection<NavigationItem>
         {
             worldItem,
+            Item("generate", "Генерация", "create", GenerationPage),
             Item("create", "Создать", "create", CreatePage),
             Item("editor", "Редактор", "redactor", EditorPage),
             Item("backups", "Бэкапы", "backup", BackupPage),
@@ -134,6 +137,7 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     /// <summary>Экраны разделов.</summary>
     public WorldPickerViewModel WorldPage { get; }
+    public GenerationViewModel GenerationPage { get; }
     public ImportViewModel ImportPage { get; }
     public BackupViewModel BackupPage { get; }
     public SettingsViewModel SettingsPage { get; }
