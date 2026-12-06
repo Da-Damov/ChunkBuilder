@@ -22,6 +22,9 @@ public sealed record Settings
     public ushort? LastBlockId { get; set; }
     public byte? LastData { get; set; }
     public string Language { get; set; } = "ru";
+    public int ScriptChunkWarningThreshold { get; set; } = 8192;
+    public string ScriptBackupMode { get; set; } = "touched";
+    public int ScriptDefaultLight { get; set; } = 1;
 
     public static Settings CreateDefault() => new();
 
@@ -220,9 +223,15 @@ public sealed class SettingsService
             KillLayerEnabled = source.KillLayerEnabled,
             LastBlockId = source.LastBlockId,
             LastData = source.LastData,
-            Language = BlankTo(source.Language, "ru")
+            Language = BlankTo(source.Language, "ru"),
+            ScriptChunkWarningThreshold = Math.Max(0, source.ScriptChunkWarningThreshold),
+            ScriptBackupMode = NormalizeScriptBackupMode(source.ScriptBackupMode),
+            ScriptDefaultLight = Math.Clamp(source.ScriptDefaultLight, 0, 15)
         };
     }
+
+    static string NormalizeScriptBackupMode(string? value)
+        => string.Equals(value?.Trim(), "none", StringComparison.OrdinalIgnoreCase) ? "none" : "touched";
 
     static string? TrimToNull(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -244,6 +253,9 @@ public sealed class SettingsService
         public ushort? LastBlockId { get; set; }
         public byte? LastData { get; set; }
         public string? Language { get; set; } = "ru";
+        public int ScriptChunkWarningThreshold { get; set; } = 8192;
+        public string? ScriptBackupMode { get; set; } = "touched";
+        public int ScriptDefaultLight { get; set; } = 1;
 
         public static SettingsDocument From(Settings settings) => new()
         {
@@ -258,7 +270,10 @@ public sealed class SettingsService
             KillLayerEnabled = settings.KillLayerEnabled,
             LastBlockId = settings.LastBlockId,
             LastData = settings.LastData,
-            Language = settings.Language
+            Language = settings.Language,
+            ScriptChunkWarningThreshold = settings.ScriptChunkWarningThreshold,
+            ScriptBackupMode = settings.ScriptBackupMode,
+            ScriptDefaultLight = settings.ScriptDefaultLight
         };
 
         public Settings ToSettings() => new()
@@ -274,7 +289,10 @@ public sealed class SettingsService
             KillLayerEnabled = KillLayerEnabled,
             LastBlockId = LastBlockId,
             LastData = LastData,
-            Language = Language ?? "ru"
+            Language = Language ?? "ru",
+            ScriptChunkWarningThreshold = ScriptChunkWarningThreshold,
+            ScriptBackupMode = ScriptBackupMode ?? "touched",
+            ScriptDefaultLight = ScriptDefaultLight
         };
     }
 }

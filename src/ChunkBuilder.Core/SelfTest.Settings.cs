@@ -32,6 +32,9 @@ public static partial class SelfTest
             || defaults.DefaultLighting != "SUN" || defaults.DefaultChunkConflict != "replace"
             || defaults.DefaultChestConflict != "skip")
             return "settings defaults";
+        if (defaults.ScriptChunkWarningThreshold != 8192 || defaults.ScriptBackupMode != "touched"
+            || defaults.ScriptDefaultLight != 1)
+            return "settings script defaults";
         if (!File.Exists(paths.SettingsFile))
             return "settings file missing";
         if (Directory.EnumerateFiles(config.Root, "*" + AtomicFile.TempSuffix, SearchOption.AllDirectories).Any())
@@ -47,7 +50,10 @@ public static partial class SelfTest
             BufferChunks = 2,
             KillLayerEnabled = true,
             LastBlockId = 8,
-            LastData = 3
+            LastData = 3,
+            ScriptChunkWarningThreshold = 1234,
+            ScriptBackupMode = "none",
+            ScriptDefaultLight = 7
         });
         if (changed != 1)
             return "settings event " + changed;
@@ -57,6 +63,9 @@ public static partial class SelfTest
             || roundTrip.BufferChunks != 2 || !roundTrip.KillLayerEnabled
             || roundTrip.LastBlockId != 8 || roundTrip.LastData != 3)
             return "settings round-trip";
+        if (roundTrip.ScriptChunkWarningThreshold != 1234 || roundTrip.ScriptBackupMode != "none"
+            || roundTrip.ScriptDefaultLight != 7)
+            return "settings script round-trip";
 
         using (JsonDocument doc = JsonDocument.Parse(File.ReadAllBytes(paths.SettingsFile)))
         {
@@ -64,7 +73,24 @@ public static partial class SelfTest
                 return "settings json backup limit";
             if (doc.RootElement.GetProperty("lastBlockId").GetInt32() != 8)
                 return "settings json last block";
+            if (doc.RootElement.GetProperty("scriptChunkWarningThreshold").GetInt32() != 1234
+                || doc.RootElement.GetProperty("scriptBackupMode").GetString() != "none"
+                || doc.RootElement.GetProperty("scriptDefaultLight").GetInt32() != 7)
+                return "settings json script";
         }
+
+        service.Update(s => s with
+        {
+            ScriptChunkWarningThreshold = -5,
+            ScriptBackupMode = "bogus",
+            ScriptDefaultLight = 99
+        });
+        Settings normalized = service.GetCurrent();
+        if (normalized.ScriptChunkWarningThreshold != 0 || normalized.ScriptBackupMode != "touched"
+            || normalized.ScriptDefaultLight != 15)
+            return "settings script normalize";
+        if (new SettingsService(paths).GetCurrent().ScriptBackupMode != "touched")
+            return "settings script normalize persisted";
 
         if (Directory.EnumerateFiles(config.Root, "*" + AtomicFile.TempSuffix, SearchOption.AllDirectories).Any())
             return "settings tmpwrite after update";
@@ -230,6 +256,15 @@ public static partial class SelfTest
             return "plan dto json blocks";
         if (doc.RootElement.GetProperty("chunkCount").GetInt32() != 2)
             return "plan dto json chunk count";
+
+        var scriptPlan = new OperationPlan
+        {
+            Type = OperationType.Script,
+            WorldPath = world.Root,
+            NeedsBackup = false
+        };
+        if (scriptPlan.ToDto().Type != "script")
+            return "plan dto script type";
 
         return "ok";
     }

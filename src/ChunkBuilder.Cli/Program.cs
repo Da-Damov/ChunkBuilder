@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using ChunkBuilder;
+using ChunkBuilder.Scripting;
 
 namespace ChunkBuilder.Cli;
 
@@ -54,6 +55,7 @@ internal static class Program
                 "world" => RunWorld(rest),
                 "config" => RunConfig(rest),
                 "recent" => RunRecent(rest),
+                "cubic" => RunCubic(rest),
                 "-h" or "--help" or "help" => PrintHelp(),
                 _ => Unknown(command)
             };
@@ -135,6 +137,7 @@ internal static class Program
         "  recent list [--json]\n" +
         "  recent add --world <dir> [--json]\n" +
         "  recent remove --world <dir> [--json]\n" +
+        "  cubic check --scripts <файл|папка> [--recipe <файл>] [--json]\n" +
         "  selftest";
 
     static int PrintHelp()
@@ -153,6 +156,8 @@ internal static class Program
     static int RunSelfTest()
     {
         string result = SelfTest.Run();
+        if (result == "ok")
+            result = ScriptSelfTest.Run();
         Console.WriteLine(result);
         return result == "ok" ? 0 : 1;
     }
@@ -2871,6 +2876,131 @@ internal static class Program
         return 0;
     }
 
+    // ---------------------------------------------------------------- cubic
+
+    const string CubicUsage =
+        "cubic check --scripts <файл|папка> [--recipe <файл>] [--json]";
+
+    static int RunCubic(string[] args)
+    {
+        if (args.Length == 0)
+            return ArgError("Нужна подкоманда: cubic check --scripts <файл|папка>.");
+
+        string command = args[0];
+        string[] rest = args[1..];
+        return command switch
+        {
+            "check" => RunCubicCheck(rest),
+            "-h" or "--help" or "help" => PrintCubicHelp(),
+            _ => ArgError("Неизвестная подкоманда cubic: " + command)
+        };
+    }
+
+    static int PrintCubicHelp()
+    {
+        Console.WriteLine(CubicUsage);
+        return 0;
+    }
+
+    static int RunCubicCheck(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+
+        string? scripts = f.Single("--scripts");
+        if (string.IsNullOrWhiteSpace(scripts))
+            return ArgError("Нужен --scripts <файл|папка>.");
+        scripts = BlockResolver.CleanPath(scripts);
+
+        string? recipe = f.Single("--recipe");
+        if (!string.IsNullOrWhiteSpace(recipe))
+            recipe = BlockResolver.CleanPath(recipe);
+
+        ScriptCompileOptions options;
+        if (File.Exists(scripts))
+        {
+            options = new ScriptCompileOptions
+            {
+                ScriptRoot = Path.GetDirectoryName(Path.GetFullPath(scripts)) ?? "",
+                EntryFile = scripts,
+                RecipePath = recipe
+            };
+        }
+        else
+        {
+            options = new ScriptCompileOptions { ScriptRoot = scripts, RecipePath = recipe };
+        }
+
+        ScriptCompileResult result = ScriptCompiler.Compile(options);
+        int exitCode = result.Ok ? 0 : 1;
+
+        if (json)
+        {
+            object[] diagnostics = result.Diagnostics.Select(d => (object)new
+            {
+                file = d.File,
+                line = d.Line,
+                column = d.Column,
+                code = d.Code,
+                severity = d.Severity == ScriptSeverity.Error ? "error" : "warning",
+                message = d.Message
+            }).ToArray();
+
+            string[] layers = result.Program?.Layers.ToArray() ?? Array.Empty<string>();
+            object[] generators = result.Program is { } program
+                ? program.Generators.Select(g => (object)new
+                {
+                    qualifiedName = g.QualifiedName,
+                    name = g.Name,
+                    layer = g.Layer,
+                    order = g.Order,
+                    radius = g.Radius,
+                    isolated = g.Isolated,
+                    stateMode = g.StateMode,
+                    parameters = g.Parameters
+                }).ToArray()
+                : Array.Empty<object>();
+
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                ok = result.Ok,
+                command = "cubic check",
+                exitCode,
+                scripts,
+                recipe,
+                diagnostics,
+                layers,
+                generators,
+                instances = result.Program?.Instances ?? Array.Empty<ScriptInstance>(),
+                recipeIsManual = result.Program?.RecipeIsManual ?? false
+            }, JsonOptions));
+            return exitCode;
+        }
+
+        Console.WriteLine("Скрипты: " + scripts);
+        if (!string.IsNullOrWhiteSpace(recipe))
+            Console.WriteLine("Рецепт: " + recipe);
+        foreach (ScriptDiagnostic diagnostic in result.Diagnostics)
+            Console.WriteLine(diagnostic.ToString());
+
+        if (result.Program is { } compiled)
+        {
+            Console.WriteLine("Слоёв: " + compiled.Layers.Count
+                              + ", экземпляров: " + compiled.Instances.Count
+                              + ", генераторов: " + compiled.Generators.Count
+                              + (compiled.RecipeIsManual ? " (рецепт ручной)" : ""));
+        }
+
+        return exitCode;
+    }
+
     static int ArgError(string message)
     {
         Console.Error.WriteLine(message);
@@ -2970,7 +3100,7 @@ internal static class Program
                 or "--offset-cx" or "--offset-cy" or "--offset-cz" or "--chunk-conflict" or "--chest-conflict"
                 or "--x" or "--y" or "--z" or "--text" or "--at" or "--name" or "--count" or "--slot"
                 or "--mode" or "--cut-mode" or "--seed" or "--spawn-x" or "--spawn-y" or "--spawn-z"
-                or "--scope" or "--key" or "--value"
+                or "--scope" or "--key" or "--value" or "--scripts" or "--recipe"
                 or "--preset" or "--base-height" or "--amplitude" or "--frequency" or "--fade"
                 or "--flat-height" or "--water-level" or "--river-depth" or "--coal" or "--iron"
                 or "--gold" or "--waterfalls" or "--sun"))

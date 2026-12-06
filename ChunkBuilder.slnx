@@ -7,5 +7,7 @@
   <Project Path="src/ChunkBuilder.Ui.Tests/ChunkBuilder.Ui.Tests.csproj" />
   <Project Path="src/ChunkBuilder.Core/ChunkBuilder.Core.csproj" />
   <Project Path="src/ChunkBuilder.Core.Tests/ChunkBuilder.Core.Tests.csproj" />
+  <Project Path="src/ChunkBuilder.Scripting/ChunkBuilder.Scripting.csproj" />
+  <Project Path="src/ChunkBuilder.Scripting.Tests/ChunkBuilder.Scripting.Tests.csproj" />
   <Project Path="src/ChunkBuilder.Cli/ChunkBuilder.Cli.csproj" />
 </Solution>
