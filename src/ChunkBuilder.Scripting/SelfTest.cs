@@ -4,10 +4,14 @@ namespace ChunkBuilder.Scripting;
 /// Headless checks of the scripting project, composed into the CLI self-test.
 /// Uses only synthetic folders (TestWorld) and never an actual game world.
 /// </summary>
-public static class ScriptSelfTest
+public static partial class ScriptSelfTest
 {
     public static string Run()
     {
+        string lexer = CheckLexer();
+        if (lexer != "ok")
+            return lexer;
+
         using TestWorld root = TestWorld.Create("cubic", seed: null);
 
         ScriptCompileResult empty = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });
@@ -23,6 +27,16 @@ public static class ScriptSelfTest
             return "cubic: код ошибки отсутствующей папки";
 
         string script = Path.Combine(root.Root, "пещеры.cubic");
+        File.WriteAllText(script, "x = \"незакрытая\n");
+        ScriptCompileResult broken = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });
+        if (broken.Ok || broken.Program != null)
+            return "cubic: скрипт с ошибкой лексера не должен компилироваться";
+        if (broken.Diagnostics.Count != 1
+            || broken.Diagnostics[0].Code != ScriptDiagnosticCodes.UnterminatedString
+            || broken.Diagnostics[0].Line != 1 || broken.Diagnostics[0].Column != 5
+            || !broken.Diagnostics[0].File.EndsWith("пещеры.cubic", StringComparison.Ordinal))
+            return "cubic: диагностика лексера через компилятор";
+
         File.WriteAllText(script, "функция пещеры(чанк):\n    вернуть\n");
         ScriptCompileResult pending = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });
         if (pending.Ok || pending.Program != null)

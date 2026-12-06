@@ -45,4 +45,27 @@ public static class ScriptDiagnosticCodes
 
     /// <summary>An explicit recipe file does not exist.</summary>
     public const string RecipeNotFound = "S0004";
+
+    /// <summary>A script file could not be read from disk.</summary>
+    public const string ScriptReadFailed = "S0005";
+
+    // ---------------------------------------------------------------- S1: lexer
+
+    /// <summary>Spaces and tabs are mixed inside one indentation prefix.</summary>
+    public const string MixedIndentation = "S0100";
+
+    /// <summary>A block opens where the grammar does not allow one; reported by the parser (S2).</summary>
+    public const string UnexpectedIndent = "S0101";
+
+    /// <summary>A line's indentation matches no open block.</summary>
+    public const string IndentMismatch = "S0102";
+
+    /// <summary>A string literal is not closed on its line.</summary>
+    public const string UnterminatedString = "S0110";
+
+    /// <summary>A backslash escape is not one of \\ \" \' \n \t.</summary>
+    public const string InvalidEscape = "S0111";
+
+    /// <summary>A character cannot start any token.</summary>
+    public const string UnexpectedCharacter = "S0120";
 }

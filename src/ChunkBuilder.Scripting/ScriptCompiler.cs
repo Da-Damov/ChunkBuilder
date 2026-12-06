@@ -26,8 +26,8 @@ public sealed class ScriptCompileResult
 }
 
 /// <summary>
-/// Entry point of the cubic script compiler. S0 fixes the contract and the path
-/// validation; lexical, syntax and semantic stages are added in S1-S3.
+/// Entry point of the cubic script compiler. Path validation (S0) and lexing (S1) are
+/// implemented; the syntax and semantic stages are added in S2-S3.
 /// </summary>
 public static class ScriptCompiler
 {
@@ -57,11 +57,31 @@ public static class ScriptCompiler
         if (diagnostics.Count == 0 && files.Count == 0)
             diagnostics.Add(Error(root, ScriptDiagnosticCodes.ScriptsNotFound, "Скрипты не найдены: в папке нет файлов .cubic."));
 
-        // S0: lexer/parser/resolver are skeletons, so a found script cannot be checked yet.
+        // S1: a found script is lexed; the parser and the resolver arrive at S2/S3.
         foreach (string file in files)
         {
+            string source;
+            try
+            {
+                source = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                diagnostics.Add(Error(file, ScriptDiagnosticCodes.ScriptReadFailed,
+                    "Не удалось прочитать скрипт: " + exception.Message));
+                continue;
+            }
+
+            var lexer = new Lexer(file, source);
+            lexer.Tokenize();
+            if (lexer.Diagnostics.Count > 0)
+            {
+                diagnostics.AddRange(lexer.Diagnostics);
+                continue;
+            }
+
             diagnostics.Add(Error(file, ScriptDiagnosticCodes.NotImplemented,
-                "Компиляция cubic script ещё не реализована (этап S0: лексер появится на этапе S1)."));
+                "Синтаксический разбор cubic script ещё не реализован (этап S1: лексер готов, парсер появится на этапе S2)."));
         }
 
         bool failed = diagnostics.Any(d => d.Severity == ScriptSeverity.Error);
