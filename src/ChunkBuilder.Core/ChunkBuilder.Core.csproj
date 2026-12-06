@@ -6,4 +6,10 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>ChunkBuilder</RootNamespace>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Test-only access to the size-limit overload of BsBuildReader.Read used to exercise
+         the unpacked-bytes boundary without building a 512 MB archive. -->
+    <InternalsVisibleTo Include="ChunkBuilder.Core.Tests" />
+  </ItemGroup>
 </Project>

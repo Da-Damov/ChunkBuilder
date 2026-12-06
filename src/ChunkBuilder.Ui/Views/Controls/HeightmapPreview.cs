@@ -1,0 +1,508 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+
+namespace ChunkBuilder.Views.Controls;
+
+/// <summary>
+/// Рисует heightmap из Core средствами Avalonia: 2D-срез и 3D-изометрию в WriteableBitmap,
+/// вывод через DrawingContext. Данные рельефа и координатная математика остаются в Core;
+/// здесь только выбор цвета и проекция на экран. 3D-вид вращается перетаскиванием и
+/// масштабируется колесом (или кнопками «+»/«−»/«Сброс»).
+/// </summary>
+public sealed class HeightmapPreview : Control
+{
+    public static readonly StyledProperty<Heightmap?> MapProperty =
+        AvaloniaProperty.Register<HeightmapPreview, Heightmap?>(nameof(Map));
+
+    public static readonly StyledProperty<bool> Is3DProperty =
+        AvaloniaProperty.Register<HeightmapPreview, bool>(nameof(Is3D));
+
+    private static readonly Color WaterColor = Color.Parse("#2E6DB4");
+    private static readonly Color GrassColor = Color.Parse("#4C8B3A");
+    private static readonly Color SandColor = Color.Parse("#D8C27A");
+    private static readonly Color SnowColor = Color.Parse("#EDF2F7");
+    private static readonly Color UnknownColor = Color.Parse("#8A8F98");
+    private static readonly IBrush HintBrush = new SolidColorBrush(Color.Parse("#8A8F98"));
+
+    private const double DefaultYaw = Math.PI / 4;
+    private const double DefaultPitch = Math.PI / 6;
+    private const double MinZoom = 0.25;
+    private const double MaxZoom = 8;
+
+    private Heightmap? builtMap;
+    private Size builtSize;
+    private bool built3D;
+    private WriteableBitmap? bitmap2D;
+    private WriteableBitmap? bitmap3D;
+
+    private double yaw = DefaultYaw;
+    private double pitch = DefaultPitch;
+    private double zoom = 1;
+    private Point? dragOrigin;
+    private double dragYaw;
+    private double dragPitch;
+
+    public HeightmapPreview()
+    {
+        ClipToBounds = true;
+    }
+
+    public Heightmap? Map
+    {
+        get => GetValue(MapProperty);
+        set => SetValue(MapProperty, value);
+    }
+
+    public bool Is3D
+    {
+        get => GetValue(Is3DProperty);
+        set => SetValue(Is3DProperty, value);
+    }
+
+    /// <summary>Сброс камеры 3D-вида к исходному изометрическому ракурсу.</summary>
+    public void ResetView()
+    {
+        yaw = DefaultYaw;
+        pitch = DefaultPitch;
+        zoom = 1;
+        InvalidateCache();
+        InvalidateVisual();
+    }
+
+    public void ZoomIn() => ApplyZoom(1.25);
+
+    public void ZoomOut() => ApplyZoom(1 / 1.25);
+
+    private void ApplyZoom(double factor)
+    {
+        zoom = Math.Clamp(zoom * factor, MinZoom, MaxZoom);
+        InvalidateCache();
+        InvalidateVisual();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == MapProperty || change.Property == Is3DProperty)
+        {
+            InvalidateCache();
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        InvalidateCache();
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (!Is3D)
+            return;
+        PointerPoint point = e.GetCurrentPoint(this);
+        if (!point.Properties.IsLeftButtonPressed && e.Pointer.Type != PointerType.Touch)
+            return;
+        dragOrigin = e.GetPosition(this);
+        dragYaw = yaw;
+        dragPitch = pitch;
+        e.Pointer.Capture(this);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (!Is3D || dragOrigin is not { } origin)
+            return;
+
+        Point point = e.GetPosition(this);
+        yaw = dragYaw + (point.X - origin.X) * 0.01;
+        pitch = Math.Clamp(
+            dragPitch - (point.Y - origin.Y) * 0.01,
+            -Math.PI / 2 + 0.05,
+            Math.PI / 2 - 0.05);
+        InvalidateCache();
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (dragOrigin is null)
+            return;
+        dragOrigin = null;
+        e.Pointer.Capture(null);
+        e.Handled = true;
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        if (!Is3D)
+            return;
+        zoom = Math.Clamp(zoom * Math.Pow(1.2, e.Delta.Y), MinZoom, MaxZoom);
+        InvalidateCache();
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    private void InvalidateCache()
+    {
+        builtMap = null;
+        bitmap2D = null;
+        bitmap3D = null;
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+
+        var bounds = new Rect(Bounds.Size);
+        if (bounds.Width < 4 || bounds.Height < 4)
+            return;
+
+        Heightmap? map = Map;
+        if (map is null || map.Width <= 0 || map.Depth <= 0)
+        {
+            DrawHint(context, bounds);
+            return;
+        }
+
+        if (Is3D)
+            Draw3D(context, bounds, map);
+        else
+            Draw2D(context, bounds, map);
+    }
+
+    private void DrawHint(DrawingContext context, Rect bounds)
+    {
+        var text = new FormattedText("Превью появится после расчёта heightmap",
+            CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Typeface.Default, 12, HintBrush);
+        context.DrawText(text, new Point(
+            Math.Max(4, (bounds.Width - text.Width) / 2),
+            Math.Max(4, (bounds.Height - text.Height) / 2)));
+    }
+
+    #region 2D
+
+    private void Draw2D(DrawingContext context, Rect bounds, Heightmap map)
+    {
+        int pixelWidth = Math.Max(1, (int)Math.Ceiling(bounds.Width));
+        int pixelHeight = Math.Max(1, (int)Math.Ceiling(bounds.Height));
+        if (bitmap2D is null || !ReferenceEquals(builtMap, map) || builtSize != bounds.Size || built3D)
+        {
+            bitmap2D = BuildBitmap(map, pixelWidth, pixelHeight);
+            builtMap = map;
+            builtSize = bounds.Size;
+            built3D = false;
+        }
+
+        // Битмап уже размера контрола: масштабирования нет, поэтому нет и мыла.
+        using (context.PushRenderOptions(new RenderOptions
+               {
+                   BitmapInterpolationMode = BitmapInterpolationMode.None
+               }))
+        {
+            context.DrawImage(bitmap2D, new Rect(0, 0, pixelWidth, pixelHeight));
+        }
+    }
+
+    /// <summary>
+    /// Растягивает heightmap на весь контрол без сглаживания: каждый пиксель берёт
+    /// цвет своей колонки. Так блоки остаются чёткими квадратами, а не размытым пятном.
+    /// </summary>
+    private static WriteableBitmap BuildBitmap(Heightmap map, int pixelWidth, int pixelHeight)
+    {
+        var bitmap = new WriteableBitmap(new PixelSize(pixelWidth, pixelHeight),
+            new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using (ILockedFramebuffer frame = bitmap.Lock())
+        {
+            int stride = frame.RowBytes;
+            var row = new byte[stride];
+            for (int py = 0; py < pixelHeight; py++)
+            {
+                Array.Clear(row);
+                int z = (int)((long)py * map.Depth / pixelHeight);
+                for (int px = 0; px < pixelWidth; px++)
+                {
+                    int x = (int)((long)px * map.Width / pixelWidth);
+                    int index = map.Index(x, z);
+                    Color color = SampleColor(map, map.SurfaceY[index], map.TopBlockId[index]);
+                    int offset = px * 4;
+                    row[offset + 0] = color.B;
+                    row[offset + 1] = color.G;
+                    row[offset + 2] = color.R;
+                    row[offset + 3] = color.A;
+                }
+
+                Marshal.Copy(row, 0, IntPtr.Add(frame.Address, py * stride), stride);
+            }
+        }
+
+        return bitmap;
+    }
+
+    #endregion
+
+    #region 3D
+
+    private void Draw3D(DrawingContext context, Rect bounds, Heightmap map)
+    {
+        if (bitmap3D is null || !ReferenceEquals(builtMap, map) || builtSize != bounds.Size || !built3D)
+        {
+            bitmap3D = Build3DBitmap(bounds, map, yaw, pitch, zoom);
+            builtMap = map;
+            builtSize = bounds.Size;
+            built3D = true;
+        }
+
+        if (bitmap3D is null)
+            return;
+        context.DrawImage(bitmap3D,
+            new Rect(0, 0, bitmap3D.PixelSize.Width, bitmap3D.PixelSize.Height),
+            new Rect(0, 0, bitmap3D.PixelSize.Width, bitmap3D.PixelSize.Height));
+    }
+
+    private sealed record Cell(
+        double Depth,
+        Point[] Top,
+        double Extrude,
+        Color TopColor);
+
+    private static WriteableBitmap? Build3DBitmap(Rect bounds, Heightmap map,
+        double yaw, double pitch, double zoom)
+    {
+        int pixelWidth = (int)Math.Ceiling(bounds.Width);
+        int pixelHeight = (int)Math.Ceiling(bounds.Height);
+        if (pixelWidth <= 0 || pixelHeight <= 0)
+            return null;
+
+        int width = map.Width;
+        int depth = map.Depth;
+        int stride = Math.Max(1, (int)Math.Ceiling(Math.Max(width, depth) / 96.0));
+        int xs = (width + stride - 1) / stride;
+        int zs = (depth + stride - 1) / stride;
+
+        double cosYaw = Math.Cos(yaw);
+        double sinYaw = Math.Sin(yaw);
+        double cosPitch = Math.Cos(pitch);
+        double sinPitch = Math.Sin(pitch);
+        double half = stride / 2.0;
+
+        // Камера: поворот вокруг Y, затем наклон. Координаты условные (блоки мира),
+        // масштаб подбирается по габаритам сцены после проекции.
+        (double X, double Y, double Depth) Project(double x, double z, double y)
+        {
+            double rx = x * cosYaw - z * sinYaw;
+            double rz = x * sinYaw + z * cosYaw;
+            return (rx, rz * sinPitch - y * cosPitch, rz * cosPitch + y * sinPitch);
+        }
+
+        var cells = new List<Cell>(xs * zs);
+        double minX = double.MaxValue, maxX = double.MinValue;
+        double minY = double.MaxValue, maxY = double.MinValue;
+
+        for (int xi = 0; xi < xs; xi++)
+        {
+            for (int zi = 0; zi < zs; zi++)
+            {
+                int mapX = Math.Min(width - 1, xi * stride);
+                int mapZ = Math.Min(depth - 1, zi * stride);
+                int index = map.Index(mapX, mapZ);
+                int surface = map.SurfaceY[index];
+                double extrude = Math.Clamp((surface - map.MinY) * 0.5 + 2, 2, 20);
+
+                (double X, double Y, double Depth) center = Project(mapX, mapZ, surface);
+                var corners = new[]
+                {
+                    Project(mapX - half, mapZ - half, surface),
+                    Project(mapX + half, mapZ - half, surface),
+                    Project(mapX + half, mapZ + half, surface),
+                    Project(mapX - half, mapZ + half, surface)
+                };
+                double bottomY = Project(mapX, mapZ, surface - extrude).Y;
+                cells.Add(new Cell(center.Depth,
+                    corners.Select(p => new Point(p.X, p.Y)).ToArray(),
+                    bottomY - center.Y,
+                    SampleColor(map, surface, map.TopBlockId[index])));
+
+                foreach (var p in corners)
+                {
+                    minX = Math.Min(minX, p.X);
+                    maxX = Math.Max(maxX, p.X);
+                    minY = Math.Min(minY, p.Y);
+                    maxY = Math.Max(maxY, p.Y);
+                }
+
+                minY = Math.Min(minY, bottomY);
+                maxY = Math.Max(maxY, bottomY);
+            }
+        }
+
+        if (cells.Count == 0)
+            return null;
+
+        double spanX = Math.Max(1e-6, maxX - minX);
+        double spanY = Math.Max(1e-6, maxY - minY);
+        double scale = Math.Min(pixelWidth / (spanX + 4), pixelHeight / (spanY + 4)) * zoom;
+        double offsetX = (pixelWidth - spanX * scale) / 2 - minX * scale;
+        double offsetY = (pixelHeight - spanY * scale) / 2 - minY * scale;
+
+        var pixels = new byte[pixelWidth * pixelHeight * 4];
+        // Дальние колонки рисуются первыми, ближние перекрывают их.
+        cells.Sort((a, b) => a.Depth.CompareTo(b.Depth));
+
+        foreach (Cell cell in cells)
+        {
+            Color topColor = cell.TopColor;
+            Color sideColor = Shade(topColor, 0.66);
+            Point[] top = cell.Top
+                .Select(p => new Point(p.X * scale + offsetX, p.Y * scale + offsetY))
+                .ToArray();
+            double extrude = Math.Max(1, cell.Extrude * scale);
+
+            double centerY = top.Average(p => p.Y);
+            for (int i = 0; i < top.Length; i++)
+            {
+                Point a = top[i];
+                Point b = top[(i + 1) % top.Length];
+                if ((a.Y + b.Y) / 2 <= centerY)
+                    continue;
+                FillPolygon(pixels, pixelWidth, pixelHeight, sideColor,
+                    a, b, new Point(b.X, b.Y + extrude), new Point(a.X, a.Y + extrude));
+            }
+
+            FillPolygon(pixels, pixelWidth, pixelHeight, topColor, top);
+        }
+
+        var bitmap = new WriteableBitmap(new PixelSize(pixelWidth, pixelHeight),
+            new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using (ILockedFramebuffer frame = bitmap.Lock())
+        {
+            int rowBytes = pixelWidth * 4;
+            var row = new byte[rowBytes];
+            for (int y = 0; y < pixelHeight; y++)
+            {
+                Array.Copy(pixels, y * rowBytes, row, 0, rowBytes);
+                Marshal.Copy(row, 0, IntPtr.Add(frame.Address, y * frame.RowBytes), rowBytes);
+            }
+        }
+
+        return bitmap;
+    }
+
+    /// <summary>Заливка выпуклого многоугольника построчно с alpha-смешиванием.</summary>
+    private static void FillPolygon(byte[] pixels, int width, int height, Color color, params Point[] points)
+    {
+        double minY = double.MaxValue;
+        double maxY = double.MinValue;
+        foreach (Point point in points)
+        {
+            minY = Math.Min(minY, point.Y);
+            maxY = Math.Max(maxY, point.Y);
+        }
+
+        int y0 = Math.Max(0, (int)Math.Floor(minY));
+        int y1 = Math.Min(height - 1, (int)Math.Ceiling(maxY));
+        for (int y = y0; y <= y1; y++)
+        {
+            double scanY = y + 0.5;
+            double xMin = double.MaxValue;
+            double xMax = double.MinValue;
+            for (int i = 0; i < points.Length; i++)
+            {
+                Point a = points[i];
+                Point b = points[(i + 1) % points.Length];
+                if ((a.Y <= scanY && b.Y > scanY) || (b.Y <= scanY && a.Y > scanY))
+                {
+                    double t = (scanY - a.Y) / (b.Y - a.Y);
+                    double x = a.X + t * (b.X - a.X);
+                    xMin = Math.Min(xMin, x);
+                    xMax = Math.Max(xMax, x);
+                }
+            }
+
+            if (xMin > xMax)
+                continue;
+
+            int x0 = Math.Max(0, (int)Math.Round(xMin));
+            int x1 = Math.Min(width - 1, (int)Math.Round(xMax));
+            for (int x = x0; x <= x1; x++)
+                BlendPixel(pixels, (y * width + x) * 4, color);
+        }
+    }
+
+    private static void BlendPixel(byte[] pixels, int offset, Color color)
+    {
+        if (color.A == 255)
+        {
+            pixels[offset + 0] = color.B;
+            pixels[offset + 1] = color.G;
+            pixels[offset + 2] = color.R;
+            pixels[offset + 3] = 255;
+            return;
+        }
+
+        double alpha = color.A / 255.0;
+        double keep = 1.0 - alpha;
+        pixels[offset + 0] = (byte)(color.B * alpha + pixels[offset + 0] * keep);
+        pixels[offset + 1] = (byte)(color.G * alpha + pixels[offset + 1] * keep);
+        pixels[offset + 2] = (byte)(color.R * alpha + pixels[offset + 2] * keep);
+        pixels[offset + 3] = (byte)Math.Min(255, color.A + pixels[offset + 3] * keep);
+    }
+
+    #endregion
+
+    #region Цвета
+
+    private static Color SampleColor(Heightmap map, int surface, ushort topBlockId)
+    {
+        Color top = TopColor(topBlockId);
+        double norm = map.MaxY > map.MinY
+            ? (double)(surface - map.MinY) / (map.MaxY - map.MinY)
+            : 0.5;
+        Color shaded = Shade(top, 0.55 + 0.45 * Math.Clamp(norm, 0, 1));
+
+        if (surface >= map.WaterLevel)
+            return shaded;
+
+        double depth = Math.Min(1.0, (map.WaterLevel - surface) / 6.0);
+        return Blend(shaded, WaterColor, 0.35 + 0.55 * depth);
+    }
+
+    private static Color TopColor(ushort id) => id switch
+    {
+        WorldGenerator.Grass => GrassColor,
+        WorldGenerator.Sand => SandColor,
+        WorldGenerator.Snow => SnowColor,
+        _ => UnknownColor
+    };
+
+    private static Color Shade(Color color, double factor) => Color.FromArgb(
+        color.A,
+        (byte)Math.Clamp(color.R * factor, 0, 255),
+        (byte)Math.Clamp(color.G * factor, 0, 255),
+        (byte)Math.Clamp(color.B * factor, 0, 255));
+
+    private static Color Blend(Color from, Color to, double amount)
+    {
+        amount = Math.Clamp(amount, 0, 1);
+        return Color.FromArgb(
+            (byte)(from.A + (to.A - from.A) * amount),
+            (byte)(from.R + (to.R - from.R) * amount),
+            (byte)(from.G + (to.G - from.G) * amount),
+            (byte)(from.B + (to.B - from.B) * amount));
+    }
+
+    #endregion
+}

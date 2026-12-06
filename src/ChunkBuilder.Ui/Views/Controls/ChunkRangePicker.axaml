@@ -11,11 +11,11 @@
                 <TextBox Name="FromXBox" Classes="mono" Text="{Binding FromXText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Spacing="6">
-                <TextBlock Classes="field-label" Text="Z (глубина)" />
+                <TextBlock Classes="field-label" Text="Z" />
                 <TextBox Name="FromYBox" Classes="mono" Text="{Binding FromYText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="6">
-                <TextBlock Classes="field-label" Text="Y (высота)" />
+                <TextBlock Classes="field-label" Text="Y" />
                 <TextBox Name="FromZBox" Classes="mono" Text="{Binding FromZText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="0" Spacing="6" >
@@ -23,11 +23,11 @@
                 <TextBox Name="ToXBox" Classes="mono" PlaceholderText="—" Text="{Binding ToXText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6" >
-                <TextBlock Classes="field-label" Text="Z (глубина)" />
+                <TextBlock Classes="field-label" Text="Z" />
                 <TextBox Name="ToYBox" Classes="mono" PlaceholderText="—" Text="{Binding ToYText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="2" Spacing="6" >
-                <TextBlock Classes="field-label" Text="Y (высота)" />
+                <TextBlock Classes="field-label" Text="Y" />
                 <TextBox Name="ToZBox" Classes="mono" PlaceholderText="—" Text="{Binding ToZText, Mode=TwoWay}" />
             </StackPanel>
         </Grid>

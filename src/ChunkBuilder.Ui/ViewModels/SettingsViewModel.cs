@@ -47,11 +47,14 @@ public sealed class SettingsViewModel : ViewModelBase
         });
 
         DefaultCollisions = Enum.GetValues<CollisionPolicy>().ToList();
-        DefaultChestCollisions = new[] { CollisionPolicy.Skip, CollisionPolicy.Overwrite };
+        DefaultChestCollisions = Enum.GetValues<CollisionPolicy>().ToList();
+        LayoutOptions = Enum.GetValues<ShellLayoutMode>().ToList();
 
         Refresh();
         services.Settings.SettingsChanged += _ => Dispatcher.UIThread.Post(Refresh);
         services.RecentWorlds.RecentWorldsChanged += _ => Dispatcher.UIThread.Post(RefreshRecents);
+        services.UiPreferences.Changed += () => Dispatcher.UIThread.Post(() =>
+            OnPropertyChanged(nameof(SelectedLayout)));
         services.Theme.ThemeChanged += () => Dispatcher.UIThread.Post(() =>
         {
             OnPropertyChanged(nameof(IsDarkTheme));
@@ -77,6 +80,7 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public IReadOnlyList<CollisionPolicy> DefaultCollisions { get; }
     public IReadOnlyList<CollisionPolicy> DefaultChestCollisions { get; }
+    public IReadOnlyList<ShellLayoutMode> LayoutOptions { get; }
 
     public bool IsAndroid => OperatingSystem.IsAndroid();
     public bool IsDesktop => !IsAndroid;
@@ -121,10 +125,10 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public CollisionPolicy DefaultCollision
     {
-        get => defaultChunkConflict == "skip" ? CollisionPolicy.Skip : CollisionPolicy.Overwrite;
+        get => CollisionPolicyText.Parse(defaultChunkConflict);
         set
         {
-            string stored = value == CollisionPolicy.Skip ? "skip" : "replace";
+            string stored = CollisionPolicyText.Format(value);
             if (SetProperty(ref defaultChunkConflict, stored))
                 Apply(s => s.DefaultChunkConflict = stored);
         }
@@ -132,12 +136,27 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public CollisionPolicy DefaultChestCollision
     {
-        get => defaultChestConflict == "replace" ? CollisionPolicy.Overwrite : CollisionPolicy.Skip;
+        get => CollisionPolicyText.Parse(defaultChestConflict);
         set
         {
-            string stored = value == CollisionPolicy.Overwrite ? "replace" : "skip";
+            string stored = CollisionPolicyText.Format(value);
             if (SetProperty(ref defaultChestConflict, stored))
                 Apply(s => s.DefaultChestConflict = stored);
+        }
+    }
+
+    /// <summary>
+    /// Раскладка навигации. Хранится в ui-preferences.json: Core не знает о раскладке UI.
+    /// </summary>
+    public ShellLayoutMode SelectedLayout
+    {
+        get => services.UiPreferences.Layout;
+        set
+        {
+            if (value == services.UiPreferences.Layout)
+                return;
+            services.UiPreferences.UpdateLayout(value);
+            OnPropertyChanged(nameof(SelectedLayout));
         }
     }
 
@@ -216,6 +235,7 @@ public sealed class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(SidebarFontSize));
         OnPropertyChanged(nameof(SectionIconSize));
         OnPropertyChanged(nameof(SectionFontSize));
+        OnPropertyChanged(nameof(SelectedLayout));
         suppressEvents = false;
         OnPropertyChanged(nameof(IsDarkTheme));
         OnPropertyChanged(nameof(IsAutoTheme));

@@ -100,6 +100,21 @@
                         </Border>
                     </StackPanel>
 
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Режим интерфейса" />
+                        <ComboBox HorizontalAlignment="Stretch"
+                                  ItemsSource="{Binding LayoutOptions}"
+                                  SelectedItem="{Binding SelectedLayout, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Converter={StaticResource ShellLayoutModeLabel}}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Classes="sub" TextWrapping="Wrap"
+                                   Text="Горизонтальный — навигация сверху или снизу. Вертикальный — навигация слева или справа. «Обычный» и «перевёрнутый» — положение панели." />
+                    </StackPanel>
+
                     <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="34"
                                 IsVisible="{Binding IsDesktop}">
                         <CheckBox Classes="switch" IsChecked="{Binding DragDropEnabled}" />

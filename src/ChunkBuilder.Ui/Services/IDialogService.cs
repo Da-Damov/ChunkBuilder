@@ -3,9 +3,25 @@ using ChunkBuilder.ViewModels.Dialogs;
 
 namespace ChunkBuilder.Services;
 
+/// <summary>Выбор при превышении мягкого лимита чанков: продолжить целиком или обработать первые 8192.</summary>
+public enum LimitChoice
+{
+    /// <summary>«Пропустить»: продолжить с введённым числом чанков.</summary>
+    ProcessAll,
+
+    /// <summary>«Ограничить»: обработать первые 8192 чанка в порядке перечисления диапазона.</summary>
+    Limit
+}
+
 /// <summary>Модальные диалоги и системные пикеры поверх приложения (свой Window, не MessageBox).</summary>
 public interface IDialogService
 {
+    /// <summary>
+    /// Диапазон больше мягкого лимита: «Пропустить» (весь диапазон) или «Ограничить»
+    /// (первые <paramref name="limit"/> чанков). null — пользователь закрыл диалог.
+    /// </summary>
+    Task<LimitChoice?> ConfirmLimitAsync(long planned, long limit, CancellationToken ct);
+
     Task<bool> ConfirmAsync(string title, string message, CancellationToken ct,
         string confirmLabel = "Продолжить", bool danger = false);
 
@@ -55,5 +71,10 @@ public interface IDialogService
 
     /// <summary>Выбор объёма ручного бэкапа: текущий диапазон чанков или весь мир.</summary>
     Task<BackupScopeChoice?> ConfirmBackupScopeAsync(string worldName, string rangeText, int rangeChunks,
+        CancellationToken ct);
+
+    /// <summary>Выбор объёма ручного бэкапа: текущий/свой диапазон или весь мир, с миром и диапазоном из диалога.</summary>
+    Task<BackupScopeChoice?> ConfirmBackupScopeAsync(string worldName, string rangeText, int rangeChunks,
+        BackupScopeSelection? selection, IReadOnlyList<RecentWorldRow>? recents, string? currentWorldPath,
         CancellationToken ct);
 }

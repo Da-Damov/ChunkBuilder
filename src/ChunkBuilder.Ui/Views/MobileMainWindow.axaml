@@ -1,58 +1,14 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:ChunkBuilder.ViewModels"
-             xmlns:models="using:ChunkBuilder.Models"
+             xmlns:views="using:ChunkBuilder.Views"
              x:Class="ChunkBuilder.Views.MobileMainWindow"
              x:DataType="vm:MainWindowViewModel"
              Classes="mobile">
 
     <Panel>
-        <Grid RowDefinitions="*,Auto,Auto">
-            <!-- Рабочая область -->
-            <Grid Grid.Row="0" Margin="12">
-                <ContentControl Content="{Binding CurrentPage}" />
-            </Grid>
-
-            <!-- Панель прогресса -->
-            <Border Grid.Row="1" Classes="dock" IsVisible="{Binding IsBusy}">
-                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding ProgressLabel}" FontWeight="SemiBold" MaxWidth="110"
-                               TextTrimming="CharacterEllipsis" />
-                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" MinWidth="60" />
-                    <TextBlock Classes="mono muted" Text="{Binding ProgressCount}" FontSize="10" />
-                    <Button Classes="danger" Content="Отмена" Padding="10,0"
-                            Command="{Binding CancelCommand}" />
-                </StackPanel>
-            </Border>
-
-            <!-- Нижняя навигация -->
-            <Border Grid.Row="2" Height="62" Background="{DynamicResource SurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
-                <ItemsControl ItemsSource="{Binding MobileTabs}" Margin="0,0,0,0">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <UniformGrid Rows="1" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="models:NavigationItem">
-                            <Button Classes="bnbtn" Classes.active="{Binding IsActive}"
-                                    Command="{Binding Command}" CommandParameter="{Binding}">
-                                <StackPanel Orientation="Vertical" Spacing="3" VerticalAlignment="Center">
-                                    <Image Source="{Binding IconKey, Converter={StaticResource IconKey}}"
-                                           Width="{DynamicResource SidebarNavIconSize}"
-                                           Height="{DynamicResource SidebarNavIconSize}"
-                                           Stretch="Uniform" HorizontalAlignment="Center" />
-                                    <TextBlock Text="{Binding Title}"
-                                               FontSize="{DynamicResource SidebarNavFontSize}"
-                                               HorizontalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </Border>
-        </Grid>
+        <!-- Навигация, прогресс и рабочая область: сторона зависит от «Режим интерфейса» -->
+        <views:ShellLayout />
 
         <!-- Модальный оверлей: на мобильном — нижний лист -->
         <Panel IsVisible="{Binding HasActiveDialog}" ZIndex="50">

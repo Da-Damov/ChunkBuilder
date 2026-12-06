@@ -44,7 +44,7 @@ public sealed class OperationRunner
         {
             errors.Add("Папка мира не найдена: " + plan.WorldPath);
             notWritten.AddRange(plan.Files.Where(f => f.Action != PlanAction.Skip).Select(f => f.RelativePath));
-            var missing = Compose(opId, "error", "", plan, 0, 0, 0, notWritten.Count, errors, notWritten);
+            var missing = Compose(opId, "error", "", plan, 0, 0, 0, 0, errors, notWritten);
             OperationCompleted?.Invoke(missing);
             return missing;
         }
@@ -68,7 +68,7 @@ public sealed class OperationRunner
             {
                 errors.Add(ex.Message);
                 notWritten.AddRange(plan.Files.Where(f => f.Action != PlanAction.Skip).Select(f => f.RelativePath));
-                var locked = Compose(opId, "error", "", plan, 0, 0, 0, notWritten.Count, errors, notWritten);
+                var locked = Compose(opId, "error", "", plan, 0, 0, 0, 0, errors, notWritten);
                 Journal.Append(paths, BuildJournal(opId, type, plan, locked, ""));
                 OperationCompleted?.Invoke(locked);
                 return locked;
@@ -112,14 +112,6 @@ public sealed class OperationRunner
             for (int i = 0; i < actions.Count; i++)
             {
                 OperationFile file = actions[i];
-
-                if (options.CancellationToken.IsCancellationRequested)
-                {
-                    cancelled = true;
-                    for (int j = i; j < actions.Count; j++)
-                        notWritten.Add(actions[j].RelativePath);
-                    break;
-                }
 
                 ReportProgress(options, done, total, file.RelativePath);
 
@@ -206,7 +198,10 @@ public sealed class OperationRunner
             worldLock?.Dispose();
         }
 
-        var result = Compose(opId, status, backupPath, plan, written, failed, deleted, notWritten.Count, errors, notWritten);
+        // Cancelled counts only files left unwritten because the run was cancelled.
+        // A stop-on-error or a missing/locked world must not look like a cancellation.
+        int cancelledCount = cancelled ? notWritten.Count : 0;
+        var result = Compose(opId, status, backupPath, plan, written, failed, deleted, cancelledCount, errors, notWritten);
 
         if (!string.IsNullOrEmpty(backupPath))
         {

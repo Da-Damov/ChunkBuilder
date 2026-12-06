@@ -2,12 +2,14 @@ using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using ChunkBuilder.Models;
 
 namespace ChunkBuilder.Services;
 
 /// <summary>
-/// UI-настройки внешнего вида (размеры иконок/шрифтов). Хранятся отдельно от Core Settings
-/// в config/ui-preferences.json рядом с settings.json. Запись атомарная, битый файл игнорируется.
+/// UI-настройки внешнего вида (размеры иконок/шрифтов, раскладка навигации). Хранятся
+/// отдельно от Core Settings в config/ui-preferences.json рядом с settings.json.
+/// Запись атомарная, битый файл игнорируется.
 /// </summary>
 public sealed class UiPreferencesService
 {
@@ -41,6 +43,11 @@ public sealed class UiPreferencesService
     public const double MinSize = 10;
     public const double MaxSize = 28;
 
+    /// <summary>ПК по умолчанию — вертикальная навигация слева, Android — горизонтальная снизу.</summary>
+    public static ShellLayoutMode DefaultLayout => OperatingSystem.IsAndroid()
+        ? ShellLayoutMode.HorizontalEnd
+        : ShellLayoutMode.VerticalStart;
+
     static readonly JsonSerializerOptions WriteOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -67,6 +74,7 @@ public sealed class UiPreferencesService
     public double SidebarFontSize { get; private set; } = DefaultSidebarFontSize;
     public double SectionIconSize { get; private set; } = DefaultSectionIconSize;
     public double SectionFontSize { get; private set; } = DefaultSectionFontSize;
+    public ShellLayoutMode Layout { get; private set; } = DefaultLayout;
 
     public void Update(double sidebarIconSize, double sidebarFontSize, double sectionIconSize, double sectionFontSize)
     {
@@ -76,6 +84,16 @@ public sealed class UiPreferencesService
         SectionFontSize = Clamp(sectionFontSize);
         Save();
         ApplyResources();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Раскладка навигации: перестраивается оболочкой, ресурсы не меняются.</summary>
+    public void UpdateLayout(ShellLayoutMode layout)
+    {
+        if (Layout == layout)
+            return;
+        Layout = layout;
+        Save();
         Changed?.Invoke();
     }
 
@@ -91,6 +109,11 @@ public sealed class UiPreferencesService
     private static double Clamp(double value)
         => double.IsFinite(value) ? Math.Clamp(Math.Round(value), MinSize, MaxSize) : DefaultSidebarFontSize;
 
+    private static ShellLayoutMode? ParseLayout(string? value)
+        => Enum.TryParse(value, ignoreCase: true, out ShellLayoutMode mode) && Enum.IsDefined(mode)
+            ? mode
+            : null;
+
     private void Load()
     {
         try
@@ -102,6 +125,7 @@ public sealed class UiPreferencesService
             SidebarFontSize = Clamp(doc.SidebarFontSize ?? DefaultSidebarFontSize);
             SectionIconSize = Clamp(doc.SectionIconSize ?? DefaultSectionIconSize);
             SectionFontSize = Clamp(doc.SectionFontSize ?? DefaultSectionFontSize);
+            Layout = ParseLayout(doc.Layout) ?? DefaultLayout;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -118,7 +142,8 @@ public sealed class UiPreferencesService
                 SidebarIconSize = SidebarIconSize,
                 SidebarFontSize = SidebarFontSize,
                 SectionIconSize = SectionIconSize,
-                SectionFontSize = SectionFontSize
+                SectionFontSize = SectionFontSize,
+                Layout = Layout.ToString()
             };
             string json = JsonSerializer.Serialize(doc, WriteOptions);
             AtomicFile.WriteAllBytes(file, new UTF8Encoding(false).GetBytes(json));
@@ -135,5 +160,6 @@ public sealed class UiPreferencesService
         public double? SidebarFontSize { get; set; }
         public double? SectionIconSize { get; set; }
         public double? SectionFontSize { get; set; }
+        public string? Layout { get; set; }
     }
 }

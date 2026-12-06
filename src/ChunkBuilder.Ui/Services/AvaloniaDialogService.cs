@@ -8,7 +8,7 @@ using ChunkBuilder.Views;
 namespace ChunkBuilder.Services;
 
 /// <summary>
-/// Диалоги в стиле прототипа: модальный оверлей внутри оболочки. Если оверлей не подключён,
+/// Диалоги: модальный оверлей внутри оболочки. Если оверлей не подключён,
 /// используется собственный модальный Window — MessageBox в Avalonia отсутствует.
 /// Все файловые диалоги идут через TopLevel.StorageProvider.
 /// </summary>
@@ -24,6 +24,14 @@ public sealed class AvaloniaDialogService : IDialogService
 
     public static void ShowOverlay(ViewModelBase dialog) => DialogHost?.Invoke(dialog);
     public static void CloseOverlay() => DialogHost?.Invoke(null);
+
+    public async Task<LimitChoice?> ConfirmLimitAsync(long planned, long limit, CancellationToken ct)
+    {
+        var vm = new LimitDialogViewModel(planned, limit);
+        var result = new TaskCompletionSource<LimitChoice?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.Closed += choice => result.TrySetResult(choice);
+        return await ShowAsync(vm, result.Task, ct);
+    }
 
     public async Task<bool> ConfirmAsync(string title, string message, CancellationToken ct,
         string confirmLabel = "Продолжить", bool danger = false)
@@ -73,6 +81,17 @@ public sealed class AvaloniaDialogService : IDialogService
         int rangeChunks, CancellationToken ct)
     {
         var vm = new BackupScopeDialogViewModel(worldName, rangeText, rangeChunks);
+        var result = new TaskCompletionSource<BackupScopeChoice?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.RequestClose += confirmed =>
+            result.TrySetResult(confirmed ? vm.SelectedScope : null);
+        return await ShowAsync(vm, result.Task, ct);
+    }
+
+    public async Task<BackupScopeChoice?> ConfirmBackupScopeAsync(string worldName, string rangeText,
+        int rangeChunks, BackupScopeSelection? selection, IReadOnlyList<RecentWorldRow>? recents,
+        string? currentWorldPath, CancellationToken ct)
+    {
+        var vm = new BackupScopeDialogViewModel(worldName, rangeText, rangeChunks, selection, recents, currentWorldPath);
         var result = new TaskCompletionSource<BackupScopeChoice?>(TaskCreationOptions.RunContinuationsAsynchronously);
         vm.RequestClose += confirmed =>
             result.TrySetResult(confirmed ? vm.SelectedScope : null);

@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:ChunkBuilder.ViewModels"
-        xmlns:models="using:ChunkBuilder.Models"
+        xmlns:views="using:ChunkBuilder.Views"
         x:Class="ChunkBuilder.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="ChunkBuilder — редактор чанков"
@@ -10,47 +10,8 @@
         WindowStartupLocation="CenterScreen">
 
     <Panel DragDrop.AllowDrop="{Binding AllowDragDrop}" DragDrop.DragOver="OnWindowDragOver" DragDrop.Drop="OnWindowDrop">
-        <DockPanel LastChildFill="True">
-            <!-- Нижняя панель прогресса -->
-            <Border DockPanel.Dock="Bottom" Classes="dock" IsVisible="{Binding IsBusy}">
-                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding ProgressLabel}" FontWeight="SemiBold" MinWidth="160" />
-                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" Width="300" />
-                    <TextBlock Classes="mono muted" Text="{Binding ProgressCount}" />
-                    <Button Classes="danger" Content="Отмена" Command="{Binding CancelCommand}" />
-                </StackPanel>
-            </Border>
-
-            <!-- Боковая навигация -->
-            <Border DockPanel.Dock="Left" Width="212"
-                    Background="{DynamicResource SurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="0,0,1,0">
-                <ItemsControl ItemsSource="{Binding NavigationItems}" Margin="8,10">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="models:NavigationItem">
-                            <Button Classes="nav" Classes.active="{Binding IsActive}"
-                                    HorizontalAlignment="Stretch" Margin="0,2"
-                                    Command="{Binding Command}" CommandParameter="{Binding}">
-                                <StackPanel Orientation="Horizontal" Spacing="10">
-                                    <Image Source="{Binding IconKey, Converter={StaticResource IconKey}}"
-                                           Width="{DynamicResource SidebarNavIconSize}"
-                                           Height="{DynamicResource SidebarNavIconSize}"
-                                           Stretch="Uniform" HorizontalAlignment="Center" />
-                                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center"
-                                               FontSize="{DynamicResource SidebarNavFontSize}" />
-                                </StackPanel>
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </Border>
-
-            <!-- Рабочая область -->
-            <Grid Margin="12">
-                <ContentControl Content="{Binding CurrentPage}" />
-            </Grid>
-        </DockPanel>
+        <!-- Навигация, прогресс и рабочая область: сторона зависит от «Режим интерфейса» -->
+        <views:ShellLayout />
 
         <!-- Модальный оверлей поверх приложения -->
         <Panel IsVisible="{Binding HasActiveDialog}" ZIndex="50">

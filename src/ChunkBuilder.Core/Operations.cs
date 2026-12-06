@@ -12,7 +12,9 @@ public enum OperationType
     Backup,
     Chest,
     Meta,
-    Rename
+    Rename,
+    Generate,
+    Relight
 }
 
 public enum PlanAction
@@ -87,6 +89,7 @@ public sealed record OperationResult(string OpId, string Status, string BackupPa
     public int Written { get; init; }
     public int Failed { get; init; }
     public int Deleted { get; init; }
+    /// <summary>Files left unwritten because the run was cancelled; 0 for every other outcome.</summary>
     public int Cancelled { get; init; }
     public List<string> NotWritten { get; init; } = new();
     public string WorldPath { get; init; } = "";

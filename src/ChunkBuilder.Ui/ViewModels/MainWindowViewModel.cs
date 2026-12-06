@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using ChunkBuilder.Models;
 using ChunkBuilder.Services;
@@ -41,6 +43,8 @@ public sealed class MainWindowViewModel : ViewModelBase
 
         WorldPage = new WorldPickerViewModel(HomePage, this.services, Dialogs);
         WorldPage.WorldPathChangeRequested += SetWorldPath;
+        GenerationPage = new GenerationViewModel(HomePage, this.services, Dialogs);
+        GenerationPage.WorldPathChangeRequested += SetWorldPath;
         ImportPage = new ImportViewModel(HomePage);
         BackupPage = new BackupViewModel(backupCore);
         CreatePage = new WorldCreatorViewModel(createCore);
@@ -71,7 +75,7 @@ public sealed class MainWindowViewModel : ViewModelBase
             cancellation.Cancel();
             Navigate(worldNavItem);
         };
-        createCore.WorldFolderPickRequested += () => CreateWorldFolderPickRequested?.Invoke();
+        createCore.WorldPickerRequested += () => WorldPickerRequested?.Invoke();
         createCore.ProgressStarted += (label, total) => StartProgress(label, total);
         createCore.ProgressChanged += (percent, current, total) => ReportProgress(percent, current, total);
         createCore.ProgressFinished += StopProgress;
@@ -83,6 +87,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         AppServices appServices = this.services;
         appServices.Settings.SettingsChanged += _ => SetOnUiThread(RefreshAfterOperation);
         appServices.RecentWorlds.RecentWorldsChanged += _ => SetOnUiThread(SettingsPage.RefreshRecents);
+        appServices.UiPreferences.Changed += () => SetOnUiThread(NotifyLayoutChanged);
 
         NavigateCommand = new RelayCommand<NavigationItem?>(Navigate);
         CancelCommand = new RelayCommand(Cancel, () => isBusy);
@@ -99,6 +104,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         NavigationItems = new ObservableCollection<NavigationItem>
         {
             worldItem,
+            Item("generate", "Генерация", "generation", GenerationPage),
             Item("create", "Создать", "create", CreatePage),
             Item("editor", "Редактор", "redactor", EditorPage),
             Item("backups", "Бэкапы", "backup", BackupPage),
@@ -122,7 +128,6 @@ public sealed class MainWindowViewModel : ViewModelBase
     public event Action? WorldTargetPickRequested;
     public event Action? BackupDirectoryPickRequested;
     public event Action? BackupFolderOpenRequested;
-    public event Action? CreateWorldFolderPickRequested;
 
     public IDialogService Dialogs { get; }
     public AppServices Services => services;
@@ -132,6 +137,7 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     /// <summary>Экраны разделов.</summary>
     public WorldPickerViewModel WorldPage { get; }
+    public GenerationViewModel GenerationPage { get; }
     public ImportViewModel ImportPage { get; }
     public BackupViewModel BackupPage { get; }
     public SettingsViewModel SettingsPage { get; }
@@ -151,6 +157,36 @@ public sealed class MainWindowViewModel : ViewModelBase
     public bool IsDesktop => !IsAndroid;
     public bool AllowDragDrop => IsDesktop && SettingsPage.DragDropEnabled;
 
+    /// <summary>Текущая раскладка оболочки: вертикальная (слева/справа) или горизонтальная (сверху/снизу).</summary>
+    public ShellLayoutMode Layout => services.UiPreferences.Layout;
+
+    public bool IsHorizontalNav =>
+        Layout is ShellLayoutMode.HorizontalStart or ShellLayoutMode.HorizontalEnd;
+
+    public bool IsVerticalNav => !IsHorizontalNav;
+
+    /// <summary>Сторона, к которой прижата навигация: «обычная» или «перевёрнутая» раскладка.</summary>
+    public Dock NavDock => Layout switch
+    {
+        ShellLayoutMode.HorizontalStart => Dock.Top,
+        ShellLayoutMode.HorizontalEnd => Dock.Bottom,
+        ShellLayoutMode.VerticalStart => Dock.Left,
+        _ => Dock.Right
+    };
+
+    /// <summary>Разделитель навигации рисуется только со стороны рабочей области.</summary>
+    public Thickness VerticalNavBorder => Layout == ShellLayoutMode.VerticalStart
+        ? new Thickness(0, 0, 1, 0)
+        : new Thickness(1, 0, 0, 0);
+
+    public Thickness HorizontalNavBorder => Layout == ShellLayoutMode.HorizontalStart
+        ? new Thickness(0, 0, 0, 1)
+        : new Thickness(0, 1, 0, 0);
+
+    /// <summary>На телефоне боковая панель должна оставлять место содержимому.</summary>
+    public double NavSideWidth => IsAndroid ? 132 : 212;
+    public double NavBarHeight => IsAndroid ? 62 : 60;
+
     public CancellationToken CancellationToken => cancellation.Token;
 
     public NavigationItem? CurrentNavItem
@@ -169,7 +205,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         private set => SetProperty(ref currentPage, value);
     }
 
-    /// <summary>Модальный слой поверх приложения (аналог .overlay из прототипа).</summary>
+    /// <summary>Модальный слой поверх приложения.</summary>
     public ViewModelBase? ActiveDialog
     {
         get => activeDialog;
@@ -358,6 +394,17 @@ public sealed class MainWindowViewModel : ViewModelBase
     }
 
     private void Cancel() => cancellation.Cancel();
+
+    /// <summary>Смена раскладки перестраивает только привязки оболочки: состояние разделов не трогаем.</summary>
+    private void NotifyLayoutChanged()
+    {
+        OnPropertyChanged(nameof(Layout));
+        OnPropertyChanged(nameof(IsHorizontalNav));
+        OnPropertyChanged(nameof(IsVerticalNav));
+        OnPropertyChanged(nameof(NavDock));
+        OnPropertyChanged(nameof(VerticalNavBorder));
+        OnPropertyChanged(nameof(HorizontalNavBorder));
+    }
 
     private static void SetOnUiThread(Action action)
     {

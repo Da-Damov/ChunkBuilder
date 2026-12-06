@@ -17,6 +17,7 @@ public static class AppIcons
     public static IImage Chest => Get("chest");
     public static IImage Create => Get("create");
     public static IImage Folder => Get("folder");
+    public static IImage Generation => Get("generation");
     public static IImage Import => Get("import");
     public static IImage Pin => Get("pin");
     public static IImage Redactor => Get("redactor");
