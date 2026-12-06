@@ -22,7 +22,7 @@ public partial class App : Avalonia.Application
 
         var shell = new MainWindowViewModel(services);
 
-        // Диалоги показываются в оверлее оболочки, как в HTML-прототипе.
+        // Диалоги показываются оверлеем оболочки.
         AvaloniaDialogService.DialogHost = shell.SetActiveDialog;
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)

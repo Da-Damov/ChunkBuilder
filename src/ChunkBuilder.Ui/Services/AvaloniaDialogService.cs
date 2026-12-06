@@ -8,7 +8,7 @@ using ChunkBuilder.Views;
 namespace ChunkBuilder.Services;
 
 /// <summary>
-/// Диалоги в стиле прототипа: модальный оверлей внутри оболочки. Если оверлей не подключён,
+/// Диалоги: модальный оверлей внутри оболочки. Если оверлей не подключён,
 /// используется собственный модальный Window — MessageBox в Avalonia отсутствует.
 /// Все файловые диалоги идут через TopLevel.StorageProvider.
 /// </summary>

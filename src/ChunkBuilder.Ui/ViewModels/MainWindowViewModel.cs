@@ -201,7 +201,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         private set => SetProperty(ref currentPage, value);
     }
 
-    /// <summary>Модальный слой поверх приложения (аналог .overlay из прототипа).</summary>
+    /// <summary>Модальный слой поверх приложения.</summary>
     public ViewModelBase? ActiveDialog
     {
         get => activeDialog;

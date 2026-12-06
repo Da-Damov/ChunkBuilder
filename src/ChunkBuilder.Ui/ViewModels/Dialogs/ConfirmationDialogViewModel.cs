@@ -2,7 +2,7 @@ using System.Windows.Input;
 
 namespace ChunkBuilder.ViewModels.Dialogs;
 
-/// <summary>Модель модального подтверждения из прототипа.</summary>
+/// <summary>Модель модального подтверждения.</summary>
 public sealed class ConfirmationDialogViewModel : ViewModelBase
 {
     public ConfirmationDialogViewModel(string title, string message, string confirmLabel = "Продолжить",

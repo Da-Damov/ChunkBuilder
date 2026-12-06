@@ -8,7 +8,7 @@
 
     <Application.Resources>
         <ResourceDictionary>
-            <!-- Светлая палитра повторяет MyDesign.html (:root), тёмная — её тёмный аналог.
+            <!-- Светлая палитра — базовая, тёмная — её тёмный аналог.
                  ThemeVariant задаётся через Application.RequestedThemeVariant (ThemeService). -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
@@ -75,7 +75,7 @@
     </Application.Resources>
 
     <Application.DataTemplates>
-        <!-- Диалоги отображаются как оверлей внутри приложения (как в HTML-прототипе). -->
+        <!-- Диалоги отображаются оверлеем внутри приложения. -->
         <DataTemplate DataType="vmd:ConfirmationDialogViewModel">
             <dialogs:ConfirmationDialogView />
         </DataTemplate>
@@ -382,7 +382,7 @@
             <Setter Property="FontSize" Value="{DynamicResource SectionItemFontSize}" />
         </Style>
 
-        <!-- Переключатель 46x26 из прототипа -->
+        <!-- Переключатель 46x26 -->
         <Style Selector="CheckBox.switch">
             <Setter Property="Width" Value="46" />
             <Setter Property="Height" Value="26" />
