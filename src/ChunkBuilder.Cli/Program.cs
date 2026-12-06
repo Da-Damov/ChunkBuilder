@@ -41,6 +41,8 @@ internal static class Program
                 "selftest" => RunSelfTest(),
                 "chunk-info" => RunChunkInfo(rest),
                 "fill" => RunFill(rest),
+                "generate" => RunGenerate(rest),
+                "relight" => RunRelight(rest),
                 "export" => RunExport(rest),
                 "cut" => RunCut(rest),
                 "import" => RunImport(rest),
@@ -86,6 +88,16 @@ internal static class Program
         "ChunkBuilder.Cli <command> [flags]\n" +
         "  # координаты HUD/FPS: (X, Z, Y), второе — глубина Z, третье — высота Y\n" +
         "  fill --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --block <id|name> [--data 0..255] [--light 0..12] [--yes] [--dry-run] [--json]\n" +
+        "  generate --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --mode terrain|fields|beautiful\n" +
+        "      [--preset \"Снежные горы\"|\"Стандарт\"|\"Острова\"|\"Поля\"]\n" +
+        "      [--seed N] [--base-height N] [--amplitude N] [--frequency F] [--fade N] [--flat-height N]\n" +
+        "      [--water-level N] [--river-depth N] [--coal N] [--iron N] [--gold N]\n" +
+        "      [--waterfalls true|false] [--sun 0..15] [--overwrite|--rebuild] [--allow-over-limit]\n" +
+        "      [--dry-run] [--yes] [--json]\n" +
+        "  relight --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --sun 0..15\n" +
+        "      [--allow-over-limit] [--dry-run] [--yes] [--json]\n" +
+        "  # generate: по умолчанию skip существующих, --overwrite, --rebuild = delete+create; только .chunk\n" +
+        "  # relight: data = Water ? 0 : Sun; md-4/unknown и id>500 пропускаются с warning\n" +
         "  export --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] [--out <file.bsbuild> | --name <file>]\n" +
         "      [--dry-run] [--json] [--backup-root <dir>]\n" +
         "  cut --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] [--out <dir>]\n" +
@@ -334,6 +346,406 @@ internal static class Program
             Console.WriteLine("Чанков в области: " + plan.ChunkCount);
             Console.WriteLine("  создать:  " + plan.Create.Count);
             Console.WriteLine("  заменить: " + plan.Overwrite.Count);
+            foreach (string warning in result.Warnings)
+                Console.WriteLine("warning: " + warning);
+            if (write)
+            {
+                Console.WriteLine("Записано: " + result.Written + ", ошибок: " + result.Failed
+                                  + ", отменено: " + result.Cancelled + ", статус: " + result.Status);
+                foreach (string error in result.Errors)
+                    Console.WriteLine("error: " + error);
+                if (!string.IsNullOrEmpty(result.BackupPath))
+                    Console.WriteLine("Бэкап: " + result.BackupPath);
+                Console.WriteLine("Операция: " + result.OpId);
+            }
+            else
+            {
+                Console.WriteLine(dryRun ? "dry-run: записей нет." : "Без --yes: только план, записей нет.");
+            }
+        }
+
+        return exitCode;
+    }
+
+    // ---------------------------------------------------------------- generate
+
+    static int RunGenerate(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg))
+            return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+
+        string? fromText = f.Single("--from");
+        if (string.IsNullOrEmpty(fromText))
+            return ArgError("Нужен --from \"(X, Z, Y)\".");
+        if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
+            return ArgError(hudError);
+
+        HudPoint to = from;
+        string? toText = f.Single("--to");
+        if (!string.IsNullOrEmpty(toText))
+        {
+            if (!HudPoint.TryParse(toText, out to, out hudError))
+                return ArgError(hudError);
+        }
+
+        string? modeText = f.Single("--mode");
+        GenerationMode mode;
+        switch ((modeText ?? "").Trim().ToLowerInvariant())
+        {
+            case "terrain": mode = GenerationMode.Terrain; break;
+            case "fields": mode = GenerationMode.Fields; break;
+            case "beautiful": mode = GenerationMode.Beautiful; break;
+            default: return ArgError("Нужен --mode terrain|fields|beautiful.");
+        }
+
+        GenerationPreset preset = GenerationPresets.DefaultFor(mode);
+        string? presetText = f.Single("--preset");
+        if (!string.IsNullOrWhiteSpace(presetText))
+        {
+            GenerationPreset? found = GenerationPresets.Find(presetText);
+            if (found is null)
+                return ArgError("Неизвестный пресет: " + presetText + ". Доступны: " + GenerationPresets.Names + ".");
+            preset = found;
+        }
+
+        int seed = 12345;
+        int baseHeight = preset.BaseHeight;
+        int amplitude = preset.Amplitude;
+        double frequency = preset.Frequency;
+        int fade = preset.FadeWidth;
+        int flatHeight = 0;
+        int waterLevel = preset.WaterLevel;
+        int riverDepth = preset.RiverDepth;
+        int coal = preset.CoalPercent;
+        int iron = preset.IronPercent;
+        int gold = preset.GoldPercent;
+        int sun = mode == GenerationMode.Beautiful ? 1 : 0;
+        bool waterfalls = true;
+
+        string? numberError = ReadInt(f, "--seed", ref seed)
+                              ?? ReadInt(f, "--base-height", ref baseHeight)
+                              ?? ReadInt(f, "--amplitude", ref amplitude)
+                              ?? ReadDouble(f, "--frequency", ref frequency)
+                              ?? ReadInt(f, "--fade", ref fade)
+                              ?? ReadInt(f, "--flat-height", ref flatHeight)
+                              ?? ReadInt(f, "--water-level", ref waterLevel)
+                              ?? ReadInt(f, "--river-depth", ref riverDepth)
+                              ?? ReadInt(f, "--coal", ref coal)
+                              ?? ReadInt(f, "--iron", ref iron)
+                              ?? ReadInt(f, "--gold", ref gold)
+                              ?? ReadInt(f, "--sun", ref sun);
+        if (numberError != null)
+            return ArgError(numberError);
+
+        string? waterfallText = f.Single("--waterfalls");
+        if (!string.IsNullOrWhiteSpace(waterfallText))
+        {
+            switch (waterfallText.Trim().ToLowerInvariant())
+            {
+                case "true" or "1": waterfalls = true; break;
+                case "false" or "0": waterfalls = false; break;
+                default: return ArgError("--waterfalls должно быть true|false.");
+            }
+        }
+
+        if (!Directory.Exists(world))
+            return Fail(json, "generate", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        ChunkSpan span = ChunkSpan.Between(from, to);
+        bool allowOverLimit = f.Has("--allow-over-limit");
+        if (GenerateOperation.ExceedsSoftLimit(span) && !allowOverLimit)
+        {
+            return Fail(json, "generate", world, 1, new[]
+            {
+                "Диапазон " + span.Count + " чанков больше мягкого лимита " + ChunkSpan.MaxChunks
+                + ". Уменьшите диапазон или добавьте --allow-over-limit."
+            });
+        }
+
+        var request = new GenerationRequest
+        {
+            Span = span,
+            Mode = mode,
+            Seed = seed,
+            BaseHeight = baseHeight,
+            Amplitude = amplitude,
+            Frequency = frequency,
+            FadeWidth = fade,
+            FlatHeight = flatHeight,
+            WaterLevel = waterLevel,
+            RiverDepth = riverDepth,
+            CoalPercent = coal,
+            IronPercent = iron,
+            GoldPercent = gold,
+            Waterfalls = waterfalls,
+            SunLevel = sun,
+            OverwriteExisting = f.Has("--overwrite"),
+            DeleteExisting = f.Has("--rebuild")
+        };
+
+        GeneratePlan preview = GenerateOperation.BuildPlan(world, request);
+        if (!preview.Ok)
+            return Fail(json, "generate", world, 1, preview.Errors, preview.Warnings);
+
+        OperationPlan operation = GenerateOperation.BuildOperation(world, request, preview);
+        bool write = yes && !dryRun;
+
+        DataPaths paths = ResolveDataPaths(f);
+        var runner = new OperationRunner(paths);
+        OperationResult result = runner.Run(operation, new OperationOptions
+        {
+            DryRun = !write,
+            CancellationToken = Shutdown.Token,
+            Progress = json || !write ? null : new ConsoleProgress()
+        });
+
+        if (!json && write)
+            Console.Error.WriteLine();
+
+        sw.Stop();
+        int exitCode = ExitCodeFor(result);
+
+        int skipped = preview.Skip.Count + (int)Math.Max(0, preview.Planned - preview.Processed);
+
+        if (json)
+        {
+            var planJson = new
+            {
+                type = "generate",
+                worldPath = world,
+                worldName = WorldPaths.WorldName(world),
+                description = preview.Description,
+                needsBackup = preview.NeedsBackup,
+                chunkCount = preview.ChunkCount,
+                create = preview.Create,
+                overwrite = preview.Overwrite,
+                delete = preview.Delete,
+                skip = preview.Skip,
+                actionableCount = preview.Create.Count + preview.Overwrite.Count + preview.Delete.Count,
+                limited = preview.Limited,
+                limit = preview.Limited ? preview.Limit : (long?)null,
+                planned = preview.Planned,
+                processed = preview.Processed,
+                warnings = preview.Warnings,
+                errors = preview.Errors
+            };
+
+            object resultJson = request.DeleteExisting
+                ? new
+                {
+                    written = result.Written,
+                    skipped,
+                    failed = result.Failed,
+                    cancelled = result.Cancelled,
+                    deleted = result.Deleted,
+                    notWritten = result.NotWritten
+                }
+                : new
+                {
+                    written = result.Written,
+                    skipped,
+                    failed = result.Failed,
+                    cancelled = result.Cancelled,
+                    notWritten = result.NotWritten
+                };
+
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                ok = exitCode == 0,
+                command = "generate",
+                exitCode,
+                world,
+                plan = planJson,
+                result = resultJson,
+                errors = result.Errors.Select(e => (object)new { file = "", message = e }).ToList(),
+                warnings = result.Warnings,
+                backupPath = string.IsNullOrEmpty(result.BackupPath) ? null : result.BackupPath,
+                operationId = result.OpId,
+                durationMs = sw.ElapsedMilliseconds
+            }, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Режим: " + modeText + ", сид: " + seed + ", солнце: " + sun
+                              + (mode == GenerationMode.Fields ? ", амплитуда 0" : ", амплитуда " + amplitude));
+            Console.WriteLine("Чанков в области: " + preview.Planned + ", к обработке: " + preview.Processed
+                              + (preview.Limited ? " (ограничено " + preview.Limit + ")" : ""));
+            Console.WriteLine("  создать:   " + preview.Create.Count);
+            Console.WriteLine("  заменить:  " + preview.Overwrite.Count);
+            Console.WriteLine("  удалить:   " + preview.Delete.Count);
+            Console.WriteLine("  пропустить:" + preview.Skip.Count);
+            foreach (string warning in result.Warnings)
+                Console.WriteLine("warning: " + warning);
+            if (write)
+            {
+                Console.WriteLine("Записано: " + result.Written + ", удалено: " + result.Deleted
+                                  + ", ошибок: " + result.Failed + ", отменено: " + result.Cancelled
+                                  + ", статус: " + result.Status);
+                foreach (string error in result.Errors)
+                    Console.WriteLine("error: " + error);
+                if (!string.IsNullOrEmpty(result.BackupPath))
+                    Console.WriteLine("Бэкап: " + result.BackupPath);
+                Console.WriteLine("Операция: " + result.OpId);
+            }
+            else
+            {
+                Console.WriteLine(dryRun ? "dry-run: записей нет." : "Без --yes: только план, записей нет.");
+            }
+        }
+
+        return exitCode;
+    }
+
+    // ---------------------------------------------------------------- relight
+
+    static int RunRelight(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg))
+            return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+
+        string? fromText = f.Single("--from");
+        if (string.IsNullOrEmpty(fromText))
+            return ArgError("Нужен --from \"(X, Z, Y)\".");
+        if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
+            return ArgError(hudError);
+
+        HudPoint to = from;
+        string? toText = f.Single("--to");
+        if (!string.IsNullOrEmpty(toText))
+        {
+            if (!HudPoint.TryParse(toText, out to, out hudError))
+                return ArgError(hudError);
+        }
+
+        string? sunText = f.Single("--sun");
+        if (string.IsNullOrWhiteSpace(sunText))
+            return ArgError("Нужен --sun 0..15.");
+        if (!int.TryParse(sunText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int sun))
+            return ArgError("--sun должно быть 0..15.");
+        if (sun < 0 || sun > 15)
+            return ArgError("--sun должно быть 0..15.");
+
+        if (!Directory.Exists(world))
+            return Fail(json, "relight", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        ChunkSpan span = ChunkSpan.Between(from, to);
+        bool allowOverLimit = f.Has("--allow-over-limit");
+        if (GenerateOperation.ExceedsSoftLimit(span) && !allowOverLimit)
+        {
+            return Fail(json, "relight", world, 1, new[]
+            {
+                "Диапазон " + span.Count + " чанков больше мягкого лимита " + ChunkSpan.MaxChunks
+                + ". Уменьшите диапазон или добавьте --allow-over-limit."
+            });
+        }
+
+        RelightPlan preview = RelightOperation.BuildPlan(world, span, sun);
+        if (!preview.Ok)
+            return Fail(json, "relight", world, 1, preview.Errors, preview.Warnings);
+
+        OperationPlan operation = RelightOperation.BuildOperation(world, span, sun, preview);
+        bool write = yes && !dryRun;
+
+        DataPaths paths = ResolveDataPaths(f);
+        var runner = new OperationRunner(paths);
+        OperationResult result = runner.Run(operation, new OperationOptions
+        {
+            DryRun = !write,
+            CancellationToken = Shutdown.Token,
+            Progress = json || !write ? null : new ConsoleProgress()
+        });
+
+        if (!json && write)
+            Console.Error.WriteLine();
+
+        sw.Stop();
+        int exitCode = ExitCodeFor(result);
+        int skipped = preview.Skip.Count + (int)Math.Max(0, preview.Planned - preview.Processed);
+
+        if (json)
+        {
+            var planJson = new
+            {
+                type = "relight",
+                worldPath = world,
+                worldName = WorldPaths.WorldName(world),
+                description = preview.Description,
+                needsBackup = preview.NeedsBackup,
+                chunkCount = preview.ChunkCount,
+                create = Array.Empty<string>(),
+                overwrite = preview.Overwrite,
+                delete = Array.Empty<string>(),
+                skip = preview.Skip,
+                actionableCount = preview.Overwrite.Count,
+                limited = preview.Limited,
+                limit = preview.Limited ? preview.Limit : (long?)null,
+                planned = preview.Planned,
+                processed = preview.Processed,
+                warnings = preview.Warnings,
+                errors = preview.Errors
+            };
+
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                ok = exitCode == 0,
+                command = "relight",
+                exitCode,
+                world,
+                plan = planJson,
+                result = new
+                {
+                    written = result.Written,
+                    skipped,
+                    failed = result.Failed,
+                    cancelled = result.Cancelled,
+                    notWritten = result.NotWritten
+                },
+                errors = result.Errors.Select(e => (object)new { file = "", message = e }).ToList(),
+                warnings = result.Warnings,
+                backupPath = string.IsNullOrEmpty(result.BackupPath) ? null : result.BackupPath,
+                operationId = result.OpId,
+                durationMs = sw.ElapsedMilliseconds
+            }, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Освещение: data = Water ? 0 : " + sun);
+            Console.WriteLine("Чанков в области: " + preview.Planned + ", к обработке: " + preview.Processed
+                              + (preview.Limited ? " (ограничено " + preview.Limit + ")" : ""));
+            Console.WriteLine("  заменить:  " + preview.Overwrite.Count);
+            Console.WriteLine("  пропустить:" + preview.Skip.Count);
             foreach (string warning in result.Warnings)
                 Console.WriteLine("warning: " + warning);
             if (write)
@@ -2465,6 +2877,28 @@ internal static class Program
         return 5;
     }
 
+    static string? ReadInt(Flags flags, string name, ref int value)
+    {
+        string? text = flags.Single(name);
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
+            return name + " должно быть целым числом.";
+        value = parsed;
+        return null;
+    }
+
+    static string? ReadDouble(Flags flags, string name, ref double value)
+    {
+        string? text = flags.Single(name);
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed))
+            return name + " должно быть числом.";
+        value = parsed;
+        return null;
+    }
+
     sealed class ConsoleProgress : IProgress<OperationProgress>
     {
         public void Report(OperationProgress progress)
@@ -2523,7 +2957,8 @@ internal static class Program
                 return null;
             }
 
-            if (token is "--yes" or "--dry-run" or "--json" or "--force-unknown-meta" or "--copy")
+            if (token is "--yes" or "--dry-run" or "--json" or "--force-unknown-meta" or "--copy"
+                or "--overwrite" or "--rebuild" or "--allow-over-limit")
             {
                 flags.AddSwitch(token);
                 i++;
@@ -2535,7 +2970,10 @@ internal static class Program
                 or "--offset-cx" or "--offset-cy" or "--offset-cz" or "--chunk-conflict" or "--chest-conflict"
                 or "--x" or "--y" or "--z" or "--text" or "--at" or "--name" or "--count" or "--slot"
                 or "--mode" or "--cut-mode" or "--seed" or "--spawn-x" or "--spawn-y" or "--spawn-z"
-                or "--scope" or "--key" or "--value"))
+                or "--scope" or "--key" or "--value"
+                or "--preset" or "--base-height" or "--amplitude" or "--frequency" or "--fade"
+                or "--flat-height" or "--water-level" or "--river-depth" or "--coal" or "--iron"
+                or "--gold" or "--waterfalls" or "--sun"))
             {
                 error = "Неизвестный флаг: " + token;
                 return null;

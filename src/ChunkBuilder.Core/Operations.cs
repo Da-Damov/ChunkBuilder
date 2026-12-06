@@ -12,7 +12,9 @@ public enum OperationType
     Backup,
     Chest,
     Meta,
-    Rename
+    Rename,
+    Generate,
+    Relight
 }
 
 public enum PlanAction

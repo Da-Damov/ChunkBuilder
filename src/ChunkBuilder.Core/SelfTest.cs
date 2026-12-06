@@ -193,6 +193,10 @@ public static partial class SelfTest
         if (coreApi != "ok")
             return coreApi;
 
+        string generator = CheckGenerator();
+        if (generator != "ok")
+            return generator;
+
         return "ok";
     }
 
