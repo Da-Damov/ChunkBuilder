@@ -144,4 +144,42 @@ public static class ScriptDiagnosticCodes
 
     /// <summary>An instance uses a layer that is missing from the recipe list (appended).</summary>
     public const string LayerNotInRecipe = "S0315";
+
+    // ---------------------------------------------------------------- S4: interpreter
+
+    /// <summary>Generic runtime failure.</summary>
+    public const string RuntimeError = "S0400";
+
+    /// <summary>An operand has the wrong type.</summary>
+    public const string TypeError = "S0401";
+
+    /// <summary>Division or modulo by zero.</summary>
+    public const string DivisionByZero = "S0402";
+
+    /// <summary>A name is not defined.</summary>
+    public const string UndefinedName = "S0403";
+
+    /// <summary>A member or method does not exist on the value.</summary>
+    public const string UndefinedMember = "S0404";
+
+    /// <summary>List/string index is out of range or a key is missing.</summary>
+    public const string IndexOutOfRange = "S0405";
+
+    /// <summary>The value is not callable.</summary>
+    public const string NotCallable = "S0406";
+
+    /// <summary>Recursion is too deep.</summary>
+    public const string RecursionLimit = "S0407";
+
+    /// <summary>Wrong number or names of arguments.</summary>
+    public const string ArgumentError = "S0408";
+
+    /// <summary>A value cannot be iterated by "для".</summary>
+    public const string InvalidIteration = "S0409";
+
+    /// <summary>"вернуть" outside a function.</summary>
+    public const string ReturnOutsideFunction = "S0410";
+
+    /// <summary>A value or its part cannot be assigned.</summary>
+    public const string InvalidAssignment = "S0411";
 }
