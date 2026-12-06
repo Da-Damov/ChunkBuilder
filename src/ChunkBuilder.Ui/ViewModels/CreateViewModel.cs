@@ -177,7 +177,7 @@ public sealed class CreateViewModel : ViewModelBase
             ((AsyncRelayCommand)ImportArchiveCommand).NotifyCanExecuteChanged();
             ((AsyncRelayCommand)ExportArchiveCommand).NotifyCanExecuteChanged();
             ((AsyncRelayCommand)CopyTemplateCommand).NotifyCanExecuteChanged();
-            ((AsyncRelayCommand)OpenWorldPickerCommand).NotifyCanExecuteChanged();
+            ((RelayCommand)OpenWorldPickerCommand).NotifyCanExecuteChanged();
             ((RelayCommand)UseCurrentSpawnCommand).NotifyCanExecuteChanged();
         }
     }
@@ -604,7 +604,7 @@ public sealed class CreateViewModel : ViewModelBase
             return;
         OnPropertyChanged(nameof(HasWorldFolder));
         ((AsyncRelayCommand)ExportArchiveCommand).NotifyCanExecuteChanged();
-        ((AsyncRelayCommand)OpenWorldPickerCommand).NotifyCanExecuteChanged();
+        ((RelayCommand)OpenWorldPickerCommand).NotifyCanExecuteChanged();
         ((AsyncRelayCommand)CopyTemplateCommand).NotifyCanExecuteChanged();
         NotifyInputChanged();
         LoadMeta();

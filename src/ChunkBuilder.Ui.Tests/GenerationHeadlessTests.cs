@@ -236,6 +236,20 @@ public class GenerationHeadlessTests
     }
 
     [AvaloniaFact]
+    public void ShellStartup_WithLastWorldInSettings_DoesNotCrash()
+    {
+        using var f = new Fixture();
+        f.Services.Settings.Update(s => s.LastWorld = f.World);
+
+        // Открытие последнего мира при старте дёргает команды «Создать» и раньше падало
+        // с InvalidCastException (RelayCommand приводился к AsyncRelayCommand).
+        var shell = new MainWindowViewModel(f.Services, f.Dialogs);
+
+        Assert.Equal(f.World, shell.WorldPath);
+        Assert.Equal(f.World, shell.HomePage.WorldPath);
+    }
+
+    [AvaloniaFact]
     public void GenerationSection_NavigatesToGenerationPage()
     {
         using var f = new Fixture();
