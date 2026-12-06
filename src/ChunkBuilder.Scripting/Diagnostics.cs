@@ -94,4 +94,54 @@ public static class ScriptDiagnosticCodes
 
     /// <summary>An expected name is missing.</summary>
     public const string ExpectedName = "S0208";
+
+    // ---------------------------------------------------------------- S3: resolver
+
+    /// <summary>An import points to a file that does not exist.</summary>
+    public const string ImportNotFound = "S0300";
+
+    /// <summary>An import escapes the scripts root.</summary>
+    public const string ImportOutsideRoot = "S0301";
+
+    /// <summary>Imports form a cycle.</summary>
+    public const string ImportCycle = "S0302";
+
+    /// <summary>Two generators of one module share a name.</summary>
+    public const string DuplicateGenerator = "S0303";
+
+    /// <summary>A recipe instance references an unknown generator.</summary>
+    public const string UnknownGenerator = "S0304";
+
+    /// <summary>A recipe passes a parameter the generator does not declare.</summary>
+    public const string UnknownParameter = "S0305";
+
+    /// <summary>A layers entry is not a string or repeats a layer.</summary>
+    public const string InvalidLayer = "S0306";
+
+    /// <summary>Two recipe instances share a name.</summary>
+    public const string DuplicateInstance = "S0307";
+
+    /// <summary>A parameter override has the wrong type.</summary>
+    public const string ParameterTypeMismatch = "S0308";
+
+    /// <summary>The recipe is malformed at the semantic level.</summary>
+    public const string InvalidRecipe = "S0309";
+
+    /// <summary>A @generator marks a declaration with the wrong shape.</summary>
+    public const string InvalidGeneratorSignature = "S0310";
+
+    /// <summary>A parameter default is not a literal.</summary>
+    public const string InvalidParameterDefault = "S0311";
+
+    /// <summary>A decorator argument has the wrong value or type.</summary>
+    public const string InvalidDecoratorArgument = "S0312";
+
+    /// <summary>One declaration declares a parameter twice.</summary>
+    public const string DuplicateParameter = "S0313";
+
+    /// <summary>A decorator argument is not one of layer/order/radius/isolated/state.</summary>
+    public const string UnknownDecoratorArgument = "S0314";
+
+    /// <summary>An instance uses a layer that is missing from the recipe list (appended).</summary>
+    public const string LayerNotInRecipe = "S0315";
 }

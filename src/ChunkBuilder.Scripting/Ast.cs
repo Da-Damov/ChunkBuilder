@@ -239,6 +239,35 @@ public static class Literals
         IReadOnlyDictionary<string, object?> or Dictionary<string, object?> => "dict",
         _ => "any"
     };
+
+    /// <summary>True when a value fits a descriptor type ("any" accepts everything).</summary>
+    public static bool MatchesType(string type, object? value) => type switch
+    {
+        "number" => value is long or int or double or float,
+        "string" => value is string,
+        "bool" => value is bool,
+        "list" => value is IReadOnlyList<object?>,
+        "dict" => value is IReadOnlyDictionary<string, object?>,
+        _ => true
+    };
+
+    /// <summary>Deep copy of literal lists/dicts so instances never share mutable defaults.</summary>
+    public static object? Clone(object? value) => value switch
+    {
+        List<object?> list => list.Select(Clone).ToList(),
+        IReadOnlyList<object?> list => list.Select(Clone).ToList(),
+        Dictionary<string, object?> dict => CloneDict(dict),
+        IReadOnlyDictionary<string, object?> dict => CloneDict(dict),
+        _ => value
+    };
+
+    static Dictionary<string, object?> CloneDict(IEnumerable<KeyValuePair<string, object?>> dict)
+    {
+        var copy = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (KeyValuePair<string, object?> pair in dict)
+            copy[pair.Key] = Clone(pair.Value);
+        return copy;
+    }
 }
 
 /// <summary>

@@ -16,6 +16,10 @@ public static partial class ScriptSelfTest
         if (parser != "ok")
             return parser;
 
+        string resolver = CheckResolver();
+        if (resolver != "ok")
+            return resolver;
+
         using TestWorld root = TestWorld.Create("cubic", seed: null);
 
         ScriptCompileResult empty = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });

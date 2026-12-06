@@ -2996,10 +2996,32 @@ internal static class Program
                               + ", экземпляров: " + compiled.Instances.Count
                               + ", генераторов: " + compiled.Generators.Count
                               + (compiled.RecipeIsManual ? " (рецепт ручной)" : ""));
+            foreach (string layer in compiled.Layers)
+            {
+                Console.WriteLine("Слой: " + layer);
+                foreach (ScriptInstance instance in compiled.Instances.Where(i => i.Layer == layer))
+                {
+                    string parameters = instance.Parameters.Count == 0
+                        ? ""
+                        : " {" + string.Join(", ", instance.Parameters.Select(
+                              p => p.Key + ": " + FormatValue(p.Value))) + "}";
+                    Console.WriteLine("  " + instance.Name + " = " + instance.Generator + parameters);
+                }
+            }
         }
 
         return exitCode;
     }
+
+    static string FormatValue(object? value) => value switch
+    {
+        null => "ничто",
+        bool flag => flag ? "истина" : "ложь",
+        string text => "\"" + text + "\"",
+        System.Collections.IEnumerable list and not string =>
+            "[" + string.Join(", ", list.Cast<object?>().Select(FormatValue)) + "]",
+        _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""
+    };
 
     static int ArgError(string message)
     {
