@@ -12,6 +12,10 @@ public static partial class ScriptSelfTest
         if (lexer != "ok")
             return lexer;
 
+        string parser = CheckParser();
+        if (parser != "ok")
+            return parser;
+
         using TestWorld root = TestWorld.Create("cubic", seed: null);
 
         ScriptCompileResult empty = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });
@@ -38,13 +42,11 @@ public static partial class ScriptSelfTest
             return "cubic: диагностика лексера через компилятор";
 
         File.WriteAllText(script, "функция пещеры(чанк):\n    вернуть\n");
-        ScriptCompileResult pending = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });
-        if (pending.Ok || pending.Program != null)
-            return "cubic: скелет не должен компилировать скрипт";
-        if (pending.Diagnostics.Count != 1
-            || pending.Diagnostics[0].Code != ScriptDiagnosticCodes.NotImplemented
-            || !pending.Diagnostics[0].File.EndsWith("пещеры.cubic", StringComparison.Ordinal))
-            return "cubic: диагностика скелета";
+        ScriptCompileResult parsed = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });
+        if (!parsed.Ok || parsed.Program == null)
+            return "cubic: корректный скрипт должен разбираться";
+        if (parsed.Diagnostics.Count != 0)
+            return "cubic: лишняя диагностика корректного скрипта";
 
         var diagnostic = new ScriptDiagnostic("файл.cubic", 3, 7, "S0100", ScriptSeverity.Error, "текст");
         if (!diagnostic.ToString().Contains("файл.cubic(3,7): error S0100: текст", StringComparison.Ordinal))

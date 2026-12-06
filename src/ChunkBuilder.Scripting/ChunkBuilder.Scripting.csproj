@@ -10,4 +10,8 @@
   <ItemGroup>
     <ProjectReference Include="../ChunkBuilder.Core/ChunkBuilder.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ChunkBuilder.Scripting.Tests" />
+  </ItemGroup>
 </Project>

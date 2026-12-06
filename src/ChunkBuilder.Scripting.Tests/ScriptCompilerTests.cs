@@ -71,17 +71,16 @@ public class ScriptCompilerTests
     }
 
     [Fact]
-    public void Skeleton_FoundScriptIsNotClaimedAsCompiled()
+    public void ValidScript_ParsesAndCompiles()
     {
         using var root = TestWorld.Create("cubic-skeleton", seed: null);
         File.WriteAllText(Path.Combine(root.Root, "пещеры.cubic"), "функция пещеры(чанк):\n    вернуть\n");
 
         ScriptCompileResult result = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });
 
-        Assert.False(result.Ok);
-        Assert.Null(result.Program);
-        ScriptDiagnostic diagnostic = Assert.Single(result.Diagnostics);
-        Assert.Equal(ScriptDiagnosticCodes.NotImplemented, diagnostic.Code);
+        Assert.True(result.Ok);
+        Assert.NotNull(result.Program);
+        Assert.Empty(result.Diagnostics);
     }
 
     [Fact]
@@ -94,10 +93,23 @@ public class ScriptCompilerTests
         File.WriteAllText(Path.Combine(root.Root, "подпапка", "c.cubic"), "");
         File.WriteAllText(Path.Combine(root.Root, "не-скрипт.txt"), "");
 
+        List<string> files = ScriptCompiler.FindScripts(root.Root, null, null);
+
+        Assert.Equal(new[] { "a.cubic", "b.cubic", "c.cubic" },
+            files.Select(Path.GetFileName).ToArray());
+    }
+
+    [Fact]
+    public void RecipeFile_IsNotATopLevelModule()
+    {
+        using var root = TestWorld.Create("cubic-recipe-skip", seed: null);
+        File.WriteAllText(Path.Combine(root.Root, "генератор.cubic"),
+            "функция г(чанк):\n    вернуть\n");
+        File.WriteAllText(Path.Combine(root.Root, "рецепт.cubic"), "режим = авто\n");
+
         ScriptCompileResult result = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });
 
-        string[] files = result.Diagnostics.Select(d => Path.GetFileName(d.File)).ToArray();
-        Assert.Equal(new[] { "a.cubic", "b.cubic", "c.cubic" }, files);
+        Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
     }
 
     [Fact]
@@ -113,8 +125,7 @@ public class ScriptCompilerTests
             EntryFile = script
         });
 
-        ScriptDiagnostic diagnostic = Assert.Single(result.Diagnostics);
-        Assert.Equal(ScriptDiagnosticCodes.NotImplemented, diagnostic.Code);
-        Assert.Equal(Path.GetFullPath(script), diagnostic.File);
+        Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
+        Assert.Empty(result.Diagnostics);
     }
 }

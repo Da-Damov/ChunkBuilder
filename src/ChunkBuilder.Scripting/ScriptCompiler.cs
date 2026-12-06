@@ -16,6 +16,9 @@ public sealed class ScriptProgram
     public IReadOnlyList<string> Layers { get; init; } = Array.Empty<string>();
     public IReadOnlyDictionary<string, object?> GlobalParameters { get; init; } = new Dictionary<string, object?>();
     public bool RecipeIsManual { get; init; }
+
+    /// <summary>Runtime image used by the interpreter/runner (not part of the UI contract).</summary>
+    internal ScriptUnit? Unit { get; init; }
 }
 
 public sealed class ScriptCompileResult
@@ -26,11 +29,14 @@ public sealed class ScriptCompileResult
 }
 
 /// <summary>
-/// Entry point of the cubic script compiler. Path validation (S0) and lexing (S1) are
-/// implemented; the syntax and semantic stages are added in S2-S3.
+/// Entry point of the cubic script compiler: validates paths, discovers modules, lexes and
+/// parses them (S2), then resolves generators, instances and layers (S3).
 /// </summary>
 public static class ScriptCompiler
 {
+    public const string DefaultRecipeName = "рецепт.cubic";
+    public const string DefaultRecipeNameEnglish = "recipe.cubic";
+
     public static ScriptCompileResult Compile(ScriptCompileOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -43,21 +49,27 @@ public static class ScriptCompiler
         {
             if (!File.Exists(entry))
                 diagnostics.Add(Error(entry, ScriptDiagnosticCodes.EntryFileNotFound, "Файл скрипта не найден: " + entry));
+            else
+                root = Path.GetDirectoryName(Path.GetFullPath(entry)) ?? root;
         }
         else if (root.Length == 0 || !Directory.Exists(root))
         {
             diagnostics.Add(Error(root, ScriptDiagnosticCodes.ScriptRootNotFound, "Папка скриптов не найдена: " + root));
         }
 
-        string? recipe = string.IsNullOrWhiteSpace(options.RecipePath) ? null : options.RecipePath;
-        if (recipe != null && !File.Exists(recipe))
-            diagnostics.Add(Error(recipe, ScriptDiagnosticCodes.RecipeNotFound, "Файл рецепта не найден: " + recipe));
+        string? recipePath = null;
+        if (diagnostics.Count == 0)
+        {
+            recipePath = ResolveRecipePath(root, options.RecipePath, diagnostics);
+        }
 
-        List<string> files = diagnostics.Count == 0 ? FindScripts(root, entry) : new List<string>();
+        List<string> files = diagnostics.Count == 0
+            ? FindScripts(root, entry, recipePath)
+            : new List<string>();
         if (diagnostics.Count == 0 && files.Count == 0)
             diagnostics.Add(Error(root, ScriptDiagnosticCodes.ScriptsNotFound, "Скрипты не найдены: в папке нет файлов .cubic."));
 
-        // S1: a found script is lexed; the parser and the resolver arrive at S2/S3.
+        var modules = new Dictionary<string, Module>(StringComparer.Ordinal);
         foreach (string file in files)
         {
             string source;
@@ -73,30 +85,63 @@ public static class ScriptCompiler
             }
 
             var lexer = new Lexer(file, source);
-            lexer.Tokenize();
+            IReadOnlyList<Token> tokens = lexer.Tokenize();
             if (lexer.Diagnostics.Count > 0)
             {
                 diagnostics.AddRange(lexer.Diagnostics);
                 continue;
             }
 
-            diagnostics.Add(Error(file, ScriptDiagnosticCodes.NotImplemented,
-                "Синтаксический разбор cubic script ещё не реализован (этап S1: лексер готов, парсер появится на этапе S2)."));
+            var parser = new Parser(file, tokens);
+            Module module = parser.ParseModule();
+            if (parser.Diagnostics.Count > 0)
+            {
+                diagnostics.AddRange(parser.Diagnostics);
+                continue;
+            }
+
+            modules[ModulePath(root, file)] = module;
+        }
+
+        Recipe? recipe = null;
+        if (recipePath != null)
+        {
+            try
+            {
+                string source = File.ReadAllText(recipePath);
+                ParseResult parsed = ScriptParser.ParseRecipe(recipePath, source);
+                diagnostics.AddRange(parsed.Diagnostics);
+                recipe = parsed.Recipe;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                diagnostics.Add(Error(recipePath, ScriptDiagnosticCodes.ScriptReadFailed,
+                    "Не удалось прочитать рецепт: " + exception.Message));
+            }
         }
 
         bool failed = diagnostics.Any(d => d.Severity == ScriptSeverity.Error);
+        if (failed)
+            return new ScriptCompileResult { Diagnostics = diagnostics };
+
+        var resolver = new Resolver(root, modules, recipe);
+        ScriptUnit unit = resolver.Resolve(diagnostics);
+        failed = diagnostics.Any(d => d.Severity == ScriptSeverity.Error);
+        if (failed)
+            return new ScriptCompileResult { Diagnostics = diagnostics };
+
         return new ScriptCompileResult
         {
-            Program = failed ? null : new ScriptProgram(),
+            Program = unit.ToProgram(),
             Diagnostics = diagnostics
         };
     }
 
     /// <summary>
     /// All .cubic files of the folder (recursive, ordinal-sorted for determinism) or the
-    /// single entry file.
+    /// single entry file. The recipe file is not a module.
     /// </summary>
-    static List<string> FindScripts(string root, string? entry)
+    internal static List<string> FindScripts(string root, string? entry, string? recipePath)
     {
         var files = new List<string>();
         if (entry != null)
@@ -106,16 +151,66 @@ public static class ScriptCompiler
             return files;
         }
 
+        string? recipeFull = recipePath == null ? null : Path.GetFullPath(recipePath);
         foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
         {
-            if (string.Equals(Path.GetExtension(file), ".cubic", StringComparison.OrdinalIgnoreCase))
-                files.Add(Path.GetFullPath(file));
+            if (!string.Equals(Path.GetExtension(file), ".cubic", StringComparison.OrdinalIgnoreCase))
+                continue;
+            string full = Path.GetFullPath(file);
+            if (recipeFull != null && string.Equals(full, recipeFull, StringComparison.Ordinal))
+                continue;
+            files.Add(full);
         }
 
         files.Sort(StringComparer.Ordinal);
         return files;
     }
 
-    static ScriptDiagnostic Error(string file, string code, string message) =>
+    /// <summary>Explicit recipe or the conventional рецепт.cubic / recipe.cubic in the root.</summary>
+    internal static string? ResolveRecipePath(string root, string? explicitPath, List<ScriptDiagnostic> diagnostics)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitPath))
+        {
+            if (!File.Exists(explicitPath))
+            {
+                diagnostics.Add(Error(explicitPath, ScriptDiagnosticCodes.RecipeNotFound,
+                    "Файл рецепта не найден: " + explicitPath));
+                return null;
+            }
+
+            return Path.GetFullPath(explicitPath);
+        }
+
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+            return null;
+        string russian = Path.Combine(root, DefaultRecipeName);
+        if (File.Exists(russian))
+            return Path.GetFullPath(russian);
+        string english = Path.Combine(root, DefaultRecipeNameEnglish);
+        return File.Exists(english) ? Path.GetFullPath(english) : null;
+    }
+
+    /// <summary>Module identity: path relative to the scripts root, '/'-separated, no extension.</summary>
+    internal static string ModulePath(string root, string file)
+    {
+        string fullRoot = Path.GetFullPath(root);
+        string fullFile = Path.GetFullPath(file);
+        string relative;
+        try
+        {
+            relative = Path.GetRelativePath(fullRoot, fullFile);
+        }
+        catch (ArgumentException)
+        {
+            relative = Path.GetFileName(fullFile);
+        }
+
+        relative = relative.Replace('\\', '/');
+        if (relative.EndsWith(".cubic", StringComparison.OrdinalIgnoreCase))
+            relative = relative[..^".cubic".Length];
+        return relative;
+    }
+
+    internal static ScriptDiagnostic Error(string file, string code, string message) =>
         new(file, 1, 1, code, ScriptSeverity.Error, message);
 }

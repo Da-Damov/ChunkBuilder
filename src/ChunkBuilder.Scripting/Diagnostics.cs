@@ -68,4 +68,30 @@ public static class ScriptDiagnosticCodes
 
     /// <summary>A character cannot start any token.</summary>
     public const string UnexpectedCharacter = "S0120";
+
+    // ---------------------------------------------------------------- S2: parser
+
+    /// <summary>A token does not fit the grammar at this position.</summary>
+    public const string UnexpectedToken = "S0200";
+
+    /// <summary>Only import and declaration are allowed at the top level.</summary>
+    public const string ExpectedDeclaration = "S0201";
+
+    /// <summary>The left side of "=" is not a name, member or index.</summary>
+    public const string InvalidAssignmentTarget = "S0202";
+
+    /// <summary>After ":" a NEWLINE and an INDENT are required.</summary>
+    public const string ExpectedBlock = "S0204";
+
+    /// <summary>A number literal is malformed.</summary>
+    public const string InvalidNumberLiteral = "S0205";
+
+    /// <summary>A recipe line must be mode, layers or an instance.</summary>
+    public const string RecipeEntryExpected = "S0206";
+
+    /// <summary>A recipe entry is missing its value.</summary>
+    public const string MissingRecipeValue = "S0207";
+
+    /// <summary>An expected name is missing.</summary>
+    public const string ExpectedName = "S0208";
 }
