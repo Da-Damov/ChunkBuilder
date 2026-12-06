@@ -217,7 +217,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     {
         BaseHeight = preset.BaseHeight;
         Amplitude = preset.Amplitude;
-        Frequency = (decimal)preset.Frequency;
+        Frequency = (decimal)Math.Round(preset.Frequency, 6);
         FadeWidth = preset.FadeWidth;
         WaterLevel = preset.WaterLevel;
         CoalPercent = preset.CoalPercent;

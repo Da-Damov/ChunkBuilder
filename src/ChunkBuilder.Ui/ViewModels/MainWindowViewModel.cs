@@ -104,7 +104,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         NavigationItems = new ObservableCollection<NavigationItem>
         {
             worldItem,
-            Item("generate", "Генерация", "create", GenerationPage),
+            Item("generate", "Генерация", "generation", GenerationPage),
             Item("create", "Создать", "create", CreatePage),
             Item("editor", "Редактор", "redactor", EditorPage),
             Item("backups", "Бэкапы", "backup", BackupPage),

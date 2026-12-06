@@ -1,5 +1,6 @@
 ﻿using System;
 using Avalonia;
+using Avalonia.Dialogs;
 
 namespace ChunkBuilder.Desktop;
 
@@ -14,8 +15,17 @@ sealed class Program
 
     // Avalonia configuration, don't remove; also used by visual designer.
     public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
+    {
+        AppBuilder builder = AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
+
+        // На Linux системный пикер папок часто недоступен (нет XDG-портала/DBus), и «Обзор…»
+        // молча ничего не открывает. Встроенный диалог Avalonia работает без файлового менеджера.
+        if (OperatingSystem.IsLinux())
+            builder = builder.UseManagedSystemDialogs();
+
+        return builder;
+    }
 }

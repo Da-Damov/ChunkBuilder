@@ -112,6 +112,7 @@
                         <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
                             <TextBlock Classes="field-label" Text="Частота шума:" />
                             <NumericUpDown Classes="mono" Minimum="0.001" Maximum="1" Increment="0.01"
+                                           FormatString="0.#####"
                                            Value="{Binding Frequency, Mode=TwoWay}" />
                         </StackPanel>
                         <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
@@ -197,9 +198,23 @@
                     </StackPanel>
                     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                             CornerRadius="6" ClipToBounds="True">
-                        <controls:HeightmapPreview Map="{Binding PreviewMap}" Is3D="{Binding Preview3D}"
-                                                   Height="300" />
+                        <controls:HeightmapPreview x:Name="Preview" Map="{Binding PreviewMap}"
+                                                   Is3D="{Binding Preview3D}" Height="300" />
                     </Border>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <TextBlock Grid.Column="0" Classes="sub" TextWrapping="Wrap"
+                                   Text="3D: перетаскивайте мышью или пальцем, чтобы вращать; колесо мыши приближает и отдаляет."
+                                   IsVisible="{Binding Preview3D}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="0" Classes="sub" TextWrapping="Wrap"
+                                   Text="2D-срез поверхности: цвета колонок без сглаживания."
+                                   IsVisible="{Binding !Preview3D}" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                                    IsVisible="{Binding Preview3D}">
+                            <Button Content="−" Padding="10,0" Click="OnZoomOut" />
+                            <Button Content="+" Padding="10,0" Click="OnZoomIn" />
+                            <Button Content="Сброс" Padding="10,0" Click="OnResetView" />
+                        </StackPanel>
+                    </Grid>
                     <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding PreviewStatus}" />
                     <StackPanel Orientation="Horizontal" Spacing="14">
                         <StackPanel Orientation="Horizontal" Spacing="6">

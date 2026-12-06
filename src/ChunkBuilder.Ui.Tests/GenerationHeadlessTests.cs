@@ -5,12 +5,15 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using ChunkBuilder.Models;
 using ChunkBuilder.Services;
 using ChunkBuilder.ViewModels;
 using ChunkBuilder.Views;
+using ChunkBuilder.Views.Controls;
+using System.Reflection;
 using Xunit;
 
 namespace ChunkBuilder.Ui.Tests;
@@ -259,5 +262,45 @@ public class GenerationHeadlessTests
         window.Show();
         Assert.NotNull(window.Content);
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void HeightmapPreview_Rasterizes2DAnd3D()
+    {
+        var surface = new int[16 * 16];
+        var top = new ushort[16 * 16];
+        for (int x = 0; x < 16; x++)
+        {
+            for (int z = 0; z < 16; z++)
+            {
+                int index = x * 16 + z;
+                surface[index] = 4 + (x + z) % 12;
+                top[index] = index % 3 == 0
+                    ? WorldGenerator.Snow
+                    : index % 2 == 0 ? WorldGenerator.Sand : WorldGenerator.Grass;
+            }
+        }
+
+        var map = new Heightmap
+        {
+            Width = 16,
+            Depth = 16,
+            MinY = 4,
+            MaxY = 15,
+            WaterLevel = 8,
+            SurfaceY = surface,
+            TopBlockId = top
+        };
+
+        MethodInfo method2D = typeof(HeightmapPreview)
+            .GetMethod("BuildBitmap", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo method3D = typeof(HeightmapPreview)
+            .GetMethod("Build3DBitmap", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var bounds = new Rect(0, 0, 320, 240);
+
+        Assert.NotNull(method2D.Invoke(null, new object[] { map, 320, 240 }));
+        Assert.NotNull(method3D.Invoke(null, new object[] { bounds, map, Math.PI / 4, Math.PI / 6, 1.0 }));
+        // Поворот в другую сторону и приближение.
+        Assert.NotNull(method3D.Invoke(null, new object[] { bounds, map, 2.0, -0.5, 2.5 }));
     }
 }
