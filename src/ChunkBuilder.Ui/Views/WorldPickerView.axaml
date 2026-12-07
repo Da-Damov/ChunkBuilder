@@ -9,7 +9,7 @@
              x:DataType="vm:WorldPickerViewModel">
 
     <ScrollViewer Classes="page">
-        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+        <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
               MaxWidth="1180" HorizontalAlignment="Stretch">
 
             <!-- Мир -->
@@ -48,7 +48,7 @@
                 <StackPanel Spacing="8">
                     <TextBlock Classes="h2" Text="Действие" />
                     <Border Classes="segwrap">
-                        <UniformGrid Rows="1">
+                        <WrapPanel>
                             <ToggleButton Classes="seg" Content="Заполнить"
                                           IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Fill}"
                                           Command="{Binding SelectOperationCommand}"
@@ -61,11 +61,15 @@
                                           IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}"
                                           Command="{Binding SelectOperationCommand}"
                                           CommandParameter="{x:Static models:OperationKind.Export}" />
-                            <ToggleButton Classes="seg last" Content="Копировать мир→мир"
+                            <ToggleButton Classes="seg" Content="Копировать мир→мир"
                                           IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Copy}"
                                           Command="{Binding SelectOperationCommand}"
                                           CommandParameter="{x:Static models:OperationKind.Copy}" />
-                        </UniformGrid>
+                            <ToggleButton Classes="seg last" Content="Осветить"
+                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Relight}"
+                                          Command="{Binding SelectOperationCommand}"
+                                          CommandParameter="{x:Static models:OperationKind.Relight}" />
+                        </WrapPanel>
                     </Border>
                 </StackPanel>
             </Border>
@@ -242,8 +246,30 @@
                 </StackPanel>
             </Border>
 
+            <!-- Освещение (relight) -->
+            <Border Grid.Row="5" Classes="card" IsVisible="{Binding ShowSunLevel}">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="h2" Text="Освещение" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Classes="field-label" Text="Яркость (sun), 0–15:" VerticalAlignment="Center" />
+                        <NumericUpDown Classes="mono" Minimum="0" Maximum="15" Width="120"
+                                       Value="{Binding SunLevel, Mode=TwoWay}" />
+                    </StackPanel>
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="Воздух и блоки получают выбранную яркость, вода остаётся 0, ID не меняются. Существующие чанки перезаписываются; отсутствующие и файлы другого формата пропускаются с предупреждением." />
+                    <TextBlock Classes="eyebrow" Text="План" />
+                    <TextBox Classes="mono" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                             MinHeight="120" MaxHeight="220"
+                             Text="{Binding PlanText, Mode=OneWay}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding Status}" />
+                    <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
+                            IsEnabled="{Binding HasWorld}" Command="{Binding StartOperationCommand}"
+                            CommandParameter="{x:Static models:OperationKind.Relight}" />
+                </StackPanel>
+            </Border>
+
             <!-- Экспорт / Вырезка: назначение и режим -->
-            <Border Grid.Row="5" Classes="card"
+            <Border Grid.Row="6" Classes="card"
                     IsVisible="{Binding ShowExportFile}">
                 <StackPanel Spacing="10">
                     <StackPanel Spacing="6" IsVisible="{Binding IsCut}">
@@ -276,7 +302,7 @@
             </Border>
 
             <!-- Копирование -->
-            <Border Grid.Row="6" Classes="card"
+            <Border Grid.Row="7" Classes="card"
                     IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Copy}">
                 <StackPanel Spacing="10">
                     <StackPanel Spacing="6">
@@ -300,13 +326,13 @@
             </Border>
 
             <!-- Запуск заполнения / вырезания / экспорта -->
-            <Border Grid.Row="7" Classes="card"
+            <Border Grid.Row="8" Classes="card"
                     IsVisible="{Binding IsFillOrCut}">
                 <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
                         IsEnabled="{Binding HasWorld}" Command="{Binding StartOperationCommand}"
                         CommandParameter="{Binding SelectedOperation}" />
             </Border>
-            <Border Grid.Row="8" Classes="card"
+            <Border Grid.Row="9" Classes="card"
                     IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}">
                 <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
                         IsEnabled="{Binding HasWorld}" Command="{Binding StartOperationCommand}"

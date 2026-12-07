@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using ChunkBuilder.Models;
 
 namespace ChunkBuilder.Services;
@@ -31,6 +33,32 @@ public static class PlanPreviewFormatter
 
     public static string FormatList(string title, IReadOnlyList<string> items) =>
         items.Count == 0 ? title + ": —" : title + ":\n• " + string.Join("\n• ", items);
+
+    /// <summary>Текстовый план освещения (relight) для карточки «Миры».</summary>
+    public static string FormatRelight(RelightPlan plan)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("Освещение: sun=" + plan.Sun.ToString(CultureInfo.InvariantCulture));
+        sb.AppendLine("Чанков в диапазоне: " + plan.Planned.ToString(CultureInfo.InvariantCulture));
+        sb.AppendLine("К обработке: " + plan.Processed.ToString(CultureInfo.InvariantCulture));
+        sb.AppendLine(plan.Limited
+            ? $"Лимит: limited=true, limit={plan.Limit}, planned={plan.Planned}, processed={plan.Processed}"
+            : $"Лимит: limited=false, planned={plan.Planned}, processed={plan.Processed}");
+        sb.AppendLine("Перезаписать: " + plan.Overwrite.Count.ToString(CultureInfo.InvariantCulture));
+        sb.AppendLine("Пропустить: " + plan.Skip.Count.ToString(CultureInfo.InvariantCulture));
+        AppendList(sb, "Предупреждения", plan.Warnings);
+        AppendList(sb, "Ошибки", plan.Errors);
+        return sb.ToString().TrimEnd();
+    }
+
+    private static void AppendList(StringBuilder sb, string title, IReadOnlyList<string> items)
+    {
+        if (items.Count == 0)
+            return;
+        sb.AppendLine(title + ":");
+        foreach (string item in items)
+            sb.AppendLine("• " + item);
+    }
 
     public static OperationReportUi ToReport(OperationResult result, IEnumerable<string> files) =>
         new(result.OperationType.Length == 0 ? "Операция" : result.OperationType,

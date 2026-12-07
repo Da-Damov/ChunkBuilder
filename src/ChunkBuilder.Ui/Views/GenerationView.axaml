@@ -263,7 +263,6 @@
                     <TextBlock Classes="h2" Text="План" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button Content="Рассчитать план" Command="{Binding BuildPlanCommand}" />
-                        <Button Content="План освещения" Command="{Binding BuildRelightPlanCommand}" />
                     </StackPanel>
                     <TextBox Classes="mono" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                              MinHeight="140" MaxHeight="260"
@@ -295,21 +294,6 @@
                         <Button Grid.Column="1" Classes="danger" Content="Отмена" Padding="12,0"
                                 Command="{Binding CancelCommand}" />
                     </Grid>
-                </StackPanel>
-            </Border>
-
-            <!-- Освещение готовых чанков -->
-            <Border Classes="card">
-                <StackPanel Spacing="10">
-                    <TextBlock Classes="h2" Text="Осветить готовые чанки" />
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock Classes="field-label" Text="Яркость (sun), 0–15:" VerticalAlignment="Center" />
-                        <NumericUpDown Classes="mono" Minimum="0" Maximum="15" Width="120"
-                                       Value="{Binding SunLevel, Mode=TwoWay}" />
-                        <Button Content="Осветить" Padding="14,0" Command="{Binding RelightCommand}" />
-                    </StackPanel>
-                    <TextBlock Classes="sub" TextWrapping="Wrap"
-                               Text="Воздух и блоки получают выбранную яркость, вода остаётся 0, ID не меняются. Существующие чанки перезаписываются; отсутствующие и файлы другого формата пропускаются с предупреждением." />
                 </StackPanel>
             </Border>
 

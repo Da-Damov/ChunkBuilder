@@ -10,7 +10,8 @@ public enum OperationKind
     Export,
     Import,
     Cut,
-    Copy
+    Copy,
+    Relight
 }
 
 /// <summary>Что делать с освещением для блока Air. Data берётся из Core AirLights.</summary>

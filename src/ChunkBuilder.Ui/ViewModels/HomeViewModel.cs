@@ -35,6 +35,7 @@ public sealed class HomeViewModel : ViewModelBase
     private string importPath = string.Empty;
     private bool isBusy;
     private CutMode selectedCutMode = CutMode.Delete;
+    private int sunLevel = 1;
     private readonly ImportArchivePreviewService importPreviewService = new();
     private ImportArchiveResult? importArchive;
     private bool isArchivePreviewBusy;
@@ -129,6 +130,7 @@ public sealed class HomeViewModel : ViewModelBase
                 OnPropertyChanged(nameof(NeedsBuildFile));
                 OnPropertyChanged(nameof(NeedsTargetWorld));
                 OnPropertyChanged(nameof(ShowBlock));
+                OnPropertyChanged(nameof(ShowSunLevel));
                 RefreshPlan();
             }
         }
@@ -141,12 +143,14 @@ public sealed class HomeViewModel : ViewModelBase
         OperationType.Import => "Импорт .bsbuild",
         OperationType.Cut => "Вырезать",
         OperationType.Copy => "Копировать мир → мир",
+        OperationType.Relight => "Осветить",
         _ => "Операция"
     };
 
     public bool NeedsBuildFile => selectedOperation == OperationType.Import;
     public bool NeedsTargetWorld => selectedOperation == OperationType.Copy;
     public bool ShowBlock => selectedOperation == OperationType.Fill;
+    public bool ShowSunLevel => selectedOperation == OperationType.Relight;
     public bool ShowExportFile => selectedOperation is OperationType.Export or OperationType.Cut;
     public bool IsCut => selectedOperation == OperationType.Cut;
     public bool IsAirCut => selectedCutMode == CutMode.Air;
@@ -311,6 +315,18 @@ public sealed class HomeViewModel : ViewModelBase
                 OnPropertyChanged(nameof(LightMode));
                 RefreshPlan();
             }
+        }
+    }
+
+    /// <summary>Яркость sun для «Осветить», 0..15.</summary>
+    public int SunLevel
+    {
+        get => sunLevel;
+        set
+        {
+            int next = Math.Clamp(value, 0, 15);
+            if (SetProperty(ref sunLevel, next))
+                RefreshPlan();
         }
     }
 
@@ -728,6 +744,13 @@ public sealed class HomeViewModel : ViewModelBase
                           $"в {WorldPaths.WorldName(targetWorldPath)}."
                         : "Выберите мир-приёмник.";
                     return;
+                case OperationType.Relight:
+                {
+                    // Живой план только для чтения: тот же расчёт, что и при запуске, но не больше мягкого лимита.
+                    RelightPlan plan = RelightOperation.BuildPlan(worldPath, span, SunLevel, ChunkSpan.MaxChunks);
+                    PlanText = PlanPreviewFormatter.FormatRelight(plan);
+                    return;
+                }
                 default:
                     PlanText = string.Empty;
                     return;
@@ -739,7 +762,8 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    private async Task RunAsync()
+    /// <summary>Запуск выбранной операции: план → подтверждение → runner. Возвращает управление по завершении.</summary>
+    public async Task RunAsync()
     {
         if (isBusy || worldPath.Length == 0) return;
         IsBusy = true;
@@ -760,6 +784,13 @@ public sealed class HomeViewModel : ViewModelBase
             }
 
             PlanText = prepared.Preview;
+            if (prepared.Notice is { } notice)
+            {
+                Status = notice;
+                ToastRequested?.Invoke(notice);
+                return;
+            }
+
             bool confirmed = await dialogs.ConfirmAsync(
                 "Подтверждение операции",
                 $"{OperationTitle}\n{prepared.Preview}\n\nПродолжить?",
@@ -819,6 +850,7 @@ public sealed class HomeViewModel : ViewModelBase
         OperationType.Fill or OperationType.Copy => "Перезаписать",
         OperationType.Cut => "Вырезать",
         OperationType.Import => "Разместить",
+        OperationType.Relight => "Осветить",
         _ => "Экспортировать"
     };
 
@@ -963,6 +995,46 @@ public sealed class HomeViewModel : ViewModelBase
                     new List<string>(finalPreview.Warnings), null)
                 { ConflictOptions = conflictOptions };
             }
+            case OperationType.Relight:
+            {
+                long? limit = null;
+                if (span.Count > ChunkSpan.MaxChunks)
+                {
+                    LimitChoice? choice = await dialogs.ConfirmLimitAsync(span.Count, ChunkSpan.MaxChunks, ct);
+                    if (choice is null)
+                        return PreparedOperation.WithNotice(selectedOperation, OperationTitle, "Операция отменена.");
+                    if (choice == LimitChoice.Limit)
+                        limit = ChunkSpan.MaxChunks;
+                }
+
+                RelightPlan plan = await Task.Run(
+                    () => RelightOperation.BuildPlan(worldPath, span, SunLevel, limit), ct);
+                string preview = PlanPreviewFormatter.FormatRelight(plan);
+                if (!plan.Ok)
+                    return PreparedOperation.Fail(selectedOperation, OperationTitle,
+                        string.Join("; ", plan.Errors), plan.Warnings);
+                if (plan.Overwrite.Count == 0)
+                    return PreparedOperation.WithNotice(selectedOperation, OperationTitle,
+                        "Нет существующих чанков для освещения.", preview);
+
+                string limitLine = plan.Limited
+                    ? $"\nЛимит: первые {plan.Processed} из {plan.Planned} (limit={plan.Limit})."
+                    : string.Empty;
+                bool confirmed = await dialogs.ConfirmAsync(
+                    "Освещение",
+                    $"ОСВЕТИТЬ?\nВоздух->{SunLevel}, Вода->0, Блоки->{SunLevel}\nID не меняются!"
+                    + $"\n\nПерезаписать: {plan.Overwrite.Count}, пропустить: {plan.Skip.Count}" + limitLine,
+                    ct, "Осветить");
+                if (!confirmed)
+                    return PreparedOperation.WithNotice(selectedOperation, OperationTitle,
+                        "Операция отменена пользователем.", preview);
+
+                OperationPlan operation = RelightOperation.BuildOperation(worldPath, span, SunLevel, plan);
+                return new PreparedOperation(selectedOperation, OperationTitle, operation, null, null, null, null,
+                    preview, Math.Max(1, plan.Overwrite.Count), new List<string>(),
+                    new List<string>(plan.Warnings), null)
+                { RelightPreview = plan };
+            }
             default:
                 return PreparedOperation.Fail(selectedOperation, OperationTitle, "Неизвестная операция.");
         }
@@ -1056,10 +1128,30 @@ public sealed class HomeViewModel : ViewModelBase
                     files.ToList(), warnings, result.Errors,
                     result.Result?.BackupPath ?? string.Empty, result.Result?.OpId ?? result.TempArchivePath);
             }
+            case OperationType.Relight:
+            {
+                OperationResult result = services.Runner.Run(prepared.Plan!, options);
+                return BuildRelightReport(prepared.RelightPreview!, result);
+            }
             default:
                 return new OperationReportUi(OperationTitle, "error", "Неизвестная операция",
                     Array.Empty<string>(), Array.Empty<string>(), new[] { "Неизвестная операция." }, string.Empty, string.Empty);
         }
+    }
+
+    private OperationReportUi BuildRelightReport(RelightPlan plan, OperationResult result)
+    {
+        var warnings = new List<string>(result.Warnings)
+        {
+            plan.Limited
+                ? $"Лимит: limited=true, limit={plan.Limit}, planned={plan.Planned}, processed={plan.Processed}"
+                : $"Лимит: limited=false, planned={plan.Planned}, processed={plan.Processed}"
+        };
+        string description =
+            $"Перезаписано: {plan.Overwrite.Count}, пропущено: {plan.Skip.Count}. "
+            + $"Записано: {result.Written}, ошибок: {result.Failed}, отменено: {result.Cancelled}.";
+        return new OperationReportUi("Освещение", result.Status, description,
+            plan.Overwrite, warnings, result.Errors, result.BackupPath, result.OpId);
     }
 
     private void StartProgress(int total)
@@ -1107,9 +1199,20 @@ public sealed class HomeViewModel : ViewModelBase
         public CutMode CutMode { get; init; } = CutMode.Delete;
         public BsBuildConflictOptions? ConflictOptions { get; init; }
 
+        /// <summary>План освещения для отчёта (relight).</summary>
+        public RelightPlan? RelightPreview { get; init; }
+
+        /// <summary>Сообщение вместо запуска: отмена, «нечего делать».</summary>
+        public string? Notice { get; init; }
+
         public static PreparedOperation Fail(OperationType type, string title, string error,
             IEnumerable<string>? warnings = null) =>
             new(type, title, null, null, null, null, null, error, 1, new[] { error },
                 warnings?.ToArray() ?? Array.Empty<string>(), null);
+
+        public static PreparedOperation WithNotice(OperationType type, string title, string message,
+            string? preview = null) =>
+            new(type, title, null, null, null, null, null, preview ?? message, 1, Array.Empty<string>(),
+                Array.Empty<string>(), null) { Notice = message };
     }
 }

@@ -149,6 +149,8 @@ public sealed class WorldPickerViewModel : ViewModelBase, IChunkRangeEditor
             OnPropertyChanged(nameof(IsFillOrCut));
             OnPropertyChanged(nameof(IsCut));
             OnPropertyChanged(nameof(IsAirCut));
+            OnPropertyChanged(nameof(IsRelight));
+            OnPropertyChanged(nameof(ShowSunLevel));
             OnPropertyChanged(nameof(HasContainers));
             OnPropertyChanged(nameof(ShowExportFile));
         }
@@ -156,9 +158,13 @@ public sealed class WorldPickerViewModel : ViewModelBase, IChunkRangeEditor
 
     public bool IsFillOrCut => SelectedOperation is OperationKind.Fill or OperationKind.Cut;
     public bool IsCut => SelectedOperation == OperationKind.Cut;
+    public bool IsRelight => SelectedOperation == OperationKind.Relight;
+    public bool ShowSunLevel => IsRelight;
     public bool IsAirCut => home.IsAirCut;
     public bool HasContainers => SelectedOperation is OperationKind.Cut or OperationKind.Export or OperationKind.Copy;
     public bool ShowExportFile => SelectedOperation is OperationKind.Export or OperationKind.Cut;
+
+    public int SunLevel { get => home.SunLevel; set => home.SunLevel = value; }
 
     public CutMode SelectedCutMode
     {
@@ -307,6 +313,8 @@ public sealed class WorldPickerViewModel : ViewModelBase, IChunkRangeEditor
             OnPropertyChanged(nameof(IsFillOrCut));
             OnPropertyChanged(nameof(IsCut));
             OnPropertyChanged(nameof(IsAirCut));
+            OnPropertyChanged(nameof(IsRelight));
+            OnPropertyChanged(nameof(ShowSunLevel));
             OnPropertyChanged(nameof(HasContainers));
             OnPropertyChanged(nameof(ShowExportFile));
         }
@@ -830,6 +838,7 @@ public sealed class WorldPickerViewModel : ViewModelBase, IChunkRangeEditor
         OperationType.Import => OperationKind.Import,
         OperationType.Cut => OperationKind.Cut,
         OperationType.Copy => OperationKind.Copy,
+        OperationType.Relight => OperationKind.Relight,
         OperationType.Fill => OperationKind.Fill,
         _ => OperationKind.Fill
     };
@@ -840,6 +849,7 @@ public sealed class WorldPickerViewModel : ViewModelBase, IChunkRangeEditor
         OperationKind.Import => OperationType.Import,
         OperationKind.Cut => OperationType.Cut,
         OperationKind.Copy => OperationType.Copy,
+        OperationKind.Relight => OperationType.Relight,
         _ => OperationType.Fill
     };
 }

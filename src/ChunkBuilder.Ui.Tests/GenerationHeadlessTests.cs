@@ -220,22 +220,6 @@ public class GenerationHeadlessTests
     }
 
     [AvaloniaFact]
-    public async Task RelightPlan_SkipsMissingChunks()
-    {
-        using var f = new Fixture();
-        f.SetRange(0, 0, 0, 32, 0, 0); // 2 чанка
-        ChunkFiles.WriteFilled(f.World, 0, 0, 0, WorldGenerator.Stone, 0);
-
-        await f.Vm.BuildRelightPlanAsync();
-
-        RelightPlan plan = f.Vm.LastRelightPlan!;
-        Assert.Single(plan.Overwrite);
-        Assert.Single(plan.Skip);
-        Assert.Contains("Перезаписать: 1", f.Vm.PlanText);
-        Assert.Contains("Пропустить: 1", f.Vm.PlanText);
-    }
-
-    [AvaloniaFact]
     public void ShellStartup_WithLastWorldInSettings_DoesNotCrash()
     {
         using var f = new Fixture();

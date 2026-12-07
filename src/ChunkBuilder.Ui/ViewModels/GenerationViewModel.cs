@@ -56,7 +56,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     private int progressTotal;
     private double progressPercent;
     private GeneratePlan? lastPlan;
-    private RelightPlan? lastRelightPlan;
     private GenerationRequest? lastRequest;
     private OperationReportUi? lastReport;
 
@@ -84,10 +83,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
                 SelectedPreset = preset;
         });
         BuildPlanCommand = new AsyncRelayCommand(BuildPlanAsync, () => CanBuildPlan);
-        BuildRelightPlanCommand = new AsyncRelayCommand(BuildRelightPlanAsync, () => CanBuildPlan);
         RunCommand = new AsyncRelayCommand(RunAsync, () => CanRun);
         RebuildWithLightCommand = new AsyncRelayCommand(RebuildWithLightAsync, () => CanRun);
-        RelightCommand = new AsyncRelayCommand(RelightAsync, () => CanRun);
         CancelCommand = new RelayCommand(() => runCts?.Cancel(), () => IsBusy);
         RefreshPreviewCommand = new RelayCommand(() => SchedulePreview(immediate: true));
         Show2DCommand = new RelayCommand(() => Preview3D = false);
@@ -438,12 +435,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         private set => SetProperty(ref lastPlan, value);
     }
 
-    public RelightPlan? LastRelightPlan
-    {
-        get => lastRelightPlan;
-        private set => SetProperty(ref lastRelightPlan, value);
-    }
-
     public GenerationRequest? LastRequest
     {
         get => lastRequest;
@@ -529,38 +520,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
     }
 
-    public async Task BuildRelightPlanAsync()
-    {
-        if (!HasWorld)
-        {
-            StatusText = "Выберите папку мира.";
-            return;
-        }
-
-        try
-        {
-            StatusText = "Построение плана освещения…";
-            ChunkSpan span = home.CurrentSpan;
-            (bool proceed, long? limit) = await ResolveLimitAsync(span.Count, CancellationToken.None);
-            if (!proceed)
-            {
-                StatusText = "План не построен: выбор лимита отменён.";
-                return;
-            }
-
-            RelightPlan plan = await Task.Run(
-                () => RelightOperation.BuildPlan(home.WorldPath, span, SunLevel, limit));
-            LastRelightPlan = plan;
-            PlanText = FormatRelightPlan(plan);
-            StatusText = plan.Ok ? "План освещения готов." : "План освещения содержит ошибки.";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-                                      or InvalidOperationException or ArgumentException)
-        {
-            StatusText = "Ошибка построения плана: " + ex.Message;
-        }
-    }
-
     public static string FormatGeneratePlan(GeneratePlan plan)
     {
         var sb = new StringBuilder();
@@ -573,22 +532,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         sb.AppendLine("Создать: " + plan.Create.Count.ToString(CultureInfo.InvariantCulture));
         sb.AppendLine("Перезаписать: " + plan.Overwrite.Count.ToString(CultureInfo.InvariantCulture));
         sb.AppendLine("Удалить: " + plan.Delete.Count.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine("Пропустить: " + plan.Skip.Count.ToString(CultureInfo.InvariantCulture));
-        AppendList(sb, "Предупреждения", plan.Warnings);
-        AppendList(sb, "Ошибки", plan.Errors);
-        return sb.ToString().TrimEnd();
-    }
-
-    public static string FormatRelightPlan(RelightPlan plan)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("Освещение: sun=" + plan.Sun.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine("Чанков в диапазоне: " + plan.Planned.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine("К обработке: " + plan.Processed.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine(plan.Limited
-            ? $"Лимит: limited=true, limit={plan.Limit}, planned={plan.Planned}, processed={plan.Processed}"
-            : $"Лимит: limited=false, planned={plan.Planned}, processed={plan.Processed}");
-        sb.AppendLine("Перезаписать: " + plan.Overwrite.Count.ToString(CultureInfo.InvariantCulture));
         sb.AppendLine("Пропустить: " + plan.Skip.Count.ToString(CultureInfo.InvariantCulture));
         AppendList(sb, "Предупреждения", plan.Warnings);
         AppendList(sb, "Ошибки", plan.Errors);
@@ -633,10 +576,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             OnPropertyChanged(nameof(CanBuildPlan));
             OnPropertyChanged(nameof(CanRun));
             BuildPlanCommand.NotifyCanExecuteChanged();
-            BuildRelightPlanCommand.NotifyCanExecuteChanged();
             RunCommand.NotifyCanExecuteChanged();
             RebuildWithLightCommand.NotifyCanExecuteChanged();
-            RelightCommand.NotifyCanExecuteChanged();
             ((RelayCommand)CancelCommand).NotifyCanExecuteChanged();
         }
     }
@@ -792,87 +733,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
     }
 
-    public async Task RelightAsync()
-    {
-        if (!HasWorld || IsBusy)
-            return;
-
-        runCts?.Dispose();
-        runCts = new CancellationTokenSource();
-        CancellationToken ct = runCts.Token;
-        try
-        {
-            IsBusy = true;
-            StatusText = "Построение плана освещения…";
-            ChunkSpan span = home.CurrentSpan;
-            (bool proceed, long? limit) = await ResolveLimitAsync(span.Count, ct);
-            if (!proceed)
-            {
-                StatusText = "Операция отменена.";
-                return;
-            }
-
-            RelightPlan plan = await Task.Run(
-                () => RelightOperation.BuildPlan(home.WorldPath, span, SunLevel, limit), ct);
-            LastRelightPlan = plan;
-            PlanText = FormatRelightPlan(plan);
-
-            if (!plan.Ok)
-            {
-                StatusText = "План освещения содержит ошибки: операция не запущена.";
-                return;
-            }
-
-            if (plan.Overwrite.Count == 0)
-            {
-                StatusText = "Нет существующих чанков для освещения.";
-                return;
-            }
-
-            bool confirmed = await dialogs.ConfirmAsync(
-                "Освещение",
-                $"ОСВЕТИТЬ?\nВоздух->{SunLevel}, Вода->0, Блоки->{SunLevel}\nID не меняются!"
-                + $"\n\nПерезаписать: {plan.Overwrite.Count}, пропустить: {plan.Skip.Count}"
-                + (plan.Limited ? $"\nЛимит: первые {plan.Processed} из {plan.Planned} (limit={plan.Limit})." : string.Empty),
-                ct, "Осветить");
-            if (!confirmed)
-            {
-                StatusText = "Операция отменена пользователем.";
-                return;
-            }
-
-            StartProgress(Math.Max(1, plan.Overwrite.Count));
-            OperationPlan operation = RelightOperation.BuildOperation(home.WorldPath, span, SunLevel, plan);
-            var progress = new Progress<OperationProgress>(ReportProgress);
-            OperationResult result = await Task.Run(() => services.Runner.Run(operation, new OperationOptions
-            {
-                CancellationToken = ct,
-                Progress = progress,
-                ContinueOnError = true
-            }), ct);
-
-            LastReport = BuildRelightReport(plan, result);
-            StatusText = "Освещение: " + result.Status;
-            FinishProgress();
-            await dialogs.ShowReportAsync(LastReport, CancellationToken.None);
-        }
-        catch (OperationCanceledException)
-        {
-            StatusText = "Операция отменена.";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-                                      or InvalidOperationException or ArgumentException)
-        {
-            StatusText = "Ошибка: " + ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-            runCts?.Dispose();
-            runCts = null;
-        }
-    }
-
     private OperationReportUi BuildGenerateReport(GeneratePlan plan, OperationResult result)
     {
         var warnings = new List<string>(result.Warnings)
@@ -889,21 +749,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             + $"ошибок: {result.Failed}, отменено: {result.Cancelled}.";
         return new OperationReportUi("Генерация", result.Status, description, files,
             warnings, result.Errors, result.BackupPath, result.OpId);
-    }
-
-    private OperationReportUi BuildRelightReport(RelightPlan plan, OperationResult result)
-    {
-        var warnings = new List<string>(result.Warnings)
-        {
-            plan.Limited
-                ? $"Лимит: limited=true, limit={plan.Limit}, planned={plan.Planned}, processed={plan.Processed}"
-                : $"Лимит: limited=false, planned={plan.Planned}, processed={plan.Processed}"
-        };
-        string description =
-            $"Перезаписано: {plan.Overwrite.Count}, пропущено: {plan.Skip.Count}. "
-            + $"Записано: {result.Written}, ошибок: {result.Failed}, отменено: {result.Cancelled}.";
-        return new OperationReportUi("Освещение", result.Status, description,
-            plan.Overwrite, warnings, result.Errors, result.BackupPath, result.OpId);
     }
 
     private void StartProgress(int total)
@@ -934,10 +779,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     public ICommand SelectModeCommand { get; }
     public ICommand SelectPresetCommand { get; }
     public AsyncRelayCommand BuildPlanCommand { get; }
-    public AsyncRelayCommand BuildRelightPlanCommand { get; }
     public AsyncRelayCommand RunCommand { get; }
     public AsyncRelayCommand RebuildWithLightCommand { get; }
-    public AsyncRelayCommand RelightCommand { get; }
     public ICommand CancelCommand { get; }
     public ICommand RefreshPreviewCommand { get; }
     public ICommand Show2DCommand { get; }
