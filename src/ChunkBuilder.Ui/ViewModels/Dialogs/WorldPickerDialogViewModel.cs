@@ -27,6 +27,10 @@ public sealed class WorldPickerDialogViewModel : ViewModelBase
 
     public string Title { get; }
     public bool ShowFolderPicker { get; }
+    public bool IsAndroid => OperatingSystem.IsAndroid();
+    public string FolderHint => IsAndroid
+        ? "На Android выбранная папка копируется во внутреннее хранилище приложения: системный диалог не отдаёт прямой путь."
+        : string.Empty;
     public ObservableCollection<RecentWorldRow> RecentWorlds { get; } = new();
     public ICommand SelectCommand { get; }
     public ICommand PickFolderCommand { get; }

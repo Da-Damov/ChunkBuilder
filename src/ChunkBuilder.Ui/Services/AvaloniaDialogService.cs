@@ -61,7 +61,9 @@ public sealed class AvaloniaDialogService : IDialogService
         vm.Cancelled += () => result.TrySetResult(null);
         vm.FolderPickRequested += async () =>
         {
-            string? path = await PickFolderAsync(title, ct);
+            // На Android SAF не отдаёт локальный путь папки мира: дерево копируется
+            // во внутреннее хранилище приложения через IStorageFolder/IStorageFile.
+            string? path = await ImportWorldFolderAsync(title, ct);
             if (path is not null) result.TrySetResult(path);
         };
 

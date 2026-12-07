@@ -28,6 +28,9 @@
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
+        <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding FolderHint}"
+                   IsVisible="{Binding IsAndroid}" />
+
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
             <Button Content="Отмена" Command="{Binding CancelCommand}" />
             <Button Classes="primary" Content="Выбрать папку…" IsVisible="{Binding ShowFolderPicker}"
