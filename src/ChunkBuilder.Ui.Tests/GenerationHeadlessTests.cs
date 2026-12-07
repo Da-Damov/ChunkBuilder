@@ -90,7 +90,7 @@ public class GenerationHeadlessTests
         Assert.True(f.Vm.ShowAmplitude);
         Assert.True(f.Vm.ShowWaterfalls);
         Assert.False(f.Vm.ShowFlatHeight);
-        Assert.Equal(GenerationPresets.All.Length, f.Vm.Presets.Count);
+        Assert.Equal(TerrainPresets.All.Length, f.Vm.Presets.Count);
 
         f.Vm.SelectedMode = GenerationMode.Fields;
         Assert.False(f.Vm.ShowPresets);
@@ -120,7 +120,7 @@ public class GenerationHeadlessTests
         f.Vm.SelectedMode = GenerationMode.Beautiful;
         f.Vm.Seed = 777;
 
-        GenerationPreset preset = GenerationPresets.Find("Острова")!;
+        TerrainPreset preset = TerrainPresets.Find("Острова")!;
         f.Vm.SelectedPreset = preset;
         GenerationRequest request = f.Vm.BuildRequest();
 

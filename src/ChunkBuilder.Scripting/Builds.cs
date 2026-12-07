@@ -215,3 +215,26 @@ public sealed class BuildValue : ICubicObject
                 name + ": именованные аргументы не поддерживаются.");
     }
 }
+
+/// <summary>Loads a .bsbuild for scripts, keeping every path inside the scripts root.</summary>
+internal static class BuildFiles
+{
+    public static BuildValue Load(string scriptRoot, string path)
+    {
+        string root = Path.GetFullPath(scriptRoot);
+        string full = Path.GetFullPath(Path.Combine(root, (path ?? "").Replace('\\', '/')));
+        if (!PresetPaths.IsInside(root, full))
+            throw new ScriptRuntimeException(ScriptDiagnosticCodes.InvalidBuild, "", SourceSpan.At(1, 1),
+                "Постройка вне корня скриптов: " + path + ".");
+
+        if (!File.Exists(full))
+            throw new ScriptRuntimeException(ScriptDiagnosticCodes.InvalidBuild, "", SourceSpan.At(1, 1),
+                "Файл постройки не найден: " + path + ".");
+
+        BsBuildReadResult read = BsBuildReader.Read(full);
+        if (!read.Ok || read.Archive == null)
+            throw new ScriptRuntimeException(ScriptDiagnosticCodes.InvalidBuild, "", SourceSpan.At(1, 1),
+                "Постройка не прошла валидацию: " + string.Join("; ", read.Errors));
+        return new BuildValue(read.Archive);
+    }
+}

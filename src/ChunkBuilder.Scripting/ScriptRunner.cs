@@ -278,26 +278,7 @@ public sealed class ScriptRunner
         plan.Files.Add(new OperationFile("Sign", exists ? PlanAction.Overwrite : PlanAction.Create, () => bytes));
     }
 
-    object? CreateBuild(string path)
-    {
-        string root = Path.GetFullPath(options.ScriptRoot);
-        string full = Path.GetFullPath(Path.Combine(root, (path ?? "").Replace('\\', '/')));
-        string normalizedRoot = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (!string.Equals(full, normalizedRoot, StringComparison.Ordinal)
-            && !full.StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            throw new ScriptRuntimeException(ScriptDiagnosticCodes.InvalidBuild, "", SourceSpan.At(1, 1),
-                "Постройка вне корня скриптов: " + path + ".");
-
-        if (!File.Exists(full))
-            throw new ScriptRuntimeException(ScriptDiagnosticCodes.InvalidBuild, "", SourceSpan.At(1, 1),
-                "Файл постройки не найден: " + path + ".");
-
-        BsBuildReadResult read = BsBuildReader.Read(full);
-        if (!read.Ok || read.Archive == null)
-            throw new ScriptRuntimeException(ScriptDiagnosticCodes.InvalidBuild, "", SourceSpan.At(1, 1),
-                "Постройка не прошла валидацию: " + string.Join("; ", read.Errors));
-        return new BuildValue(read.Archive);
-    }
+    object? CreateBuild(string path) => BuildFiles.Load(options.ScriptRoot, path);
 
     OperationResult Compose(string status) => new(lastOpId, status, lastBackup, errors, warnings)
     {

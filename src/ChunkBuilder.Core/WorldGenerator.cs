@@ -85,7 +85,7 @@ public sealed class GenerationRequest
 }
 
 /// <summary>Data of one "Красивый мир" preset, copied verbatim from the old MainForm buttons.</summary>
-public sealed record GenerationPreset(
+public sealed record TerrainPreset(
     string Name,
     int BaseHeight,
     int Amplitude,
@@ -97,32 +97,32 @@ public sealed record GenerationPreset(
     int GoldPercent,
     int RiverDepth);
 
-public static class GenerationPresets
+public static class TerrainPresets
 {
-    public static readonly GenerationPreset SnowyMountains = new("Снежные горы", 30, 55, 0.04, 10, 0, 1, 1, 1, 5);
-    public static readonly GenerationPreset Standard = new("Стандарт", 20, 15, 0.05, 8, 0, 30, 20, 10, 5);
-    public static readonly GenerationPreset Islands = new("Острова", 5, 20, 0.04, 8, 15, 5, 5, 3, 4);
-    public static readonly GenerationPreset Fields = new("Поля", 10, 2, 0.1, 4, 0, 30, 20, 10, 3);
+    public static readonly TerrainPreset SnowyMountains = new("Снежные горы", 30, 55, 0.04, 10, 0, 1, 1, 1, 5);
+    public static readonly TerrainPreset Standard = new("Стандарт", 20, 15, 0.05, 8, 0, 30, 20, 10, 5);
+    public static readonly TerrainPreset Islands = new("Острова", 5, 20, 0.04, 8, 15, 5, 5, 3, 4);
+    public static readonly TerrainPreset Fields = new("Поля", 10, 2, 0.1, 4, 0, 30, 20, 10, 3);
 
-    public static readonly GenerationPreset[] All = { SnowyMountains, Standard, Islands, Fields };
+    public static readonly TerrainPreset[] All = { SnowyMountains, Standard, Islands, Fields };
 
     /// <summary>Defaults of the old tabs: terrain/fields = "Стандарт", beautiful = "Снежные горы".</summary>
-    public static GenerationPreset DefaultFor(GenerationMode mode)
+    public static TerrainPreset DefaultFor(GenerationMode mode)
         => mode == GenerationMode.Beautiful ? SnowyMountains : Standard;
 
     /// <summary>Exact name first, then a case-insensitive match; null when unknown.</summary>
-    public static GenerationPreset? Find(string? name)
+    public static TerrainPreset? Find(string? name)
     {
         if (string.IsNullOrWhiteSpace(name))
             return null;
         string trimmed = name.Trim();
-        foreach (GenerationPreset preset in All)
+        foreach (TerrainPreset preset in All)
         {
             if (string.Equals(preset.Name, trimmed, StringComparison.Ordinal))
                 return preset;
         }
 
-        foreach (GenerationPreset preset in All)
+        foreach (TerrainPreset preset in All)
         {
             if (string.Equals(preset.Name, trimmed, StringComparison.OrdinalIgnoreCase))
                 return preset;
@@ -135,15 +135,15 @@ public static class GenerationPresets
 }
 
 /// <summary>
-/// Short alias of <see cref="GenerationPresets"/> for the UI service contract
-/// (ui-contracts: IReadOnlyList&lt;GenerationPreset&gt; Presets). UI must not hardcode values.
+/// Short alias of <see cref="TerrainPresets"/> for the UI service contract
+/// (ui-contracts: IReadOnlyList&lt;TerrainPreset&gt; Presets). UI must not hardcode values.
 /// </summary>
 public static class Presets
 {
-    public static IReadOnlyList<GenerationPreset> All => GenerationPresets.All;
-    public static GenerationPreset DefaultFor(GenerationMode mode) => GenerationPresets.DefaultFor(mode);
-    public static GenerationPreset? Find(string? name) => GenerationPresets.Find(name);
-    public static string Names => GenerationPresets.Names;
+    public static IReadOnlyList<TerrainPreset> All => TerrainPresets.All;
+    public static TerrainPreset DefaultFor(GenerationMode mode) => TerrainPresets.DefaultFor(mode);
+    public static TerrainPreset? Find(string? name) => TerrainPresets.Find(name);
+    public static string Names => TerrainPresets.Names;
 }
 
 /// <summary>

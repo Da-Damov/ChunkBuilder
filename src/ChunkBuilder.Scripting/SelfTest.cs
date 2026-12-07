@@ -36,6 +36,18 @@ public static partial class ScriptSelfTest
         if (operation != "ok")
             return operation;
 
+        string presetModel = CheckPresetModel();
+        if (presetModel != "ok")
+            return presetModel;
+
+        string presetCatalog = CheckPresetCatalog();
+        if (presetCatalog != "ok")
+            return presetCatalog;
+
+        string presetRun = CheckPresetRun();
+        if (presetRun != "ok")
+            return presetRun;
+
         using TestWorld root = TestWorld.Create("cubic", seed: null);
 
         ScriptCompileResult empty = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });

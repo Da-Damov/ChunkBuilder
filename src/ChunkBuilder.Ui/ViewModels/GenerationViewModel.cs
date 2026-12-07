@@ -27,7 +27,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     private LimitChoice? limitDecision;
 
     private GenerationMode selectedMode = GenerationMode.Terrain;
-    private GenerationPreset? selectedPreset;
+    private TerrainPreset? selectedPreset;
     private int seed;
     private int baseHeight;
     private int amplitude;
@@ -66,8 +66,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         this.dialogs = dialogs;
         Scripts = new ScriptsViewModel(home, services, dialogs);
 
-        ApplyPresetValues(GenerationPresets.DefaultFor(GenerationMode.Terrain));
-        selectedPreset = GenerationPresets.DefaultFor(GenerationMode.Terrain);
+        ApplyPresetValues(TerrainPresets.DefaultFor(GenerationMode.Terrain));
+        selectedPreset = TerrainPresets.DefaultFor(GenerationMode.Terrain);
         seed = defaults.Seed;
         sunLevel = defaults.SunLevel;
         waterfalls = defaults.Waterfalls;
@@ -77,7 +77,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             if (mode is GenerationMode value)
                 SelectedMode = value;
         });
-        SelectPresetCommand = new RelayCommand<GenerationPreset?>(preset =>
+        SelectPresetCommand = new RelayCommand<TerrainPreset?>(preset =>
         {
             if (preset is not null)
                 SelectedPreset = preset;
@@ -123,9 +123,9 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
     }
 
-    public IReadOnlyList<GenerationPreset> Presets => GenerationPresets.All;
+    public IReadOnlyList<TerrainPreset> Presets => TerrainPresets.All;
 
-    public GenerationPreset? SelectedPreset
+    public TerrainPreset? SelectedPreset
     {
         get => selectedPreset;
         set
@@ -223,7 +223,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             SchedulePreview();
     }
 
-    private void ApplyPresetValues(GenerationPreset preset)
+    private void ApplyPresetValues(TerrainPreset preset)
     {
         BaseHeight = preset.BaseHeight;
         Amplitude = preset.Amplitude;

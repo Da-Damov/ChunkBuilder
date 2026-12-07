@@ -6,6 +6,12 @@ public sealed class ScriptCompileOptions
     public string ScriptRoot { get; init; } = "";
     public string? EntryFile { get; init; }
     public string? RecipePath { get; init; }
+
+    /// <summary>Ready recipe AST instead of a recipe file. Mutually exclusive with <see cref="RecipePath"/>.</summary>
+    public Recipe? Recipe { get; init; }
+
+    /// <summary>Extra modules (module path → source), for generated preset wrappers.</summary>
+    public IReadOnlyDictionary<string, string>? ExtraModules { get; init; }
 }
 
 /// <summary>Compiled, resolved program ready for the runner (contract from host-api.md).</summary>
@@ -45,6 +51,13 @@ public static class ScriptCompiler
         string root = options.ScriptRoot ?? "";
         string? entry = string.IsNullOrWhiteSpace(options.EntryFile) ? null : options.EntryFile;
 
+        if (options.Recipe != null && !string.IsNullOrWhiteSpace(options.RecipePath))
+        {
+            diagnostics.Add(Error(options.ScriptRoot, PresetDiagnosticCodes.RecipeConflict,
+                "Рецепт задан и файлом, и готовым AST: выберите что-то одно."));
+            return new ScriptCompileResult { Diagnostics = diagnostics };
+        }
+
         if (entry != null)
         {
             if (!File.Exists(entry))
@@ -58,15 +71,16 @@ public static class ScriptCompiler
         }
 
         string? recipePath = null;
-        if (diagnostics.Count == 0)
+        if (diagnostics.Count == 0 && options.Recipe == null)
         {
             recipePath = ResolveRecipePath(root, options.RecipePath, diagnostics);
         }
 
+        bool hasExtraModules = options.ExtraModules is { Count: > 0 };
         List<string> files = diagnostics.Count == 0
             ? FindScripts(root, entry, recipePath)
             : new List<string>();
-        if (diagnostics.Count == 0 && files.Count == 0)
+        if (diagnostics.Count == 0 && files.Count == 0 && !hasExtraModules)
             diagnostics.Add(Error(root, ScriptDiagnosticCodes.ScriptsNotFound, "Скрипты не найдены: в папке нет файлов .cubic."));
 
         var modules = new Dictionary<string, Module>(StringComparer.Ordinal);
@@ -103,8 +117,49 @@ public static class ScriptCompiler
             modules[ModulePath(root, file)] = module;
         }
 
-        Recipe? recipe = null;
-        if (recipePath != null)
+        if (options.ExtraModules != null)
+        {
+            foreach (KeyValuePair<string, string> pair in options.ExtraModules
+                         .OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                string id = NormalizeModuleId(pair.Key);
+                if (id.Length == 0)
+                {
+                    diagnostics.Add(Error(pair.Key, PresetDiagnosticCodes.PathInvalid,
+                        "Пустой путь модуля: «" + pair.Key + "»."));
+                    continue;
+                }
+
+                if (modules.ContainsKey(id))
+                {
+                    diagnostics.Add(Error(pair.Key, PresetDiagnosticCodes.ModuleDuplicate,
+                        "Модуль уже существует: " + id + "."));
+                    continue;
+                }
+
+                string source = pair.Value ?? "";
+                var lexer = new Lexer(id, source);
+                IReadOnlyList<Token> tokens = lexer.Tokenize();
+                if (lexer.Diagnostics.Count > 0)
+                {
+                    diagnostics.AddRange(lexer.Diagnostics);
+                    continue;
+                }
+
+                var parser = new Parser(id, tokens);
+                Module module = parser.ParseModule();
+                if (parser.Diagnostics.Count > 0)
+                {
+                    diagnostics.AddRange(parser.Diagnostics);
+                    continue;
+                }
+
+                modules[id] = module;
+            }
+        }
+
+        Recipe? recipe = options.Recipe;
+        if (recipe == null && recipePath != null)
         {
             try
             {
@@ -209,6 +264,18 @@ public static class ScriptCompiler
         if (relative.EndsWith(".cubic", StringComparison.OrdinalIgnoreCase))
             relative = relative[..^".cubic".Length];
         return relative;
+    }
+
+    /// <summary>Normalises an extra module key to the ModulePath form: '/', no "./" and no .cubic.</summary>
+    internal static string NormalizeModuleId(string? key)
+    {
+        string id = (key ?? "").Trim().Replace('\\', '/');
+        while (id.StartsWith("./", StringComparison.Ordinal))
+            id = id[2..];
+        id = id.TrimStart('/');
+        if (id.EndsWith(".cubic", StringComparison.OrdinalIgnoreCase))
+            id = id[..^".cubic".Length];
+        return id;
     }
 
     internal static ScriptDiagnostic Error(string file, string code, string message) =>

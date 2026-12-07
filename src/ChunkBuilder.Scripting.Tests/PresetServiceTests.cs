@@ -1,0 +1,175 @@
+using ChunkBuilder;
+using ChunkBuilder.Scripting;
+using Xunit;
+
+namespace ChunkBuilder.Scripting.Tests;
+
+public class PresetServiceTests
+{
+    static PresetManifest NewManifest(string id, string name) => new()
+    {
+        SchemaVersion = 1,
+        Id = id,
+        Name = name,
+        Runtime = PresetRuntime.Scripts,
+        Layers = new List<PresetLayer>()
+    };
+
+    [Fact]
+    public void Save_WritesToTheUserRoot()
+    {
+        using var fixture = new PresetFixture();
+        PresetManifest manifest = NewManifest("saved", "Сохранённый");
+
+        PresetSaveResult result = fixture.Service.Save(manifest);
+
+        Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
+        Assert.Equal(Path.Combine(fixture.Paths.UserRoot, "saved"), result.FolderPath);
+        Assert.True(File.Exists(Path.Combine(result.FolderPath, PresetJson.FileName)));
+        PresetLoadResult reloaded = fixture.Service.Load(result.FolderPath);
+        Assert.Equal("saved", reloaded.Manifest!.Id);
+        Assert.Equal("Сохранённый", reloaded.Manifest.Name);
+        Assert.Equal(PresetSource.User, reloaded.Entry.Source);
+    }
+
+    [Fact]
+    public void Save_RejectsFolderNamesWithSeparators()
+    {
+        using var fixture = new PresetFixture();
+
+        PresetSaveResult result = fixture.Service.Save(NewManifest("saved", "С"), "a/b");
+
+        Assert.False(result.Ok);
+        Assert.Contains(result.Diagnostics, d => d.Code == PresetDiagnosticCodes.PathInvalid);
+    }
+
+    [Fact]
+    public void RoundTrip_PreservesKnownAndUnknownFields()
+    {
+        using var fixture = new PresetFixture();
+        string folder = fixture.WritePreset("surface", PresetTestData.Manifest("surface", "Поверхность",
+            extra: "\"custom\": { \"keep\": [1, 2] }"));
+        PresetLoadResult loaded = fixture.Service.Load(folder);
+        Assert.NotNull(loaded.Manifest);
+
+        PresetSaveResult saved = fixture.Service.Save(loaded.Manifest!, "surface-copy");
+        PresetLoadResult again = fixture.Service.Load(saved.FolderPath);
+
+        Assert.Equal("surface", again.Manifest!.Id);
+        Assert.Equal("Поверхность", again.Manifest.Name);
+        Assert.NotNull(again.Manifest.Extra);
+        Assert.True(again.Manifest.Extra!.ContainsKey("custom"));
+        Assert.Equal(System.Text.Json.JsonValueKind.Object, again.Manifest.Extra["custom"].ValueKind);
+    }
+
+    [Fact]
+    public void Delete_MovesTheFolderToTrash()
+    {
+        using var fixture = new PresetFixture();
+        string folder = fixture.WritePreset("victim");
+        PresetEntry entry = fixture.Service.Load(folder).Entry;
+
+        Assert.True(fixture.Service.Delete(entry, out string error), error);
+
+        Assert.False(Directory.Exists(folder));
+        Assert.True(Directory.Exists(Path.Combine(fixture.Paths.TrashDir, "victim")));
+    }
+
+    [Fact]
+    public void Delete_RefusesBuiltInPresets()
+    {
+        using var fixture = new PresetFixture();
+        string folder = Path.Combine(fixture.BuiltInRoot, "surface");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName), PresetTestData.Manifest("surface"));
+        PresetEntry entry = PresetCatalog.LoadFolder(folder, PresetSource.BuiltIn).Entry;
+
+        Assert.False(fixture.Service.Delete(entry, out string error));
+
+        Assert.Contains("Встроенный", error, StringComparison.Ordinal);
+        Assert.True(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public void Duplicate_CopiesFilesAndUpdatesId()
+    {
+        using var fixture = new PresetFixture();
+        string folder = fixture.WritePreset("original", PresetTestData.Manifest("original", "Оригинал"));
+        PresetEntry entry = fixture.Service.Load(folder).Entry;
+
+        PresetEntry? copy = fixture.Service.Duplicate(entry, "copy", "Копия", out IReadOnlyList<PresetDiagnostic> diagnostics);
+
+        Assert.NotNull(copy);
+        Assert.Empty(diagnostics);
+        Assert.Equal("copy", copy!.Id);
+        Assert.Equal("Копия", copy.Name);
+        Assert.True(File.Exists(Path.Combine(copy.FolderPath, "scripts", "генераторы.cubic")));
+        PresetLoadResult reloaded = fixture.Service.Load(copy.FolderPath);
+        Assert.Equal("copy", reloaded.Manifest!.Id);
+        Assert.Equal("Копия", reloaded.Manifest.Name);
+    }
+
+    [Fact]
+    public void Duplicate_RejectsExistingTarget()
+    {
+        using var fixture = new PresetFixture();
+        string folder = fixture.WritePreset("original");
+        fixture.WritePreset("copy");
+        PresetEntry entry = fixture.Service.Load(folder).Entry;
+
+        Assert.Null(fixture.Service.Duplicate(entry, "copy", "Копия", out IReadOnlyList<PresetDiagnostic> diagnostics));
+
+        Assert.Contains(diagnostics, d => d.Code == PresetDiagnosticCodes.IdDuplicate);
+    }
+
+    [Fact]
+    public void ReadWriteScript_UsesTheUserRoot()
+    {
+        using var fixture = new PresetFixture();
+        string folder = fixture.WritePreset("editable");
+
+        Assert.True(fixture.Service.WriteScript(folder, "scripts/новый.cubic", "@генератор(\"н\")\nфункция н(чанк):\n    вернуть\n",
+            out IReadOnlyList<PresetDiagnostic> writeDiagnostics), string.Join("\n", writeDiagnostics));
+
+        string? text = fixture.Service.ReadScript(folder, "scripts/новый.cubic",
+            out IReadOnlyList<PresetDiagnostic> readDiagnostics);
+        Assert.Empty(readDiagnostics);
+        Assert.Contains("@генератор(\"н\")", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WriteScript_RefusesBuiltInAndEscapes()
+    {
+        using var fixture = new PresetFixture();
+        string folder = Path.Combine(fixture.BuiltInRoot, "surface");
+        Directory.CreateDirectory(Path.Combine(folder, "scripts"));
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName), PresetTestData.Manifest("surface"));
+
+        Assert.False(fixture.Service.WriteScript(folder, "scripts/x.cubic", "функция f(чанк):\n    вернуть\n",
+            out IReadOnlyList<PresetDiagnostic> builtIn));
+        Assert.Contains(builtIn, d => d.Code == PresetDiagnosticCodes.PathInvalid);
+
+        string user = fixture.WritePreset("user");
+        Assert.False(fixture.Service.WriteScript(user, "../escape.cubic", "функция f(чанк):\n    вернуть\n",
+            out IReadOnlyList<PresetDiagnostic> escape));
+        Assert.Contains(escape, d => d.Code == PresetDiagnosticCodes.PathInvalid);
+    }
+
+    [Fact]
+    public void Draft_RoundTrip()
+    {
+        using var fixture = new PresetFixture();
+        Assert.Null(fixture.Service.LoadDraft());
+
+        PresetSaveResult saved = fixture.Service.SaveDraft(NewManifest("draft", "Черновик"));
+
+        Assert.True(File.Exists(Path.Combine(fixture.Paths.DraftDir, PresetJson.FileName)));
+        PresetLoadResult? draft = fixture.Service.LoadDraft();
+        Assert.Equal("draft", draft!.Manifest!.Id);
+        Assert.Equal("Черновик", draft.Manifest.Name);
+        Assert.True(saved.Ok);
+
+        fixture.Service.ClearDraft();
+        Assert.Null(fixture.Service.LoadDraft());
+    }
+}
