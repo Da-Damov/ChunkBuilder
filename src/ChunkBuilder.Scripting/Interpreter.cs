@@ -170,8 +170,14 @@ public sealed class Interpreter
         return ExecuteFunction(function.Declaration, environment, function.Module);
     }
 
-    object? ExecuteFunction(FunctionDecl declaration, ScriptEnvironment environment, string modulePath)
-    {
+    /// <summary>
+    /// Executes a function body in an existing scope. The engine uses this for
+    /// state="run" instances, whose scope must survive between chunks.
+    /// </summary>
+    public object? RunFunctionBody(FunctionDecl declaration, ScriptEnvironment environment, string modulePath)
+        => ExecuteFunction(declaration, environment, modulePath);
+
+    object? ExecuteFunction(FunctionDecl declaration, ScriptEnvironment environment, string modulePath)    {
         if (callDepth >= MaxCallDepth)
             throw Error(ScriptDiagnosticCodes.RecursionLimit, declaration.Span,
                 "Слишком глубокая рекурсия (больше " + MaxCallDepth + " вызовов).");

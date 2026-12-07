@@ -28,6 +28,10 @@ public static partial class ScriptSelfTest
         if (chunkHost != "ok")
             return chunkHost;
 
+        string engine = CheckScriptEngine();
+        if (engine != "ok")
+            return engine;
+
         using TestWorld root = TestWorld.Create("cubic", seed: null);
 
         ScriptCompileResult empty = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });

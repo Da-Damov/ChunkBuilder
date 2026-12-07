@@ -153,6 +153,55 @@ public static class Builtins
                 interpreter.Context.Print(string.Join(" ", args.Select(CubicValue.Display)));
                 return null;
             });
+
+        Add(environment, "случайно", "random",
+            (interpreter, args, _) =>
+            {
+                RequireCount(args, 2, "случайно");
+                return interpreter.Context.NextRandom(
+                    RequireInteger(args[0], "случайно"), RequireInteger(args[1], "случайно"));
+            });
+
+        Add(environment, "шум", "noise",
+            (interpreter, args, _) =>
+            {
+                RequireCount(args, 1, "шум");
+                return interpreter.Context.Noise(1, RequireNumber(args[0], "шум"), 0, 0);
+            });
+
+        Add(environment, "шум2", "noise2",
+            (interpreter, args, _) =>
+            {
+                RequireCount(args, 2, "шум2");
+                return interpreter.Context.Noise(2,
+                    RequireNumber(args[0], "шум2"), RequireNumber(args[1], "шум2"), 0);
+            });
+
+        Add(environment, "шум3", "noise3",
+            (interpreter, args, _) =>
+            {
+                RequireCount(args, 3, "шум3");
+                return interpreter.Context.Noise(3,
+                    RequireNumber(args[0], "шум3"), RequireNumber(args[1], "шум3"),
+                    RequireNumber(args[2], "шум3"));
+            });
+
+        Add(environment, "хеш", "hash",
+            (interpreter, args, _) =>
+            {
+                RequireCount(args, 3, "хеш");
+                return interpreter.Context.Hash(
+                    RequireInteger(args[0], "хеш"), RequireInteger(args[1], "хеш"),
+                    RequireInteger(args[2], "хеш"));
+            });
+
+        Add(environment, "постройка", "build",
+            (interpreter, args, _) =>
+            {
+                RequireCount(args, 1, "постройка");
+                return interpreter.Context.CreateBuild(
+                    args[0] as string ?? throw TypeError("постройка", "строка", args[0]));
+            });
     }
 
     static void Add(ScriptEnvironment environment, string russian, string english,
@@ -174,6 +223,15 @@ public static class Builtins
         if (value is long integer)
             return integer;
         throw TypeError(name, "целое число", value);
+    }
+
+    static double RequireNumber(object? value, string name)
+    {
+        if (value is long integer)
+            return integer;
+        if (value is double real)
+            return real;
+        throw TypeError(name, "число", value);
     }
 
     static object MinMax(object? a, object? b, bool min)
