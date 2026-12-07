@@ -30,10 +30,12 @@
 
         <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding FolderHint}"
                    IsVisible="{Binding IsAndroid}" />
+        <TextBlock Classes="sub" Text="Копирование папки…" IsVisible="{Binding IsImporting}" />
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
             <Button Content="Отмена" Command="{Binding CancelCommand}" />
             <Button Classes="primary" Content="Выбрать папку…" IsVisible="{Binding ShowFolderPicker}"
+                    IsEnabled="{Binding CanPickFolder}"
                     Command="{Binding PickFolderCommand}" />
         </StackPanel>
     </StackPanel>

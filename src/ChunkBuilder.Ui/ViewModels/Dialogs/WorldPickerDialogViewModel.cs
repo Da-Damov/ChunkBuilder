@@ -7,6 +7,8 @@ namespace ChunkBuilder.ViewModels.Dialogs;
 /// <summary>Модальный выбор мира из недавних или через системный пикер.</summary>
 public sealed class WorldPickerDialogViewModel : ViewModelBase
 {
+    private bool isImporting;
+
     public WorldPickerDialogViewModel(IEnumerable<RecentWorldRow> recents, string? title = null,
         bool showFolderPicker = true)
     {
@@ -31,6 +33,19 @@ public sealed class WorldPickerDialogViewModel : ViewModelBase
     public string FolderHint => IsAndroid
         ? "На Android выбранная папка копируется во внутреннее хранилище приложения: системный диалог не отдаёт прямой путь."
         : string.Empty;
+
+    /// <summary>Идёт SAF-копирование папки: повторный запуск пикера запрещён.</summary>
+    public bool IsImporting
+    {
+        get => isImporting;
+        set
+        {
+            if (SetProperty(ref isImporting, value))
+                OnPropertyChanged(nameof(CanPickFolder));
+        }
+    }
+
+    public bool CanPickFolder => !isImporting;
     public ObservableCollection<RecentWorldRow> RecentWorlds { get; } = new();
     public ICommand SelectCommand { get; }
     public ICommand PickFolderCommand { get; }

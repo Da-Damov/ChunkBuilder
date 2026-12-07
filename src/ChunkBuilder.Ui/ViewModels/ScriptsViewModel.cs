@@ -102,7 +102,7 @@ public sealed class ScriptsViewModel : ViewModelBase, IChunkRangeEditor
     }
 
     public string ScriptsHint => OperatingSystem.IsAndroid()
-        ? "Выберите папку или файл .cubic. Если система не даёт локальный путь, папка копируется во внутреннее хранилище приложения."
+        ? "Выберите папку или файл .cubic. Если система не даёт локальный путь, папка копируется во внутреннее хранилище приложения. Одиночный файл копируется без соседних модулей: для импортов выбирайте папку."
         : "Выберите папку со скриптами или отдельный файл .cubic. Рецепт ищется в корне папки.";
 
     public bool IsCompiling
@@ -264,7 +264,8 @@ public sealed class ScriptsViewModel : ViewModelBase, IChunkRangeEditor
     }
 
     public bool CanCompile => HasScripts && !IsBusy && !IsCompiling;
-    public bool CanRun => HasWorld && compileOk && program is not null && !IsBusy && !IsCompiling;
+    public bool CanRun => HasWorld && compileOk && program is { Instances.Count: > 0 }
+        && !IsBusy && !IsCompiling;
 
     public int ProgressCurrent
     {
@@ -466,7 +467,9 @@ public sealed class ScriptsViewModel : ViewModelBase, IChunkRangeEditor
         compileOk = true;
         BuildLayers(program);
         CompileSummary = LayerCountText;
-        StatusText = "Проверка пройдена. " + LayerCountText + ".";
+        StatusText = program.Instances.Count > 0
+            ? "Проверка пройдена. " + LayerCountText + "."
+            : "Проверка пройдена, но экземпляров нет: добавьте генераторы или рецепт.";
         UpdatePlan();
         NotifyCanExecute();
     }

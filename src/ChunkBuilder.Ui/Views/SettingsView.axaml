@@ -124,8 +124,11 @@
                         <TextBlock Classes="field-label" Text="Папка бэкапов" />
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                             <TextBox Grid.Column="0" Classes="mono" IsReadOnly="True" Text="{Binding BackupDirectory}" />
-                            <Button Grid.Column="1" Content="Обзор…" Command="{Binding PickBackupDirectoryCommand}" />
+                            <Button Grid.Column="1" Content="Обзор…" IsVisible="{Binding IsDesktop}"
+                                    Command="{Binding PickBackupDirectoryCommand}" />
                         </Grid>
+                        <TextBlock Classes="sub" TextWrapping="Wrap" IsVisible="{Binding IsAndroid}"
+                                   Text="На Android бэкапы хранятся во внутреннем хранилище приложения: системный диалог не отдаёт путь, доступный для записи." />
                     </StackPanel>
                     <StackPanel Spacing="6">
                         <TextBlock Classes="field-label" Text="Лимит бэкапов на мир" />

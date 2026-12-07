@@ -61,10 +61,20 @@ public sealed class AvaloniaDialogService : IDialogService
         vm.Cancelled += () => result.TrySetResult(null);
         vm.FolderPickRequested += async () =>
         {
-            // На Android SAF не отдаёт локальный путь папки мира: дерево копируется
-            // во внутреннее хранилище приложения через IStorageFolder/IStorageFile.
-            string? path = await ImportWorldFolderAsync(title, ct);
-            if (path is not null) result.TrySetResult(path);
+            if (vm.IsImporting)
+                return;
+            vm.IsImporting = true;
+            try
+            {
+                // На Android SAF не отдаёт локальный путь папки мира: дерево копируется
+                // во внутреннее хранилище приложения через IStorageFolder/IStorageFile.
+                string? path = await ImportWorldFolderAsync(title, ct);
+                if (path is not null) result.TrySetResult(path);
+            }
+            finally
+            {
+                vm.IsImporting = false;
+            }
         };
 
         return await ShowAsync(vm, result.Task, ct);
@@ -246,10 +256,10 @@ public sealed class AvaloniaDialogService : IDialogService
     }
 
     public async Task<string?> ImportWorldFolderAsync(string title, CancellationToken ct)
-        => await ImportFolderAsync(title, "WorldImports", ct);
+        => await ImportFolderAsync(title, WorldWorkspace.CreateImportRoot, ct);
 
     public async Task<string?> ImportScriptsFolderAsync(string title, CancellationToken ct)
-        => await ImportFolderAsync(title, "Scripts", ct);
+        => await ImportFolderAsync(title, WorldWorkspace.CreateScriptsRoot, ct);
 
     public async Task<string?> PickScriptFileAsync(string title, CancellationToken ct)
     {
@@ -286,7 +296,8 @@ public sealed class AvaloniaDialogService : IDialogService
         return await ShowAsync(vm, result.Task, ct);
     }
 
-    private static async Task<string?> ImportFolderAsync(string title, string category, CancellationToken ct)
+    private static async Task<string?> ImportFolderAsync(string title, Func<string, string> createRoot,
+        CancellationToken ct)
     {
         IStorageProvider? storage = GetStorage();
         if (storage is not { CanOpen: true })
@@ -304,9 +315,7 @@ public sealed class AvaloniaDialogService : IDialogService
 
         // SAF: локального пути нет. Копируем дерево в приватный каталог через потоки,
         // после чего с папкой можно работать как с обычным локальным путём.
-        string root = category == "Scripts"
-            ? WorldWorkspace.CreateScriptsRoot(folder.Name)
-            : WorldWorkspace.CreateImportRoot(folder.Name);
+        string root = createRoot(folder.Name);
         await CopyFolderAsync(folder, root, ct);
         return root;
     }

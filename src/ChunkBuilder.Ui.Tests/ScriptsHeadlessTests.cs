@@ -241,6 +241,20 @@ public class ScriptsHeadlessTests
     }
 
     [AvaloniaFact]
+    public async Task Compile_NoGenerators_DisablesRun()
+    {
+        using var f = new Fixture();
+        f.Script("# пустой модуль без генераторов\n", "пусто.cubic");
+
+        f.Scripts.OpenScripts(f.ScriptsFolder, isFolder: true);
+        await f.Scripts.CompileAsync();
+
+        Assert.Empty(f.Scripts.Layers);
+        Assert.False(f.Scripts.CanRun);
+        Assert.Contains("экземпляров нет", f.Scripts.StatusText, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
     public void Settings_RoundTripScriptOptions()
     {
         using var f = new Fixture();
