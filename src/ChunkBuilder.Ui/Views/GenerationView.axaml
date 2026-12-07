@@ -3,12 +3,32 @@
              xmlns:vm="using:ChunkBuilder.ViewModels"
              xmlns:core="using:ChunkBuilder"
              xmlns:controls="using:ChunkBuilder.Views.Controls"
+             xmlns:views="using:ChunkBuilder.Views"
              xmlns:infra="using:ChunkBuilder.Infrastructure"
              x:Class="ChunkBuilder.Views.GenerationView"
              x:DataType="vm:GenerationViewModel">
 
     <ScrollViewer Classes="page">
         <StackPanel MaxWidth="1180" HorizontalAlignment="Stretch" Spacing="0">
+
+            <!-- Подраздел «Генерация» -->
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="h2" Text="Раздел" />
+                    <Border Classes="segwrap">
+                        <UniformGrid Rows="1">
+                            <ToggleButton Classes="seg" Content="Генератор"
+                                          IsChecked="{Binding !ShowScripts}"
+                                          Command="{Binding ShowGeneratorCommand}" />
+                            <ToggleButton Classes="seg last" Content="Скрипты"
+                                          IsChecked="{Binding ShowScripts}"
+                                          Command="{Binding ShowScriptsCommand}" />
+                        </UniformGrid>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Spacing="0" IsVisible="{Binding !ShowScripts}">
 
             <!-- Мир -->
             <Border Classes="card">
@@ -292,6 +312,12 @@
                                Text="Воздух и блоки получают выбранную яркость, вода остаётся 0, ID не меняются. Существующие чанки перезаписываются; отсутствующие и файлы другого формата пропускаются с предупреждением." />
                 </StackPanel>
             </Border>
+
+            </StackPanel>
+
+            <Panel IsVisible="{Binding ShowScripts}">
+                <views:ScriptsView DataContext="{Binding Scripts}" />
+            </Panel>
 
         </StackPanel>
     </ScrollViewer>

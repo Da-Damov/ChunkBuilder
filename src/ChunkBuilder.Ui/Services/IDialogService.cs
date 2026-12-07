@@ -1,4 +1,5 @@
 using ChunkBuilder.Models;
+using ChunkBuilder.Scripting;
 using ChunkBuilder.ViewModels.Dialogs;
 
 namespace ChunkBuilder.Services;
@@ -77,4 +78,22 @@ public interface IDialogService
     Task<BackupScopeChoice?> ConfirmBackupScopeAsync(string worldName, string rangeText, int rangeChunks,
         BackupScopeSelection? selection, IReadOnlyList<RecentWorldRow>? recents, string? currentWorldPath,
         CancellationToken ct);
+
+    /// <summary>
+    /// Папка скриптов через SAF. Если локального пути нет, дерево копируется в приватный
+    /// каталог, и возвращается этот локальный путь.
+    /// </summary>
+    Task<string?> ImportScriptsFolderAsync(string title, CancellationToken ct);
+
+    /// <summary>
+    /// Один файл .cubic через SAF. Если локального пути нет, файл копируется в приватный
+    /// каталог, и возвращается этот локальный путь.
+    /// </summary>
+    Task<string?> PickScriptFileAsync(string title, CancellationToken ct);
+
+    /// <summary>
+    /// Большой скриптовый прогон: «Затронутые файлы» / «Без бэкапа» / «Отмена».
+    /// null — пользователь закрыл диалог.
+    /// </summary>
+    Task<ScriptBackupMode?> ConfirmScriptBackupAsync(long plannedChunks, int threshold, CancellationToken ct);
 }

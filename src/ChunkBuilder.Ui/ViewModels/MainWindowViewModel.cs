@@ -45,6 +45,9 @@ public sealed class MainWindowViewModel : ViewModelBase
         WorldPage.WorldPathChangeRequested += SetWorldPath;
         GenerationPage = new GenerationViewModel(HomePage, this.services, Dialogs);
         GenerationPage.WorldPathChangeRequested += SetWorldPath;
+        GenerationPage.Scripts.WorldPathChangeRequested += SetWorldPath;
+        GenerationPage.Scripts.OperationCompleted += RefreshAfterOperation;
+        GenerationPage.Scripts.OperationCompleted += () => ShowToast("Скриптовая генерация завершена.");
         ImportPage = new ImportViewModel(HomePage);
         BackupPage = new BackupViewModel(backupCore);
         CreatePage = new WorldCreatorViewModel(createCore);

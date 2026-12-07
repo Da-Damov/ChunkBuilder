@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using ChunkBuilder.Models;
+using ChunkBuilder.Scripting;
 using ChunkBuilder.Services;
 using ChunkBuilder.ViewModels;
 using ChunkBuilder.ViewModels.Dialogs;
@@ -15,6 +16,8 @@ public sealed class FakeDialogService : IDialogService
 {
     public bool ConfirmResult { get; set; } = true;
     public LimitChoice? LimitResult { get; set; }
+    public ScriptBackupMode? ScriptBackupResult { get; set; }
+    public int ScriptBackupCalls { get; private set; }
     public int ConfirmCalls { get; private set; }
     public int LimitCalls { get; private set; }
     public List<(string Title, string Message)> Confirmations { get; } = new();
@@ -78,4 +81,17 @@ public sealed class FakeDialogService : IDialogService
     public Task<BackupScopeChoice?> ConfirmBackupScopeAsync(string worldName, string rangeText,
         int rangeChunks, BackupScopeSelection? selection, IReadOnlyList<RecentWorldRow>? recents,
         string? currentWorldPath, CancellationToken ct) => Task.FromResult<BackupScopeChoice?>(null);
+
+    public Task<string?> ImportScriptsFolderAsync(string title, CancellationToken ct)
+        => Task.FromResult<string?>(null);
+
+    public Task<string?> PickScriptFileAsync(string title, CancellationToken ct)
+        => Task.FromResult<string?>(null);
+
+    public Task<ScriptBackupMode?> ConfirmScriptBackupAsync(long plannedChunks, int threshold,
+        CancellationToken ct)
+    {
+        ScriptBackupCalls++;
+        return Task.FromResult(ScriptBackupResult);
+    }
 }

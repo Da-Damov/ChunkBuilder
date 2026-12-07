@@ -49,6 +49,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     private Heightmap? previewMap;
     private string previewStatus = "Превью не рассчитано.";
     private bool isBusy;
+    private bool showScripts;
     private string statusText = "Готово.";
     private string planText = "Настройте параметры и диапазон — план появится здесь.";
     private int progressCurrent;
@@ -64,6 +65,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         this.home = home;
         this.services = services;
         this.dialogs = dialogs;
+        Scripts = new ScriptsViewModel(home, services, dialogs);
 
         ApplyPresetValues(GenerationPresets.DefaultFor(GenerationMode.Terrain));
         selectedPreset = GenerationPresets.DefaultFor(GenerationMode.Terrain);
@@ -90,12 +92,23 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         RefreshPreviewCommand = new RelayCommand(() => SchedulePreview(immediate: true));
         Show2DCommand = new RelayCommand(() => Preview3D = false);
         Show3DCommand = new RelayCommand(() => Preview3D = true);
+        ShowGeneratorCommand = new RelayCommand(() => ShowScripts = false);
+        ShowScriptsCommand = new RelayCommand(() => ShowScripts = true);
 
         home.PropertyChanged += OnHomePropertyChanged;
         initialized = true;
     }
 
     #region Режимы и параметры
+
+    /// <summary>Подраздел «Скрипты» внутри «Генерации».</summary>
+    public ScriptsViewModel Scripts { get; }
+
+    public bool ShowScripts
+    {
+        get => showScripts;
+        set => SetProperty(ref showScripts, value);
+    }
 
     public GenerationMode SelectedMode
     {
@@ -929,6 +942,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     public ICommand RefreshPreviewCommand { get; }
     public ICommand Show2DCommand { get; }
     public ICommand Show3DCommand { get; }
+    public ICommand ShowGeneratorCommand { get; }
+    public ICommand ShowScriptsCommand { get; }
 
     #endregion
 }

@@ -158,6 +158,36 @@
                         <TextBox Classes="mono" HorizontalAlignment="Left" MaxWidth="120"
                                  Text="{Binding Language, Mode=TwoWay}" />
                     </StackPanel>
+
+                    <!-- Скриптовая генерация -->
+                    <TextBlock Classes="field-label" Text="Скрипты" Margin="0,6,0,0" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Порог предупреждения, чанков" />
+                        <NumericUpDown Minimum="0" Maximum="1000000" Increment="256"
+                                       ClipValueToMinMax="True"
+                                       Value="{Binding ScriptWarningThreshold, Mode=TwoWay}" />
+                        <TextBlock Classes="sub" TextWrapping="Wrap"
+                                   Text="0 отключает предупреждение. Превышение порога не блокирует запуск." />
+                    </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Бэкап по умолчанию" />
+                        <ComboBox HorizontalAlignment="Stretch"
+                                  ItemsSource="{Binding ScriptBackupOptions}"
+                                  SelectedItem="{Binding ScriptBackup, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate DataType="models:ScriptBackupOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Свет по умолчанию, 0–15" />
+                        <NumericUpDown Minimum="0" Maximum="15" ClipValueToMinMax="True"
+                                       Value="{Binding ScriptDefaultLight, Mode=TwoWay}" />
+                        <TextBlock Classes="sub" TextWrapping="Wrap"
+                                   Text="Вода всегда получает свет 0 независимо от значения." />
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

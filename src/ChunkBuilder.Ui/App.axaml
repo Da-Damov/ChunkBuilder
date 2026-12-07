@@ -94,6 +94,9 @@
         <DataTemplate DataType="vmd:LimitDialogViewModel">
             <dialogs:LimitDialogView />
         </DataTemplate>
+        <DataTemplate DataType="vmd:ScriptBackupDialogViewModel">
+            <dialogs:ScriptBackupDialogView />
+        </DataTemplate>
 
         <!-- ViewModel -> View по имени: ...ViewModels.XViewModel -> ...Views.XView -->
         <local:ViewLocator />

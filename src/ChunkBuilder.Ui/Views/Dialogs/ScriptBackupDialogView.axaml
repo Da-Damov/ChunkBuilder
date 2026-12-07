@@ -1,0 +1,25 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels.Dialogs"
+             x:Class="ChunkBuilder.Views.Dialogs.ScriptBackupDialogView"
+             x:DataType="vm:ScriptBackupDialogViewModel">
+
+    <StackPanel Spacing="12" Width="520">
+        <TextBlock Text="{Binding Title}" FontSize="13.75" FontWeight="SemiBold" />
+        <TextBlock TextWrapping="Wrap" Text="{Binding PlannedText}" />
+        <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ThresholdText}" />
+        <Border Classes="callout">
+            <StackPanel Spacing="6">
+                <TextBlock TextWrapping="Wrap" Text="{Binding TouchedHint}" />
+                <TextBlock TextWrapping="Wrap" Text="{Binding NoneHint}" />
+                <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding CancelHint}" />
+            </StackPanel>
+        </Border>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+            <Button Content="Отмена" Command="{Binding CancelCommand}" MinWidth="90" />
+            <Button Content="Без бэкапа" Command="{Binding NoneCommand}" MinWidth="110" />
+            <Button Classes="primary" Content="Затронутые файлы" Command="{Binding TouchedCommand}"
+                    MinWidth="150" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

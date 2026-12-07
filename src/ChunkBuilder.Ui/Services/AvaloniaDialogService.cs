@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using ChunkBuilder.Models;
+using ChunkBuilder.Scripting;
 using ChunkBuilder.ViewModels;
 using ChunkBuilder.ViewModels.Dialogs;
 using ChunkBuilder.Views;
@@ -243,6 +244,47 @@ public sealed class AvaloniaDialogService : IDialogService
     }
 
     public async Task<string?> ImportWorldFolderAsync(string title, CancellationToken ct)
+        => await ImportFolderAsync(title, "WorldImports", ct);
+
+    public async Task<string?> ImportScriptsFolderAsync(string title, CancellationToken ct)
+        => await ImportFolderAsync(title, "Scripts", ct);
+
+    public async Task<string?> PickScriptFileAsync(string title, CancellationToken ct)
+    {
+        IStorageFile? file = await PickStorageFileAsync(title, "*.cubic", "Скрипт");
+        if (file is null)
+            return null;
+
+        string? local = file.TryGetLocalPath();
+        if (local is not null && File.Exists(local))
+            return local;
+
+        // SAF: локального пути нет. Копируем файл в приватный каталог, чтобы компилятор
+        // и прогон работали с обычным локальным путём.
+        string name = SafeName(file.Name);
+        if (name.Length == 0 || !name.EndsWith(".cubic", StringComparison.OrdinalIgnoreCase))
+            name = "скрипт.cubic";
+        string root = WorldWorkspace.CreateScriptsRoot("Entry");
+        string target = Path.Combine(root, name);
+        Stream? input = await file.OpenReadAsync();
+        if (input is null)
+            return null;
+        await using (input)
+        await using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
+            await input.CopyToAsync(output, ct);
+        return target;
+    }
+
+    public async Task<ScriptBackupMode?> ConfirmScriptBackupAsync(long plannedChunks, int threshold,
+        CancellationToken ct)
+    {
+        var vm = new ScriptBackupDialogViewModel(plannedChunks, threshold);
+        var result = new TaskCompletionSource<ScriptBackupMode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.Closed += choice => result.TrySetResult(choice);
+        return await ShowAsync(vm, result.Task, ct);
+    }
+
+    private static async Task<string?> ImportFolderAsync(string title, string category, CancellationToken ct)
     {
         IStorageProvider? storage = GetStorage();
         if (storage is not { CanOpen: true })
@@ -259,8 +301,10 @@ public sealed class AvaloniaDialogService : IDialogService
             return local;
 
         // SAF: локального пути нет. Копируем дерево в приватный каталог через потоки,
-        // после чего Core работает с обычным локальным путём.
-        string root = WorldWorkspace.CreateImportRoot(folder.Name);
+        // после чего с папкой можно работать как с обычным локальным путём.
+        string root = category == "Scripts"
+            ? WorldWorkspace.CreateScriptsRoot(folder.Name)
+            : WorldWorkspace.CreateImportRoot(folder.Name);
         await CopyFolderAsync(folder, root, ct);
         return root;
     }
