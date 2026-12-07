@@ -441,3 +441,51 @@ public static class CubicValue
         return result;
     }
 }
+
+/// <summary>Argument checks shared by builtins and host methods; errors get the call span later.</summary>
+public static class CubicArgs
+{
+    public static void Count(IReadOnlyList<object?> args, int min, int max, string name)
+    {
+        if (args.Count < min || args.Count > max)
+            throw new ScriptRuntimeException(ScriptDiagnosticCodes.ArgumentError, "", SourceSpan.At(1, 1),
+                name + ": ожидалось аргументов " + (min == max ? min.ToString() : min + ".." + max)
+                + ", передано " + args.Count + ".");
+    }
+
+    public static void Count(IReadOnlyList<object?> args, int count, string name) =>
+        Count(args, count, count, name);
+
+    public static long Integer(object? value, string what)
+    {
+        if (value is long integer)
+            return integer;
+        throw new ScriptRuntimeException(ScriptDiagnosticCodes.TypeError, "", SourceSpan.At(1, 1),
+            what + ": ожидалось целое число, получено " + CubicValue.TypeName(value) + ".");
+    }
+
+    public static int Coordinate(object? value, string what)
+    {
+        long coordinate = Integer(value, what);
+        if (coordinate < int.MinValue || coordinate > int.MaxValue)
+            throw new ScriptRuntimeException(ScriptDiagnosticCodes.InvalidCoordinate, "", SourceSpan.At(1, 1),
+                what + ": координата вне допустимого диапазона: " + coordinate + ".");
+        return (int)coordinate;
+    }
+
+    public static string Text(object? value, string what)
+    {
+        if (value is string text)
+            return text;
+        throw new ScriptRuntimeException(ScriptDiagnosticCodes.TypeError, "", SourceSpan.At(1, 1),
+            what + ": ожидалась строка, получено " + CubicValue.TypeName(value) + ".");
+    }
+
+    public static bool Flag(object? value, string what)
+    {
+        if (value is bool flag)
+            return flag;
+        throw new ScriptRuntimeException(ScriptDiagnosticCodes.TypeError, "", SourceSpan.At(1, 1),
+            what + ": ожидалось булево, получено " + CubicValue.TypeName(value) + ".");
+    }
+}

@@ -182,4 +182,27 @@ public static class ScriptDiagnosticCodes
 
     /// <summary>A value or its part cannot be assigned.</summary>
     public const string InvalidAssignment = "S0411";
+
+    // ---------------------------------------------------------------- S5: chunk host
+
+    /// <summary>A write lands outside the instance radius window.</summary>
+    public const string OutsideWindow = "S0500";
+
+    /// <summary>A block/item/build name is unknown (nearest name is suggested).</summary>
+    public const string UnknownName = "S0501";
+
+    /// <summary>A local coordinate is not an integer or overflows the world coordinate range.</summary>
+    public const string InvalidCoordinate = "S0502";
+
+    /// <summary>A light level is outside 0..15.</summary>
+    public const string InvalidLight = "S0503";
+
+    /// <summary>A build archive cannot be read or is outside the scripts root.</summary>
+    public const string InvalidBuild = "S0504";
+
+    /// <summary>A chest contents value is not a valid item count.</summary>
+    public const string InvalidChest = "S0505";
+
+    /// <summary>A sign text is not a string.</summary>
+    public const string InvalidSign = "S0506";
 }

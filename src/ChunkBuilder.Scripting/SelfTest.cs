@@ -24,6 +24,10 @@ public static partial class ScriptSelfTest
         if (interpreter != "ok")
             return interpreter;
 
+        string chunkHost = CheckChunkHost();
+        if (chunkHost != "ok")
+            return chunkHost;
+
         using TestWorld root = TestWorld.Create("cubic", seed: null);
 
         ScriptCompileResult empty = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });

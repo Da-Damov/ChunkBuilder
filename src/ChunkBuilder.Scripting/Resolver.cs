@@ -731,7 +731,7 @@ public sealed class Resolver
         diagnostics.Add(new ScriptDiagnostic(ScriptRoot, span.Line, span.Column, code, severity, message));
     }
 
-    static string Suggest(string name, IEnumerable<string> candidates)
+    internal static string Suggest(string name, IEnumerable<string> candidates)
     {
         string? best = null;
         int bestDistance = int.MaxValue;
