@@ -50,8 +50,8 @@ public sealed class ScriptEngine
 
     public int MaxRadius { get; }
 
-    /// <summary>Executes every layer and instance for one chunk; returns that chunk's buffer.</summary>
-    public ChunkBuffer ExecuteChunk(int cx, int cy, int cz, ChunkStore store)
+    /// <summary>Executes every layer and instance for one chunk; returns its buffer if anything exists.</summary>
+    public ChunkBuffer? ExecuteChunk(int cx, int cy, int cz, ChunkStore store)
     {
         ArgumentNullException.ThrowIfNull(store);
         foreach (ScriptLayer layer in options.Unit.LayerPlan)
@@ -68,7 +68,7 @@ public sealed class ScriptEngine
 
         doneChunks++;
         options.Progress?.Report(new ScriptProgress(options.TotalChunks, doneChunks, currentLayer, currentInstance));
-        return store.GetOrCreate(cx, cy, cz);
+        return store.Get(cx, cy, cz);
     }
 
     void RunInstance(ScriptInstance instance, GeneratorDefinition definition, int cx, int cy, int cz,

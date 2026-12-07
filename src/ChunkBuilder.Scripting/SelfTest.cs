@@ -32,6 +32,10 @@ public static partial class ScriptSelfTest
         if (engine != "ok")
             return engine;
 
+        string operation = CheckScriptOperation();
+        if (operation != "ok")
+            return operation;
+
         using TestWorld root = TestWorld.Create("cubic", seed: null);
 
         ScriptCompileResult empty = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });

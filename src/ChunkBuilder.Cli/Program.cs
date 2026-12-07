@@ -138,6 +138,9 @@ internal static class Program
         "  recent add --world <dir> [--json]\n" +
         "  recent remove --world <dir> [--json]\n" +
         "  cubic check --scripts <файл|папка> [--recipe <файл>] [--json]\n" +
+        "  cubic run --scripts <файл|папка> --world <путь> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --seed N\n" +
+        "      [--recipe <файл>] [--overwrite] [--backup touched|none] [--default-light 0..15]\n" +
+        "      [--dry-run] [--yes] [--json]\n" +
         "  selftest";
 
     static int PrintHelp()
@@ -2879,7 +2882,10 @@ internal static class Program
     // ---------------------------------------------------------------- cubic
 
     const string CubicUsage =
-        "cubic check --scripts <файл|папка> [--recipe <файл>] [--json]";
+        "cubic check --scripts <файл|папка> [--recipe <файл>] [--json]\n" +
+        "cubic run --scripts <файл|папка> --world <путь> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --seed N\n" +
+        "    [--recipe <файл>] [--overwrite] [--backup touched|none] [--default-light 0..15]\n" +
+        "    [--dry-run] [--yes] [--json]";
 
     static int RunCubic(string[] args)
     {
@@ -2891,6 +2897,7 @@ internal static class Program
         return command switch
         {
             "check" => RunCubicCheck(rest),
+            "run" => RunCubicRun(rest),
             "-h" or "--help" or "help" => PrintCubicHelp(),
             _ => ArgError("Неизвестная подкоманда cubic: " + command)
         };
@@ -3022,6 +3029,151 @@ internal static class Program
             "[" + string.Join(", ", list.Cast<object?>().Select(FormatValue)) + "]",
         _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""
     };
+
+    static int RunCubicRun(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+
+        string? scripts = f.Single("--scripts");
+        if (string.IsNullOrWhiteSpace(scripts))
+            return ArgError("Нужен --scripts <файл|папка>.");
+        scripts = BlockResolver.CleanPath(scripts);
+
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg))
+            return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+
+        string? fromText = f.Single("--from");
+        if (string.IsNullOrEmpty(fromText))
+            return ArgError("Нужен --from \"(X, Z, Y)\".");
+        if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
+            return ArgError(hudError);
+        HudPoint to = from;
+        string? toText = f.Single("--to");
+        if (!string.IsNullOrEmpty(toText) && !HudPoint.TryParse(toText, out to, out hudError))
+            return ArgError(hudError);
+
+        int seed = 0;
+        string? seedError = ReadInt(f, "--seed", ref seed);
+        if (seedError != null)
+            return ArgError(seedError);
+
+        int defaultLight = 1;
+        string? lightText = f.Single("--default-light");
+        if (!string.IsNullOrEmpty(lightText))
+        {
+            if (!int.TryParse(lightText, NumberStyles.Integer, CultureInfo.InvariantCulture, out defaultLight)
+                || defaultLight is < 0 or > 15)
+                return ArgError("--default-light должно быть 0..15.");
+        }
+
+        ScriptBackupMode backup = ScriptBackupMode.Touched;
+        string? backupText = f.Single("--backup");
+        if (!string.IsNullOrWhiteSpace(backupText))
+        {
+            switch (backupText.Trim().ToLowerInvariant())
+            {
+                case "touched":
+                    backup = ScriptBackupMode.Touched;
+                    break;
+                case "none":
+                    backup = ScriptBackupMode.None;
+                    break;
+                default:
+                    return ArgError("--backup: только touched или none.");
+            }
+        }
+
+        string? recipe = f.Single("--recipe");
+        if (!string.IsNullOrWhiteSpace(recipe))
+            recipe = BlockResolver.CleanPath(recipe);
+
+        if (!Directory.Exists(world))
+            return Fail(json, "cubic run", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        ChunkSpan span = ChunkSpan.Between(from, to);
+        var options = new ScriptRunOptions
+        {
+            ScriptRoot = File.Exists(scripts) ? Path.GetDirectoryName(Path.GetFullPath(scripts)) ?? "" : scripts,
+            EntryFile = File.Exists(scripts) ? scripts : null,
+            RecipePath = recipe,
+            WorldPath = world,
+            Span = span,
+            Seed = seed,
+            OverwriteExisting = f.Has("--overwrite"),
+            Backup = backup,
+            DefaultLight = defaultLight,
+            CancellationToken = Shutdown.Token,
+            DryRun = dryRun || !yes,
+            Print = json ? null : Console.WriteLine,
+            DataPaths = ResolveDataPaths(f)
+        };
+
+        OperationResult result = ScriptOperation.Run(options);
+        sw.Stop();
+        int exitCode = ExitCodeFor(result);
+
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                ok = exitCode == 0,
+                command = "cubic run",
+                exitCode,
+                world,
+                scripts,
+                recipe,
+                seed,
+                span = new { from = new[] { span.OriginX, span.OriginZ, span.OriginY },
+                             to = new[] { span.LastX, span.LastZ, span.LastY }, chunks = span.Count },
+                result = new
+                {
+                    status = result.Status,
+                    written = result.Written,
+                    failed = result.Failed,
+                    cancelled = result.Cancelled,
+                    deleted = result.Deleted,
+                    notWritten = result.NotWritten
+                },
+                errors = result.Errors.Select(e => (object)new { file = "", message = e }).ToList(),
+                warnings = result.Warnings,
+                backupPath = string.IsNullOrEmpty(result.BackupPath) ? null : result.BackupPath,
+                operationId = string.IsNullOrEmpty(result.OpId) ? null : result.OpId,
+                durationMs = sw.ElapsedMilliseconds
+            }, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Чанков в области: " + span.Count + ", сид: " + seed);
+            foreach (string warning in result.Warnings)
+                Console.WriteLine("warning: " + warning);
+            Console.WriteLine("Записано: " + result.Written + ", ошибок: " + result.Failed
+                              + ", отменено: " + result.Cancelled + ", статус: " + result.Status);
+            foreach (string error in result.Errors)
+                Console.WriteLine("error: " + error);
+            if (!string.IsNullOrEmpty(result.BackupPath))
+                Console.WriteLine("Бэкап: " + result.BackupPath);
+            if (!string.IsNullOrEmpty(result.OpId))
+                Console.WriteLine("Операция: " + result.OpId);
+            if (dryRun || !yes)
+                Console.WriteLine("Записей нет: добавьте --yes, чтобы выполнить прогон.");
+        }
+
+        return exitCode;
+    }
 
     static int ArgError(string message)
     {
