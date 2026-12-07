@@ -171,11 +171,11 @@ public sealed class BuildValue : ICubicObject
                 return true;
             case "сундуки":
             case "chests":
-                value = Chests.Select(ToValue).ToList();
+                value = Chests.Select(chest => (object?)ToValue(chest)).ToList();
                 return true;
             case "таблички":
             case "signs":
-                value = Signs.Select(ToValue).ToList();
+                value = Signs.Select(sign => (object?)ToValue(sign)).ToList();
                 return true;
             default:
                 value = null;
