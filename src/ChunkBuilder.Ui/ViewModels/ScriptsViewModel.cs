@@ -318,20 +318,34 @@ public sealed class ScriptsViewModel : ViewModelBase, IChunkRangeEditor
 
     private async Task PickFolderAsync()
     {
-        string? path = await dialogs.ImportScriptsFolderAsync("Папка скриптов", CancellationToken.None);
-        if (string.IsNullOrWhiteSpace(path))
-            return;
-        OpenScripts(path, isFolder: true);
-        await CompileAsync();
+        try
+        {
+            string? path = await dialogs.ImportScriptsFolderAsync("Папка скриптов", CancellationToken.None);
+            if (string.IsNullOrWhiteSpace(path))
+                return;
+            OpenScripts(path, isFolder: true);
+            await CompileAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusText = "Не удалось открыть папку скриптов: " + ex.Message;
+        }
     }
 
     private async Task PickFileAsync()
     {
-        string? path = await dialogs.PickScriptFileAsync("Файл скрипта .cubic", CancellationToken.None);
-        if (string.IsNullOrWhiteSpace(path))
-            return;
-        OpenScripts(path, isFolder: false);
-        await CompileAsync();
+        try
+        {
+            string? path = await dialogs.PickScriptFileAsync("Файл скрипта .cubic", CancellationToken.None);
+            if (string.IsNullOrWhiteSpace(path))
+                return;
+            OpenScripts(path, isFolder: false);
+            await CompileAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusText = "Не удалось открыть файл скрипта: " + ex.Message;
+        }
     }
 
     /// <summary>Подключает папку скриптов или отдельный .cubic и сбрасывает прошлый результат проверки.</summary>
