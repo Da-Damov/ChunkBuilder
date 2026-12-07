@@ -275,6 +275,37 @@ public class ScriptsHeadlessTests
     }
 
     [AvaloniaFact]
+    public async Task ConfirmScriptBackupAsync_HostsDialogAndReturnsChoice()
+    {
+        ScriptBackupDialogViewModel? captured = null;
+        AvaloniaDialogService.DialogHost = vm => captured = vm as ScriptBackupDialogViewModel;
+        try
+        {
+            var service = new AvaloniaDialogService();
+            Task<ScriptBackupMode?> task = service.ConfirmScriptBackupAsync(9000, 8192, CancellationToken.None);
+            Assert.NotNull(captured);
+            captured!.NoneCommand.Execute(null);
+            Assert.Equal(ScriptBackupMode.None, await task);
+        }
+        finally
+        {
+            AvaloniaDialogService.DialogHost = _ => { };
+        }
+    }
+
+    [AvaloniaFact]
+    public void ScriptBackupDialogView_MountsInHeadlessWindow()
+    {
+        var vm = new ScriptBackupDialogViewModel(9000, 8192);
+        Window window = new() { Width = 640, Height = 480 };
+        var view = new ChunkBuilder.Views.Dialogs.ScriptBackupDialogView { DataContext = vm };
+        window.Content = view;
+        window.Show();
+        Assert.NotNull(window.Content);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void BackupDialog_ReturnsChosenMode()
     {
         var vm = new ScriptBackupDialogViewModel(9000, 8192);

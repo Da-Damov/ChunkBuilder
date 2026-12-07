@@ -4,6 +4,8 @@
              x:Class="ChunkBuilder.Views.Dialogs.ReportDialogView"
              x:DataType="vm:ReportDialogViewModel">
 
+    <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
     <StackPanel Spacing="12">
         <TextBlock Text="Отчёт по файлам" FontSize="13.75" FontWeight="SemiBold" />
         <TextBlock Classes="sub" Text="{Binding SuccessText}" TextWrapping="Wrap" />
@@ -57,4 +59,5 @@
             <Button Classes="primary" Content="Готово" MinWidth="100" Command="{Binding CloseCommand}" />
         </StackPanel>
     </StackPanel>
+    </ScrollViewer>
 </UserControl>
