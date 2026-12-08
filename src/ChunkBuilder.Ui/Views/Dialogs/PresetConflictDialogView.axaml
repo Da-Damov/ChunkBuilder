@@ -4,17 +4,17 @@
              x:Class="ChunkBuilder.Views.Dialogs.PresetConflictDialogView"
              x:DataType="vm:PresetConflictDialogViewModel">
 
-    <StackPanel Spacing="12" Width="520">
+    <StackPanel Spacing="{DynamicResource SpaceLg}" Width="520">
         <TextBlock Text="{Binding Title}" FontSize="13.75" FontWeight="SemiBold" />
         <TextBlock TextWrapping="Wrap" Text="{Binding Message}" />
         <Border Classes="callout">
-            <StackPanel Spacing="6">
+            <StackPanel Spacing="{DynamicResource SpaceSm}">
                 <TextBlock TextWrapping="Wrap" Text="{Binding SkipHint}" />
                 <TextBlock TextWrapping="Wrap" Text="{Binding OverwriteHint}" />
                 <TextBlock TextWrapping="Wrap" Text="{Binding RenameHint}" />
             </StackPanel>
         </Border>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource SpaceLg}">
             <Button Content="Пропустить" Command="{Binding SkipCommand}" MinWidth="110" />
             <Button Classes="danger" Content="Перезаписать" Command="{Binding OverwriteCommand}" MinWidth="120" />
             <Button Classes="primary" Content="Переименовать" Command="{Binding RenameCommand}" MinWidth="120" />

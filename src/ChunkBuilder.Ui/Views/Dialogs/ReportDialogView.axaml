@@ -6,12 +6,12 @@
 
     <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="12">
+    <StackPanel Spacing="{DynamicResource SpaceLg}">
         <TextBlock Text="Отчёт по файлам" FontSize="13.75" FontWeight="SemiBold" />
         <TextBlock Classes="sub" Text="{Binding SuccessText}" TextWrapping="Wrap" />
         <TextBlock Classes="sub" Text="{Binding SummaryText}" TextWrapping="Wrap" />
 
-        <Grid ColumnDefinitions="*" ColumnSpacing="8" Margin="6,0,6,0">
+        <Grid ColumnDefinitions="*" ColumnSpacing="{DynamicResource SpaceMd}" Margin="6,0,6,0">
             <TextBlock Grid.Column="0" Classes="th" Text="ФАЙЛ" />
         </Grid>
         <ItemsControl ItemsSource="{Binding Report.Files}">
@@ -30,7 +30,7 @@
         <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding BackupText}" />
 
         <Border Classes="callout" IsVisible="{Binding HasWarnings}">
-            <StackPanel Spacing="4">
+            <StackPanel Spacing="{DynamicResource SpaceXs}">
                 <TextBlock Text="Предупреждения" FontWeight="SemiBold" />
                 <ItemsControl ItemsSource="{Binding Report.Warnings}">
                     <ItemsControl.ItemTemplate>
@@ -43,7 +43,7 @@
         </Border>
 
         <Border Classes="callout err" IsVisible="{Binding HasErrors}">
-            <StackPanel Spacing="4">
+            <StackPanel Spacing="{DynamicResource SpaceXs}">
                 <TextBlock Text="Ошибки" FontWeight="SemiBold" />
                 <ItemsControl ItemsSource="{Binding Report.Errors}">
                     <ItemsControl.ItemTemplate>
@@ -55,7 +55,7 @@
             </StackPanel>
         </Border>
 
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource SpaceLg}">
             <Button Classes="primary" Content="Готово" MinWidth="100" Command="{Binding CloseCommand}" />
         </StackPanel>
     </StackPanel>

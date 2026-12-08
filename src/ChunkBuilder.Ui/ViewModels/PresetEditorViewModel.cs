@@ -33,6 +33,8 @@ public sealed class PresetEditorViewModel : ViewModelBase
     bool isReadOnly;
     bool isDirty;
     bool isChecking;
+    bool forking;
+    bool autoForked;
     string scriptText = "";
     string scriptStatus = "";
     int scriptSelectionStart;
@@ -78,15 +80,22 @@ public sealed class PresetEditorViewModel : ViewModelBase
         CheckScriptCommand = new AsyncRelayCommand(CheckAsync, () => HasManifest);
         CreateScriptCommand = new AsyncRelayCommand(CreateScriptAsync, () => IsEditable);
         ImportScriptCommand = new AsyncRelayCommand(ImportScriptAsync, () => IsEditable);
-        SaveCommand = new AsyncRelayCommand(SaveAsync, () => IsEditable);
+        SaveCommand = new AsyncRelayCommand(SaveAsync, () => IsEditable && !IsBuiltIn);
         SaveAsCommand = new AsyncRelayCommand(SaveDraftAsAsync, () => IsDraft);
         DiscardDraftCommand = new RelayCommand(ReloadFromDisk, () => HasManifest);
         DeleteDraftCommand = new RelayCommand(DeleteDraft, () => IsDraft);
         DuplicateToUserCommand = new AsyncRelayCommand(DuplicateToUserAsync, () => IsBuiltIn && HasManifest);
         SelectTerrainModeCommand = new RelayCommand<GenerationMode?>(mode =>
         {
-            if (mode is GenerationMode value)
-                TerrainMode = value;
+            if (mode is not GenerationMode value)
+                return;
+            if (TerrainMode == value)
+            {
+                // Повторный клик не снимает отметку с выбранного режима.
+                OnPropertyChanged(nameof(TerrainMode));
+                return;
+            }
+            TerrainMode = value;
         });
     }
 
@@ -114,6 +123,65 @@ public sealed class PresetEditorViewModel : ViewModelBase
     public bool CanEditId => IsEditable && IsDraft;
     public bool CanEditHeader => IsEditable;
 
+    /// <summary>
+    /// Разрешает правку: встроенный пресет при первом изменении автоматически копируется
+    /// в пользовательский корень, и дальше редактируется уже копия. Оригинал не меняется.
+    /// </summary>
+    public bool EnsureWritable()
+    {
+        if (manifest == null || isReadOnly)
+            return false;
+        return !IsBuiltIn || ForkBuiltIn();
+    }
+
+    bool ForkBuiltIn()
+    {
+        if (forking || manifest == null || entry is not { Source: PresetSource.BuiltIn } builtIn
+            || builtIn.IsBroken)
+            return false;
+
+        forking = true;
+        try
+        {
+            string suffix = Guid.NewGuid().ToString("N")[..4];
+            string baseId = SanitizeId(manifest.Id, "preset");
+            if (baseId.Length > 58)
+                baseId = baseId[..58];
+            string id = baseId + "-" + suffix;
+            for (int i = 2; services.PresetService.UserPresetExists(id); i++)
+                id = baseId + "-" + suffix + "-" + i.ToString(CultureInfo.InvariantCulture);
+            string name = (string.IsNullOrWhiteSpace(manifest.Name) ? "Пресет" : manifest.Name.Trim())
+                          + "-" + suffix;
+
+            PresetEntry? copy = services.PresetService.Duplicate(builtIn, id, name,
+                out IReadOnlyList<PresetDiagnostic> duplicate);
+            if (copy == null)
+            {
+                LoadDiagnostics(duplicate);
+                StatusText = "Пользовательская копия не создана: "
+                             + (duplicate.FirstOrDefault(d => d.Severity == PresetSeverity.Error)?.Message
+                                ?? "неизвестная ошибка");
+                return false;
+            }
+
+            entry = copy;
+            root = copy.FolderPath;
+            isReadOnly = false;
+            manifest.Id = id;
+            manifest.Name = name;
+            autoForked = true;
+            IsDirty = true;
+            DraftStatus = "Встроенный пресет изменён: создана копия " + id + ".";
+            StatusText = DraftStatus;
+            NotifyHeader();
+            return true;
+        }
+        finally
+        {
+            forking = false;
+        }
+    }
+
     public string HeaderTitle => manifest == null ? "Пресет не выбран" : manifest.Name;
     public string SourceText => entry == null
         ? ""
@@ -129,10 +197,10 @@ public sealed class PresetEditorViewModel : ViewModelBase
                 return "";
             if (entry?.IsBroken == true)
                 return "Пресет повреждён: доступна только диагностика.";
-            if (isReadOnly && IsBuiltIn)
-                return "Встроенный пресет только для чтения. «Дублировать в пользовательские» создаст копию.";
             if (isReadOnly)
                 return "Версия схемы новее поддерживаемой: обновите приложение. Пресет только для чтения.";
+            if (IsBuiltIn)
+                return "Встроенный пресет: при изменении значений автоматически создаётся пользовательская копия. Оригинал не меняется.";
             return "";
         }
     }
@@ -158,7 +226,9 @@ public sealed class PresetEditorViewModel : ViewModelBase
         get => manifest?.Name ?? "";
         set
         {
-            if (manifest == null || !IsEditable || string.Equals(manifest.Name, value, StringComparison.Ordinal))
+            if (manifest == null || string.Equals(manifest.Name, value, StringComparison.Ordinal))
+                return;
+            if (!EnsureWritable())
                 return;
             manifest.Name = value ?? "";
             OnPropertyChanged();
@@ -172,7 +242,9 @@ public sealed class PresetEditorViewModel : ViewModelBase
         get => manifest?.Description ?? "";
         set
         {
-            if (manifest == null || !IsEditable || string.Equals(manifest.Description, value, StringComparison.Ordinal))
+            if (manifest == null || string.Equals(manifest.Description, value, StringComparison.Ordinal))
+                return;
+            if (!EnsureWritable())
                 return;
             manifest.Description = value ?? "";
             OnPropertyChanged();
@@ -185,7 +257,9 @@ public sealed class PresetEditorViewModel : ViewModelBase
         get => manifest?.Author ?? "";
         set
         {
-            if (manifest == null || !IsEditable || string.Equals(manifest.Author, value, StringComparison.Ordinal))
+            if (manifest == null || string.Equals(manifest.Author, value, StringComparison.Ordinal))
+                return;
+            if (!EnsureWritable())
                 return;
             manifest.Author = value ?? "";
             OnPropertyChanged();
@@ -207,11 +281,13 @@ public sealed class PresetEditorViewModel : ViewModelBase
     void AddTag()
     {
         string tag = (newTag ?? "").Trim();
-        if (tag.Length == 0 || manifest == null || !IsEditable)
+        if (tag.Length == 0 || manifest == null)
             return;
         if (tag.Length > 32)
             tag = tag[..32];
         if (manifest.Tags.Contains(tag, StringComparer.Ordinal))
+            return;
+        if (!EnsureWritable())
             return;
         manifest.Tags.Add(tag);
         tags.Add(new PresetTagRow(tag, new RelayCommand(() => RemoveTag(tag))));
@@ -222,7 +298,9 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void RemoveTag(string? tag)
     {
-        if (manifest == null || !IsEditable || tag is null)
+        if (manifest == null || tag is null || !manifest.Tags.Contains(tag))
+            return;
+        if (!EnsureWritable())
             return;
         manifest.Tags.Remove(tag);
         if (tags.FirstOrDefault(row => row.Tag == tag) is { } row)
@@ -238,7 +316,9 @@ public sealed class PresetEditorViewModel : ViewModelBase
         get => manifest?.Seed ?? 12345;
         set
         {
-            if (manifest == null || !IsEditable || manifest.Seed == value)
+            if (manifest == null || manifest.Seed == value)
+                return;
+            if (!EnsureWritable())
                 return;
             manifest.Seed = value;
             OnPropertyChanged();
@@ -251,10 +331,12 @@ public sealed class PresetEditorViewModel : ViewModelBase
         get => manifest?.DefaultLight ?? 1;
         set
         {
-            if (manifest == null || !IsEditable)
+            if (manifest == null)
                 return;
             int next = Math.Clamp(value, 0, 15);
             if (manifest.DefaultLight == next)
+                return;
+            if (!EnsureWritable())
                 return;
             manifest.DefaultLight = next;
             OnPropertyChanged();
@@ -267,7 +349,9 @@ public sealed class PresetEditorViewModel : ViewModelBase
         get => manifest?.Run.Overwrite ?? false;
         set
         {
-            if (manifest == null || !IsEditable || manifest.Run.Overwrite == value)
+            if (manifest == null || manifest.Run.Overwrite == value)
+                return;
+            if (!EnsureWritable())
                 return;
             manifest.Run.Overwrite = value;
             OnPropertyChanged();
@@ -282,7 +366,9 @@ public sealed class PresetEditorViewModel : ViewModelBase
         get => BackupOptions.FirstOrDefault(option => option.Mode == (manifest?.Run.Backup ?? PresetBackupMode.Touched));
         set
         {
-            if (manifest == null || !IsEditable || value == null || manifest.Run.Backup == value.Mode)
+            if (manifest == null || value == null || manifest.Run.Backup == value.Mode)
+                return;
+            if (!EnsureWritable())
                 return;
             manifest.Run.Backup = value.Mode;
             OnPropertyChanged();
@@ -296,7 +382,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void SetTerrain(Action<TerrainPresetSettings> change)
     {
-        if (manifest == null || !IsEditable)
+        if (manifest == null || !EnsureWritable())
             return;
         TerrainPresetSettings terrain = manifest.Terrain ??= new TerrainPresetSettings();
         terrainCache = terrain;
@@ -358,79 +444,79 @@ public sealed class PresetEditorViewModel : ViewModelBase
     public int TerrainBaseHeight
     {
         get => TerrainModel.BaseHeight;
-        set => SetTerrain(terrain => terrain.BaseHeight = value);
+        set { if (TerrainModel.BaseHeight != value) SetTerrain(terrain => terrain.BaseHeight = value); }
     }
 
     public int TerrainAmplitude
     {
         get => TerrainModel.Amplitude;
-        set => SetTerrain(terrain => terrain.Amplitude = value);
+        set { if (TerrainModel.Amplitude != value) SetTerrain(terrain => terrain.Amplitude = value); }
     }
 
     public decimal TerrainFrequency
     {
         get => (decimal)Math.Round(TerrainModel.Frequency, 6);
-        set => SetTerrain(terrain => terrain.Frequency = (double)value);
+        set { if ((decimal)Math.Round(TerrainModel.Frequency, 6) != value) SetTerrain(terrain => terrain.Frequency = (double)value); }
     }
 
     public int TerrainFadeWidth
     {
         get => TerrainModel.FadeWidth;
-        set => SetTerrain(terrain => terrain.FadeWidth = value);
+        set { if (TerrainModel.FadeWidth != value) SetTerrain(terrain => terrain.FadeWidth = value); }
     }
 
     public int TerrainFlatHeight
     {
         get => TerrainModel.FlatHeight;
-        set => SetTerrain(terrain => terrain.FlatHeight = value);
+        set { if (TerrainModel.FlatHeight != value) SetTerrain(terrain => terrain.FlatHeight = value); }
     }
 
     public int TerrainWaterLevel
     {
         get => TerrainModel.WaterLevel;
-        set => SetTerrain(terrain => terrain.WaterLevel = value);
+        set { if (TerrainModel.WaterLevel != value) SetTerrain(terrain => terrain.WaterLevel = value); }
     }
 
     public int TerrainRiverDepth
     {
         get => TerrainModel.RiverDepth;
-        set => SetTerrain(terrain => terrain.RiverDepth = value);
+        set { if (TerrainModel.RiverDepth != value) SetTerrain(terrain => terrain.RiverDepth = value); }
     }
 
     public int TerrainSeed
     {
         get => TerrainModel.Seed;
-        set => SetTerrain(terrain => terrain.Seed = value);
+        set { if (TerrainModel.Seed != value) SetTerrain(terrain => terrain.Seed = value); }
     }
 
     public int TerrainCoalPercent
     {
         get => TerrainModel.CoalPercent;
-        set => SetTerrain(terrain => terrain.CoalPercent = value);
+        set { if (TerrainModel.CoalPercent != value) SetTerrain(terrain => terrain.CoalPercent = value); }
     }
 
     public int TerrainIronPercent
     {
         get => TerrainModel.IronPercent;
-        set => SetTerrain(terrain => terrain.IronPercent = value);
+        set { if (TerrainModel.IronPercent != value) SetTerrain(terrain => terrain.IronPercent = value); }
     }
 
     public int TerrainGoldPercent
     {
         get => TerrainModel.GoldPercent;
-        set => SetTerrain(terrain => terrain.GoldPercent = value);
+        set { if (TerrainModel.GoldPercent != value) SetTerrain(terrain => terrain.GoldPercent = value); }
     }
 
     public bool TerrainWaterfalls
     {
         get => TerrainModel.Waterfalls;
-        set => SetTerrain(terrain => terrain.Waterfalls = value);
+        set { if (TerrainModel.Waterfalls != value) SetTerrain(terrain => terrain.Waterfalls = value); }
     }
 
     public int TerrainSunLevel
     {
         get => TerrainModel.SunLevel;
-        set => SetTerrain(terrain => terrain.SunLevel = value);
+        set { if (TerrainModel.SunLevel != value) SetTerrain(terrain => terrain.SunLevel = value); }
     }
 
     void NotifyTerrainFields()
@@ -510,7 +596,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void AddLayer()
     {
-        if (manifest == null || !IsEditable)
+        if (manifest == null || !EnsureWritable())
             return;
         var layer = new PresetLayer
         {
@@ -524,7 +610,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void RemoveLayer()
     {
-        if (manifest == null || selectedLayer == null || !IsEditable)
+        if (manifest == null || selectedLayer == null || !EnsureWritable())
             return;
         int index = manifest.Layers.IndexOf(selectedLayer.Model);
         if (index < 0)
@@ -536,7 +622,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void DuplicateLayer()
     {
-        if (manifest == null || selectedLayer == null || !IsEditable)
+        if (manifest == null || selectedLayer == null || !EnsureWritable())
             return;
         int index = manifest.Layers.IndexOf(selectedLayer.Model);
         PresetLayer copy = CloneLayer(selectedLayer.Model);
@@ -579,7 +665,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void MoveLayer(int delta)
     {
-        if (manifest == null || selectedLayer == null || !IsEditable)
+        if (manifest == null || selectedLayer == null || !EnsureWritable())
             return;
         int index = manifest.Layers.IndexOf(selectedLayer.Model);
         int target = index + delta;
@@ -592,7 +678,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void AddScriptNode()
     {
-        if (selectedLayer == null || !IsEditable)
+        if (selectedLayer == null || !EnsureWritable())
             return;
         var node = new PresetNode
         {
@@ -610,7 +696,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void AddBuildNode()
     {
-        if (selectedLayer == null || !IsEditable)
+        if (selectedLayer == null || !EnsureWritable())
             return;
         var node = new PresetNode
         {
@@ -628,7 +714,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void RemoveNode()
     {
-        if (selectedLayer == null || selectedNode == null || !IsEditable)
+        if (selectedLayer == null || selectedNode == null || !EnsureWritable())
             return;
         int index = selectedLayer.Model.Nodes.IndexOf(selectedNode.Model);
         if (index < 0)
@@ -641,7 +727,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void DuplicateNode()
     {
-        if (selectedLayer == null || selectedNode == null || !IsEditable)
+        if (selectedLayer == null || selectedNode == null || !EnsureWritable())
             return;
         int index = selectedLayer.Model.Nodes.IndexOf(selectedNode.Model);
         PresetNode copy = CloneNode(selectedNode.Model);
@@ -655,7 +741,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void MoveNode(int delta)
     {
-        if (selectedLayer == null || selectedNode == null || !IsEditable)
+        if (selectedLayer == null || selectedNode == null || !EnsureWritable())
             return;
         List<PresetNode> nodes = selectedLayer.Model.Nodes;
         int index = nodes.IndexOf(selectedNode.Model);
@@ -742,7 +828,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void RemoveGlobalBuild(string? relative)
     {
-        if (manifest == null || !IsEditable || relative == null)
+        if (manifest == null || !EnsureWritable() || relative == null)
             return;
         manifest.BuildPool.Remove(relative);
         if (GlobalBuildPool.FirstOrDefault(row => row.RelativePath == relative) is { } row)
@@ -768,7 +854,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void RemoveLayerBuild(string? relative)
     {
-        if (selectedLayer == null || !IsEditable || relative == null)
+        if (selectedLayer == null || !EnsureWritable() || relative == null)
             return;
         selectedLayer.Model.Builds.Remove(relative);
         if (selectedLayer.Builds.FirstOrDefault(row => row.RelativePath == relative) is { } row)
@@ -790,6 +876,8 @@ public sealed class PresetEditorViewModel : ViewModelBase
     {
         string? source = await dialogs.PickBuildFileAsync(CancellationToken.None);
         if (string.IsNullOrWhiteSpace(source))
+            return null;
+        if (!EnsureWritable())
             return null;
         if (!services.PresetService.ImportBuild(rootSafe, source, out string? relative,
                 out IReadOnlyList<PresetDiagnostic> diagnostics))
@@ -887,6 +975,8 @@ public sealed class PresetEditorViewModel : ViewModelBase
     {
         if (selectedFile is not { IsScript: true } file)
             return;
+        if (!EnsureWritable())
+            return;
         if (!services.PresetService.WriteScript(root, file.RelativePath, ScriptText, out IReadOnlyList<PresetDiagnostic> written))
         {
             LoadDiagnostics(written);
@@ -900,6 +990,8 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     async Task CreateScriptAsync()
     {
+        if (!EnsureWritable())
+            return;
         string name = SanitizeId(NewScriptName, "скрипт");
         string relative = "scripts/" + name + ".cubic";
         if (services.PresetService.Exists(root, relative))
@@ -928,6 +1020,8 @@ public sealed class PresetEditorViewModel : ViewModelBase
     {
         string? source = await dialogs.PickCubicFileAsync(CancellationToken.None);
         if (string.IsNullOrWhiteSpace(source))
+            return;
+        if (!EnsureWritable())
             return;
         if (!services.PresetService.ImportScript(root, source, out string? relative,
                 out IReadOnlyList<PresetDiagnostic> diagnostics))
@@ -1253,10 +1347,41 @@ public sealed class PresetEditorViewModel : ViewModelBase
             return;
         ManifestChanged?.Invoke();
         if (IsDraft)
+        {
             ScheduleDraftSave();
+        }
+        else if (autoForked)
+        {
+            // Первая правка встроенного пресета: копия уже создана, сразу фиксируем её на диск.
+            autoForked = false;
+            SaveForkedNow();
+        }
         else
+        {
             IsDirty = true;
+        }
         ((AsyncRelayCommand)SaveCommand).NotifyCanExecuteChanged();
+    }
+
+    void SaveForkedNow()
+    {
+        if (manifest == null || entry == null)
+            return;
+        try
+        {
+            PresetSaveResult saved = services.PresetService.Save(manifest, Path.GetFileName(entry.FolderPath));
+            LoadDiagnostics(saved.Diagnostics);
+            IsDirty = false;
+            string folder = entry.FolderPath;
+            // Браузер обновляется после текущей правки: редактор к этому моменту уже сохранён.
+            Dispatcher.UIThread.Post(() => PresetListChanged?.Invoke(folder));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                          or InvalidOperationException or ArgumentException)
+        {
+            StatusText = "Копия не сохранена: " + exception.Message;
+            IsDirty = true;
+        }
     }
 
     /// <summary>
@@ -1316,7 +1441,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     public async Task SaveAsync()
     {
-        if (manifest == null || !IsEditable)
+        if (manifest == null || !EnsureWritable())
             return;
         if (IsDraft)
         {
@@ -1457,8 +1582,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
         manifest = loaded.Manifest;
         if (manifest != null)
             NormalizeManifest(manifest);
-        isReadOnly = loaded.ReadOnly || entry?.IsBroken == true || entry?.Source == PresetSource.BuiltIn
-                     || manifest == null;
+        isReadOnly = loaded.ReadOnly || entry?.IsBroken == true || manifest == null;
         IsDirty = false;
         DraftStatus = IsDraft ? "Черновик восстановлен." : "";
 

@@ -84,16 +84,16 @@ public class PresetBrowserHeadlessTests
     }
 
     [AvaloniaFact]
-    public async Task BuiltInPreset_IsReadOnly_AndCanBeDuplicated()
+    public async Task BuiltInPreset_ForksOnEdit_AndCanBeDuplicated()
     {
         using var f = new PresetGenerationFixture();
         string folder = f.WriteScriptPreset("builtin", "Встроенный", builtIn: true);
         f.Select(folder);
 
         Assert.True(f.Generation.Editor.IsBuiltIn);
-        Assert.True(f.Generation.Editor.IsReadOnly);
-        Assert.False(f.Generation.Editor.IsEditable);
-        Assert.Contains("Встроенный пресет только для чтения", f.Generation.Editor.ReadOnlyBanner);
+        Assert.False(f.Generation.Editor.IsReadOnly);
+        Assert.True(f.Generation.Editor.IsEditable);
+        Assert.Contains("автоматически создаётся пользовательская копия", f.Generation.Editor.ReadOnlyBanner);
         Assert.False(f.Generation.Editor.SaveCommand.CanExecute(null));
 
         await f.Generation.Editor.DuplicateToUserAsync();

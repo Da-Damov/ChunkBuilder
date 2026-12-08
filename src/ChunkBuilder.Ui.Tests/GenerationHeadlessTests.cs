@@ -188,7 +188,7 @@ public class GenerationHeadlessTests
     }
 
     [AvaloniaFact]
-    public void AreaSpan_CentersAndClipsToRange()
+    public void AreaSpan_CentersAndExpandsAroundRange()
     {
         var span = new ChunkSpan(0, 0, 0, 10, 0, 10);
 
@@ -200,9 +200,12 @@ public class GenerationHeadlessTests
         Assert.Equal(span.Cy0, area.Cy0);
         Assert.Equal(span.Cy1, area.Cy1);
 
-        ChunkSpan clipped = ScriptPreviewViewModel.AreaSpan(new ChunkSpan(0, 0, 0, 1, 0, 1), 4);
-        Assert.Equal(0, clipped.Cx0);
-        Assert.Equal(1, clipped.Cx1);
+        // Диапазон меньше области: область расширяется вокруг него, а не схлопывается.
+        ChunkSpan expanded = ScriptPreviewViewModel.AreaSpan(new ChunkSpan(0, 0, 0, 1, 0, 1), 4);
+        Assert.Equal(-1, expanded.Cx0);
+        Assert.Equal(2, expanded.Cx1);
+        Assert.Equal(-1, expanded.Cz0);
+        Assert.Equal(2, expanded.Cz1);
     }
 
     [AvaloniaFact]
@@ -277,6 +280,7 @@ public class GenerationHeadlessTests
             // Terrain-форма.
             f.WriteTerrainPreset("terrain", "Рельеф");
             f.Select(Path.Combine(f.UserPresets, "terrain"));
+            f.Generation.GenerateNewWorld = true;
             Mount(f.Generation);
 
             // Scripts: слои, узлы, параметры, редактор скрипта.

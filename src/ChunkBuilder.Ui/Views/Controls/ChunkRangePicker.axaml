@@ -4,29 +4,29 @@
              x:Class="ChunkBuilder.Views.Controls.ChunkRangePicker"
              x:DataType="vm:IChunkRangeEditor">
 
-    <StackPanel Spacing="8">
-        <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
-            <StackPanel Grid.Column="0" Spacing="6">
+    <StackPanel Spacing="{DynamicResource SpaceMd}">
+        <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="{DynamicResource SpaceMd}" RowSpacing="{DynamicResource SpaceMd}">
+            <StackPanel Grid.Column="0" Spacing="{DynamicResource SpaceSm}">
                 <TextBlock Classes="field-label" Text="От · X" />
                 <TextBox Name="FromXBox" Classes="mono" Text="{Binding FromXText, Mode=TwoWay}" />
             </StackPanel>
-            <StackPanel Grid.Column="1" Spacing="6">
+            <StackPanel Grid.Column="1" Spacing="{DynamicResource SpaceSm}">
                 <TextBlock Classes="field-label" Text="Z" />
                 <TextBox Name="FromYBox" Classes="mono" Text="{Binding FromYText, Mode=TwoWay}" />
             </StackPanel>
-            <StackPanel Grid.Column="2" Spacing="6">
+            <StackPanel Grid.Column="2" Spacing="{DynamicResource SpaceSm}">
                 <TextBlock Classes="field-label" Text="Y" />
                 <TextBox Name="FromZBox" Classes="mono" Text="{Binding FromZText, Mode=TwoWay}" />
             </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="6" >
+            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="{DynamicResource SpaceSm}" >
                 <TextBlock Classes="field-label" Text="До · X" />
                 <TextBox Name="ToXBox" Classes="mono" PlaceholderText="—" Text="{Binding ToXText, Mode=TwoWay}" />
             </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6" >
+            <StackPanel Grid.Row="1" Grid.Column="1" Spacing="{DynamicResource SpaceSm}" >
                 <TextBlock Classes="field-label" Text="Z" />
                 <TextBox Name="ToYBox" Classes="mono" PlaceholderText="—" Text="{Binding ToYText, Mode=TwoWay}" />
             </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="2" Spacing="6" >
+            <StackPanel Grid.Row="1" Grid.Column="2" Spacing="{DynamicResource SpaceSm}" >
                 <TextBlock Classes="field-label" Text="Y" />
                 <TextBox Name="ToZBox" Classes="mono" PlaceholderText="—" Text="{Binding ToZText, Mode=TwoWay}" />
             </StackPanel>

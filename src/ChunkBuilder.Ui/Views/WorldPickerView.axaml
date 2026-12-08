@@ -14,23 +14,23 @@
 
             <!-- Мир -->
             <Border Grid.Row="0" Classes="card">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Мир" IsVisible="{Binding HasWorld}" />
                     <Border Classes="rowline" IsVisible="{Binding HasWorld}">
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                             <Image Grid.Column="0" Source="{x:Static infra:AppIcons.World}"
                                    Width="{DynamicResource SectionItemIconSize}"
                                    Height="{DynamicResource SectionItemIconSize}"
                                    Stretch="Uniform" VerticalAlignment="Center" />
                             <TextBox Grid.Column="1" Classes="mono" Text="{Binding WorldPath, Mode=TwoWay}"
                                      VerticalAlignment="Center" />
-                            <Button Grid.Column="2" Content="Сменить" Padding="12,0"
+                            <Button Grid.Column="2" Content="Сменить"
                                     Command="{Binding OpenWorldPickerCommand}" />
                         </Grid>
                     </Border>
                     <TextBlock Classes="sub" IsVisible="{Binding HasWorld}"
                                Text="{Binding WorldName, StringFormat=Название мира: {0}}" />
-                    <StackPanel Spacing="14" HorizontalAlignment="Center" IsVisible="{Binding !HasWorld}">
+                    <StackPanel Spacing="{DynamicResource SpaceLg}" HorizontalAlignment="Center" IsVisible="{Binding !HasWorld}">
                         <Image Source="{x:Static infra:AppIcons.Folder}" Width="44" Height="44"
                                Stretch="Uniform" HorizontalAlignment="Center"
                                RenderOptions.BitmapInterpolationMode="HighQuality" />
@@ -45,38 +45,38 @@
 
             <!-- Действие -->
             <Border Grid.Row="1" Classes="card">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Действие" />
-                    <Border Classes="segwrap">
-                        <WrapPanel>
-                            <ToggleButton Classes="seg" Content="Заполнить"
-                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Fill}"
-                                          Command="{Binding SelectOperationCommand}"
-                                          CommandParameter="{x:Static models:OperationKind.Fill}" />
-                            <ToggleButton Classes="seg" Content="Вырезать"
-                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Cut}"
-                                          Command="{Binding SelectOperationCommand}"
-                                          CommandParameter="{x:Static models:OperationKind.Cut}" />
-                            <ToggleButton Classes="seg" Content="Экспорт .bsbuild"
-                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}"
-                                          Command="{Binding SelectOperationCommand}"
-                                          CommandParameter="{x:Static models:OperationKind.Export}" />
-                            <ToggleButton Classes="seg" Content="Копировать мир→мир"
-                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Copy}"
-                                          Command="{Binding SelectOperationCommand}"
-                                          CommandParameter="{x:Static models:OperationKind.Copy}" />
-                            <ToggleButton Classes="seg last" Content="Осветить"
-                                          IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Relight}"
-                                          Command="{Binding SelectOperationCommand}"
-                                          CommandParameter="{x:Static models:OperationKind.Relight}" />
-                        </WrapPanel>
-                    </Border>
+                    <WrapPanel Orientation="Horizontal"
+                               ItemSpacing="{DynamicResource SpaceMd}"
+                               LineSpacing="{DynamicResource SpaceMd}">
+                        <ToggleButton Classes="action" Content="Заполнить"
+                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Fill}"
+                                      Command="{Binding SelectOperationCommand}"
+                                      CommandParameter="{x:Static models:OperationKind.Fill}" />
+                        <ToggleButton Classes="action" Content="Вырезать"
+                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Cut}"
+                                      Command="{Binding SelectOperationCommand}"
+                                      CommandParameter="{x:Static models:OperationKind.Cut}" />
+                        <ToggleButton Classes="action" Content="Экспорт .bsbuild"
+                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Export}"
+                                      Command="{Binding SelectOperationCommand}"
+                                      CommandParameter="{x:Static models:OperationKind.Export}" />
+                        <ToggleButton Classes="action" Content="Копировать мир→мир"
+                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Copy}"
+                                      Command="{Binding SelectOperationCommand}"
+                                      CommandParameter="{x:Static models:OperationKind.Copy}" />
+                        <ToggleButton Classes="action" Content="Осветить"
+                                      IsChecked="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Relight}"
+                                      Command="{Binding SelectOperationCommand}"
+                                      CommandParameter="{x:Static models:OperationKind.Relight}" />
+                    </WrapPanel>
                 </StackPanel>
             </Border>
 
             <!-- Диапазон чанков -->
             <Border Grid.Row="2" Classes="card">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
                         <TextBlock Grid.Column="0" Classes="h2" Text="Диапазон чанков" VerticalAlignment="Center" />
                         <Border Grid.Column="1" Classes="badge mono">
@@ -90,9 +90,9 @@
             <!-- Блок (только заполнение) -->
             <Border Grid.Row="3" Classes="card"
                     IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Fill}">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Блок" />
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Тип блока" />
                         <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding DesignBlocks}" SelectedItem="{Binding SelectedBlock, Mode=TwoWay}">
                             <ComboBox.ItemTemplate>
@@ -102,13 +102,13 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                     </StackPanel>
-                    <StackPanel Spacing="6" IsVisible="{Binding !IsAir}">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}" IsVisible="{Binding !IsAir}">
                         <TextBlock Classes="field-label" Text="Параметр data (0–255)" />
                         <NumericUpDown Classes="mono" Minimum="0" Maximum="255"
                                        HorizontalAlignment="Left" MaxWidth="120"
                                        Value="{Binding DataValue, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Spacing="6" IsVisible="{Binding IsAir}">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}" IsVisible="{Binding IsAir}">
                         <TextBlock Classes="field-label" Text="Режим освещения (вместо data)" />
                         <Border Classes="segwrap">
                             <UniformGrid Rows="1">
@@ -133,7 +133,7 @@
             <!-- Контейнеры (вырезать / экспорт / копировать) -->
             <Border Grid.Row="4" Classes="card"
                     IsVisible="{Binding HasContainers}">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Контейнеры в диапазоне" />
                     <Border Classes="segwrap">
                         <UniformGrid Rows="1">
@@ -149,9 +149,9 @@
                     <ItemsControl Name="ContainerItems" ItemsSource="{Binding VisibleContainers}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="models:ContainerEntry">
-                                <StackPanel Spacing="4" Margin="0,0,0,6">
+                                <StackPanel Spacing="{DynamicResource SpaceXs}">
                                     <Border Classes="rowline">
-                                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+                                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                                             <Image Grid.Column="0" Source="{Binding IconKey, Converter={StaticResource IconKey}}"
                                                    Width="{DynamicResource SectionItemIconSize}"
                                                    Height="{DynamicResource SectionItemIconSize}"
@@ -160,20 +160,20 @@
                                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                             <TextBlock Grid.Column="2" Classes="sub" Text="{Binding Summary}"
                                                        VerticalAlignment="Center" />
-                                            <Button Grid.Column="3" Content="Правка" Padding="12,0"
+                                            <Button Grid.Column="3" Content="Правка"
                                                     Command="{Binding #ContainerItems.DataContext.EditContainerCommand}"
                                                     CommandParameter="{Binding}" />
                                         </Grid>
                                     </Border>
 
-                                    <Border Classes="rowline" Padding="10" IsVisible="{Binding IsEditorOpen}">
-                                        <StackPanel Spacing="8">
+                                    <Border Classes="rowline" IsVisible="{Binding IsEditorOpen}">
+                                        <StackPanel Spacing="{DynamicResource SpaceMd}">
                                             <TextBlock Classes="eyebrow"
                                                        Text="{Binding #ContainerItems.DataContext.EditorTitle}" />
 
-                                            <StackPanel Spacing="6" IsVisible="{Binding IsChest}">
+                                            <StackPanel Spacing="{DynamicResource SpaceSm}" IsVisible="{Binding IsChest}">
                                                 <TextBlock Classes="sub" Text="Слоты сундука (не более 16)" />
-                                                <Grid ColumnDefinitions="28,*,80,88,Auto" ColumnSpacing="8" Margin="0,2">
+                                                <Grid ColumnDefinitions="28,*,80,88,Auto" ColumnSpacing="{DynamicResource SpaceMd}">
                                                     <TextBlock Grid.Column="0" Classes="eyebrow" Text="Слот" />
                                                     <TextBlock Grid.Column="1" Classes="eyebrow" Text="Блок (Name / Type / ID)" />
                                                     <TextBlock Grid.Column="2" Classes="eyebrow" Text="data" />
@@ -184,7 +184,7 @@
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate DataType="models:ChestSlotDraft">
                                                             <Grid ColumnDefinitions="28,*,80,88,Auto"
-                                                                  ColumnSpacing="8" Margin="0,2">
+                                                                  ColumnSpacing="{DynamicResource SpaceMd}">
                                                                 <TextBlock Grid.Column="0" Classes="mono"
                                                                            Text="{Binding SlotLabel}" VerticalAlignment="Center" />
                                                                 <ComboBox Grid.Column="1" HorizontalAlignment="Stretch"
@@ -204,10 +204,10 @@
                                                 </ItemsControl>
                                             </StackPanel>
 
-                                            <StackPanel Spacing="6" IsVisible="{Binding IsSign}">
+                                            <StackPanel Spacing="{DynamicResource SpaceSm}" IsVisible="{Binding IsSign}">
                                                 <TextBlock Classes="sub" Text="Текст таблички (4 строки)" />
                                                 <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto"
-                                                      ColumnSpacing="10" RowSpacing="6">
+                                                      ColumnSpacing="{DynamicResource SpaceLg}" RowSpacing="{DynamicResource SpaceSm}">
                                                     <TextBlock Grid.Row="0" Grid.Column="0" Classes="eyebrow" Text="Строка 1" VerticalAlignment="Center" />
                                                     <TextBox Grid.Row="0" Grid.Column="1"
                                                              Text="{Binding #ContainerItems.DataContext.SignLine1, Mode=TwoWay}" />
@@ -248,11 +248,11 @@
 
             <!-- Освещение (relight) -->
             <Border Grid.Row="5" Classes="card" IsVisible="{Binding ShowSunLevel}">
-                <StackPanel Spacing="10">
+                <StackPanel Spacing="{DynamicResource SpaceLg}">
                     <TextBlock Classes="h2" Text="Освещение" />
-                    <StackPanel Orientation="Horizontal" Spacing="10">
+                    <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpaceLg}">
                         <TextBlock Classes="field-label" Text="Яркость (sun), 0–15:" VerticalAlignment="Center" />
-                        <NumericUpDown Classes="mono" Minimum="0" Maximum="15" Width="120"
+                        <NumericUpDown Classes="mono" Minimum="0" Maximum="15" MinWidth="120" MaxWidth="160" HorizontalAlignment="Left"
                                        Value="{Binding SunLevel, Mode=TwoWay}" />
                     </StackPanel>
                     <TextBlock Classes="sub" TextWrapping="Wrap"
@@ -271,8 +271,8 @@
             <!-- Экспорт / Вырезка: назначение и режим -->
             <Border Grid.Row="6" Classes="card"
                     IsVisible="{Binding ShowExportFile}">
-                <StackPanel Spacing="10">
-                    <StackPanel Spacing="6" IsVisible="{Binding IsCut}">
+                <StackPanel Spacing="{DynamicResource SpaceLg}">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}" IsVisible="{Binding IsCut}">
                         <TextBlock Classes="field-label" Text="Режим вырезки" />
                         <ComboBox HorizontalAlignment="Stretch"
                                   ItemsSource="{Binding CutModes}"
@@ -286,14 +286,14 @@
                         </ComboBox>
                         <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding CutModeLabel}" />
                     </StackPanel>
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Папка Cut (пусто = по умолчанию)"
                                    IsVisible="{Binding IsCut}" />
                         <TextBlock Classes="field-label" Text="Файл/имя .bsbuild (пусто = по умолчанию)"
                                    IsVisible="{Binding !IsCut}" />
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                             <TextBox Grid.Column="0" Classes="mono" Text="{Binding ExportFileName, Mode=TwoWay}" />
-                            <Button Grid.Column="1" Content="Выбрать…" Padding="12,0"
+                            <Button Grid.Column="1" Content="Выбрать…"
                                     Command="{Binding PickExportFileCommand}" />
                         </Grid>
                         <TextBlock Classes="sub mono" TextWrapping="Wrap" Text="{Binding ExportDestinationHint}" />
@@ -304,13 +304,13 @@
             <!-- Копирование -->
             <Border Grid.Row="7" Classes="card"
                     IsVisible="{Binding SelectedOperation, Converter={StaticResource EnumToBool}, ConverterParameter=Copy}">
-                <StackPanel Spacing="10">
-                    <StackPanel Spacing="6">
+                <StackPanel Spacing="{DynamicResource SpaceLg}">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Мир-приёмник" />
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                             <TextBox Grid.Column="0" Classes="mono" Text="{Binding TargetWorldPath, Mode=TwoWay}"
                                      VerticalAlignment="Center" />
-                            <Button Grid.Column="1" Content="Выбрать мир…" Padding="12,0"
+                            <Button Grid.Column="1" Content="Выбрать мир…"
                                     Command="{Binding PickTargetWorldCommand}" />
                         </Grid>
                         <TextBlock Classes="sub"

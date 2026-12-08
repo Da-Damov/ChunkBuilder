@@ -4,10 +4,10 @@
              x:Class="ChunkBuilder.Views.Dialogs.ConfirmationDialogView"
              x:DataType="vm:ConfirmationDialogViewModel">
 
-    <StackPanel Spacing="14">
+    <StackPanel Spacing="{DynamicResource SpaceLg}">
         <TextBlock Text="{Binding Title}" FontSize="13.75" FontWeight="SemiBold" />
         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource SpaceLg}">
             <Button Content="Отмена" Command="{Binding CancelCommand}" MinWidth="90" />
             <Button Classes="primary" Content="{Binding ConfirmLabel}" MinWidth="110"
                     Command="{Binding ConfirmCommand}" IsVisible="{Binding !Danger}" />

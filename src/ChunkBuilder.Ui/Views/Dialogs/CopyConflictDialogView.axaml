@@ -3,13 +3,13 @@
              xmlns:vm="using:ChunkBuilder.ViewModels.Dialogs"
              x:Class="ChunkBuilder.Views.Dialogs.CopyConflictDialogView"
              x:DataType="vm:CopyConflictDialogViewModel">
-    <StackPanel Spacing="12" Width="680">
+    <StackPanel Spacing="{DynamicResource SpaceLg}" Width="680">
         <TextBlock Text="Конфликты при копировании" FontSize="13.75" FontWeight="SemiBold" />
         <TextBlock Classes="sub" TextWrapping="Wrap"
                    Text="Найдены существующие файлы в мире-приёмнике. Выберите политику перед записью." />
 
         <Border Classes="callout" IsVisible="{Binding HasChunkConflicts}">
-            <StackPanel Spacing="6">
+            <StackPanel Spacing="{DynamicResource SpaceSm}">
                 <TextBlock FontWeight="SemiBold" Text="Чанки" />
                 <CheckBox IsChecked="{Binding ReplaceChunks}" Content="Перезаписать конфликтующие чанки (иначе пропустить)" />
                 <ItemsControl ItemsSource="{Binding ChunkConflicts}" MaxHeight="160">
@@ -23,7 +23,7 @@
         </Border>
 
         <Border Classes="callout" IsVisible="{Binding HasChestConflicts}">
-            <StackPanel Spacing="6">
+            <StackPanel Spacing="{DynamicResource SpaceSm}">
                 <TextBlock FontWeight="SemiBold" Text="Сундуки" />
                 <CheckBox IsChecked="{Binding ReplaceChests}" Content="Перезаписать конфликтующие сундуки (иначе пропустить)" />
                 <ItemsControl ItemsSource="{Binding ChestConflicts}" MaxHeight="160">
@@ -36,7 +36,7 @@
             </StackPanel>
         </Border>
 
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource SpaceLg}">
             <Button Content="Отмена" Command="{Binding CancelCommand}" MinWidth="90" />
             <Button Classes="primary" Content="Продолжить" Command="{Binding ConfirmCommand}" MinWidth="110" />
         </StackPanel>

@@ -6,26 +6,28 @@
              x:DataType="vm:PresetBrowserViewModel">
 
     <Border Classes="card">
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="{DynamicResource SpaceMd}">
 
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                 <TextBlock Grid.Column="0" Classes="h2" Text="Пресет" VerticalAlignment="Center" />
-                <Button Grid.Column="1" Content="Обновить" Padding="12,0"
+                <Button Grid.Column="1" Content="Обновить"
                         Command="{Binding RefreshCommand}" />
             </Grid>
 
             <!-- Поиск и теги -->
-            <TextBox Text="{Binding SearchText, Mode=TwoWay}"
+            <TextBox Classes="search" Text="{Binding SearchText, Mode=TwoWay}"
                      PlaceholderText="Поиск по имени, id, описанию и тегам…" />
             <ItemsControl ItemsSource="{Binding Tags}" IsVisible="{Binding HasTags}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <WrapPanel Orientation="Horizontal" />
+                        <WrapPanel Orientation="Horizontal"
+                                   ItemSpacing="{DynamicResource SpaceSm}"
+                                   LineSpacing="{DynamicResource SpaceSm}" />
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="models:PresetTagChip">
-                        <ToggleButton Classes="seg" Margin="0,0,6,6" Padding="10,3"
+                        <ToggleButton Classes="chip"
                                       Content="{Binding Tag}"
                                       IsChecked="{Binding IsSelected, Mode=OneWay}"
                                       Command="{Binding ToggleCommand}" />
@@ -33,23 +35,27 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <WrapPanel Orientation="Horizontal">
-                <ToggleButton Classes="seg" Margin="0,0,6,6" Padding="10,3" Content="Избранное"
+            <WrapPanel Orientation="Horizontal"
+                       ItemSpacing="{DynamicResource SpaceSm}"
+                       LineSpacing="{DynamicResource SpaceSm}">
+                <ToggleButton Classes="chip" Content="Избранное"
                               IsChecked="{Binding ShowFavorites, Mode=TwoWay}" />
-                <ToggleButton Classes="seg" Margin="0,0,6,6" Padding="10,3" Content="Недавние"
+                <ToggleButton Classes="chip" Content="Недавние"
                               IsChecked="{Binding ShowRecent, Mode=TwoWay}" />
-                <ToggleButton Classes="seg" Margin="0,0,6,6" Padding="10,3" Content="Показать скрытые"
+                <ToggleButton Classes="chip" Content="Показать скрытые"
                               IsChecked="{Binding ShowHidden, Mode=TwoWay}" />
-                <Button Content="Сбросить" Margin="0,0,6,6" Padding="10,0"
+                <Button Content="Сбросить"
                         Command="{Binding ClearFiltersCommand}" />
             </WrapPanel>
 
-            <WrapPanel Orientation="Horizontal">
-                <Button Classes="primary" Content="+ Свой пресет" Margin="0,0,8,8"
+            <WrapPanel Orientation="Horizontal"
+                       ItemSpacing="{DynamicResource SpaceMd}"
+                       LineSpacing="{DynamicResource SpaceMd}">
+                <Button Classes="primary" Content="+ Свой пресет"
                         Command="{Binding CreateOwnCommand}" />
-                <Button Content="Импорт папки…" Margin="0,0,8,8"
+                <Button Content="Импорт папки…"
                         Command="{Binding ImportFolderCommand}" />
-                <Button Content="Импорт .zip…" Margin="0,0,8,8"
+                <Button Content="Импорт .zip…"
                         Command="{Binding ImportArchiveCommand}" />
                 <TextBlock Classes="sub" Text="Чтение каталога…" VerticalAlignment="Center"
                            IsVisible="{Binding IsBusy}" />
@@ -61,9 +67,9 @@
                      MaxHeight="340" MinHeight="90">
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="models:PresetListItem">
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" MinHeight="48">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource SpaceLg}" MinHeight="{DynamicResource ListItemMinHeight}">
                             <Border Grid.Column="0" Classes="badge" Width="30" Height="30"
-                                    CornerRadius="6" VerticalAlignment="Center">
+                                    CornerRadius="{DynamicResource CornerMd}" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding IconText}" FontWeight="SemiBold"
                                            HorizontalAlignment="Center" />
                             </Border>
@@ -91,8 +97,8 @@
 
             <!-- Карточка выбранного -->
             <Border Classes="rowline" IsVisible="{Binding HasSelection}">
-                <StackPanel Spacing="8">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                         <TextBlock Grid.Column="0" Text="{Binding SelectedTitle}" FontSize="14"
                                    FontWeight="SemiBold" VerticalAlignment="Center" />
                         <Border Grid.Column="1" Classes="badge">
@@ -101,17 +107,19 @@
                     </Grid>
                     <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding SelectedDescription}" />
 
-                    <WrapPanel Orientation="Horizontal">
-                        <Border Classes="badge" Margin="0,0,6,4">
+                    <WrapPanel Orientation="Horizontal"
+                               ItemSpacing="{DynamicResource SpaceSm}"
+                               LineSpacing="{DynamicResource SpaceSm}">
+                        <Border Classes="badge">
                             <TextBlock Text="{Binding SelectedSourceText}" />
                         </Border>
-                        <Border Classes="badge" Margin="0,0,6,4">
+                        <Border Classes="badge">
                             <TextBlock Text="{Binding SelectedSchemaText}" />
                         </Border>
-                        <Border Classes="badge warn" Margin="0,0,6,4" IsVisible="{Binding IsSelectedDraft}">
+                        <Border Classes="badge warn" IsVisible="{Binding IsSelectedDraft}">
                             <TextBlock Text="черновик" />
                         </Border>
-                        <Border Classes="badge" Margin="0,0,6,4" IsVisible="{Binding IsSelectedBroken}">
+                        <Border Classes="badge" IsVisible="{Binding IsSelectedBroken}">
                             <TextBlock Text="повреждён" />
                         </Border>
                     </WrapPanel>
@@ -125,7 +133,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="models:PresetDiagnosticRow">
                                 <Border Classes="rowline">
-                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource SpaceMd}">
                                         <Border Grid.Column="0" Classes="badge"
                                                 Classes.err="{Binding IsError}"
                                                 Classes.warn="{Binding !IsError}"
@@ -144,16 +152,18 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <WrapPanel Orientation="Horizontal">
-                        <Button Content="В избранное" Margin="0,0,8,8"
+                    <WrapPanel Orientation="Horizontal"
+                               ItemSpacing="{DynamicResource SpaceMd}"
+                               LineSpacing="{DynamicResource SpaceMd}">
+                        <Button Content="В избранное"
                                 Command="{Binding ToggleFavoriteCommand}" />
-                        <Button Content="Дублировать" Margin="0,0,8,8"
+                        <Button Content="Дублировать"
                                 Command="{Binding DuplicateCommand}" />
-                        <Button Content="Экспорт…" Margin="0,0,8,8"
+                        <Button Content="Экспорт…"
                                 Command="{Binding ExportCommand}" />
-                        <Button Classes="danger" Content="Удалить" Margin="0,0,8,8"
+                        <Button Classes="danger" Content="Удалить"
                                 Command="{Binding DeleteCommand}" />
-                        <Button Content="Открыть папку" Margin="0,0,8,8"
+                        <Button Content="Открыть папку"
                                 IsVisible="{Binding IsDesktop}"
                                 Command="{Binding OpenFolderCommand}" />
                     </WrapPanel>

@@ -12,13 +12,13 @@
 
             <!-- Недавние миры -->
             <Border Grid.Row="0" Classes="card">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Недавние миры" />
                     <ItemsControl Name="RecentList" ItemsSource="{Binding RecentWorlds}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="models:RecentWorldRow">
                                 <Border Classes="rowline">
-                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                                         <Image Grid.Column="0" Source="{x:Static infra:AppIcons.Pin}"
                                                Width="14" Height="14" Stretch="Uniform"
                                                IsVisible="{Binding IsPinned}" VerticalAlignment="Center" />
@@ -48,11 +48,11 @@
 
             <!-- Настройки -->
             <Border Grid.Row="1" Classes="card">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Настройки" />
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Тема" />
-                        <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="26">
+                        <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpaceLg}" MinHeight="26">
                             <TextBlock Text="Светлая" VerticalAlignment="Center"
                                        Foreground="{DynamicResource MutedBrush}" />
                             <CheckBox Classes="switch" IsChecked="{Binding IsDarkTheme, Mode=TwoWay}" />
@@ -64,31 +64,31 @@
                                 Command="{Binding ThemeAutoCommand}" />
                     </StackPanel>
 
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Иконки и Шрифты" />
-                        <Border Classes="rowline" Padding="8">
-                            <StackPanel Spacing="8">
+                        <Border Classes="rowline" Padding="{DynamicResource InsetMd}">
+                            <StackPanel Spacing="{DynamicResource SpaceMd}">
                                 <TextBlock Classes="sub" Text="Боковое меню" />
-                                <Grid ColumnDefinitions="*,120" ColumnSpacing="10">
+                                <Grid ColumnDefinitions="*,120" ColumnSpacing="{DynamicResource SpaceLg}">
                                     <TextBlock Text="Размер иконок" VerticalAlignment="Center" />
                                     <NumericUpDown Grid.Column="1" Minimum="{Binding UiSizeMinimum}" Maximum="{Binding UiSizeMaximum}" Increment="1"
                                                    ClipValueToMinMax="True"
                                                    Value="{Binding SidebarIconSize, Mode=TwoWay}" />
                                 </Grid>
-                                <Grid ColumnDefinitions="*,120" ColumnSpacing="10">
+                                <Grid ColumnDefinitions="*,120" ColumnSpacing="{DynamicResource SpaceLg}">
                                     <TextBlock Text="Размер шрифта" VerticalAlignment="Center" />
                                     <NumericUpDown Grid.Column="1" Minimum="{Binding UiSizeMinimum}" Maximum="{Binding UiSizeMaximum}" Increment="1"
                                                    ClipValueToMinMax="True"
                                                    Value="{Binding SidebarFontSize, Mode=TwoWay}" />
                                 </Grid>
                                 <TextBlock Classes="sub" Text="Пункты внутри разделов" Margin="0,4,0,0" />
-                                <Grid ColumnDefinitions="*,120" ColumnSpacing="10">
+                                <Grid ColumnDefinitions="*,120" ColumnSpacing="{DynamicResource SpaceLg}">
                                     <TextBlock Text="Размер иконок" VerticalAlignment="Center" />
                                     <NumericUpDown Grid.Column="1" Minimum="{Binding UiSizeMinimum}" Maximum="{Binding UiSizeMaximum}" Increment="1"
                                                    ClipValueToMinMax="True"
                                                    Value="{Binding SectionIconSize, Mode=TwoWay}" />
                                 </Grid>
-                                <Grid ColumnDefinitions="*,120" ColumnSpacing="10">
+                                <Grid ColumnDefinitions="*,120" ColumnSpacing="{DynamicResource SpaceLg}">
                                     <TextBlock Text="Размер шрифта" VerticalAlignment="Center" />
                                     <NumericUpDown Grid.Column="1" Minimum="{Binding UiSizeMinimum}" Maximum="{Binding UiSizeMaximum}" Increment="1"
                                                    ClipValueToMinMax="True"
@@ -100,7 +100,7 @@
                         </Border>
                     </StackPanel>
 
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Режим интерфейса" />
                         <ComboBox HorizontalAlignment="Stretch"
                                   ItemsSource="{Binding LayoutOptions}"
@@ -115,14 +115,14 @@
                                    Text="Горизонтальный — навигация сверху или снизу. Вертикальный — навигация слева или справа. «Обычный» и «перевёрнутый» — положение панели." />
                     </StackPanel>
 
-                    <StackPanel Orientation="Horizontal" Spacing="10" MinHeight="34"
+                    <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpaceLg}" MinHeight="34"
                                 IsVisible="{Binding IsDesktop}">
                         <CheckBox Classes="switch" IsChecked="{Binding DragDropEnabled}" />
                         <TextBlock Text="Drag&amp;drop файлов .bsbuild" VerticalAlignment="Center" />
                     </StackPanel>
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Папка бэкапов" />
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                             <TextBox Grid.Column="0" Classes="mono" IsReadOnly="True" Text="{Binding BackupDirectory}" />
                             <Button Grid.Column="1" Content="Обзор…" IsVisible="{Binding IsDesktop}"
                                     Command="{Binding PickBackupDirectoryCommand}" />
@@ -130,11 +130,11 @@
                         <TextBlock Classes="sub" TextWrapping="Wrap" IsVisible="{Binding IsAndroid}"
                                    Text="На Android бэкапы хранятся во внутреннем хранилище приложения: системный диалог не отдаёт путь, доступный для записи." />
                     </StackPanel>
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Лимит бэкапов на мир" />
                         <NumericUpDown Minimum="1" Maximum="100" Value="{Binding BackupLimit, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Конфликт чанков" />
                         <ComboBox ItemsSource="{Binding DefaultCollisions}"
                                   SelectedItem="{Binding DefaultCollision, Mode=TwoWay}">
@@ -145,7 +145,7 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                     </StackPanel>
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Конфликт сундуков" />
                         <ComboBox ItemsSource="{Binding DefaultChestCollisions}"
                                   SelectedItem="{Binding DefaultChestCollision, Mode=TwoWay}">
@@ -156,7 +156,7 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                     </StackPanel>
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Язык" />
                         <TextBox Classes="mono" HorizontalAlignment="Left" MaxWidth="120"
                                  Text="{Binding Language, Mode=TwoWay}" />
@@ -164,7 +164,7 @@
 
                     <!-- Генерация: потоки -->
                     <TextBlock Classes="field-label" Text="Генерация" Margin="0,6,0,0" />
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Text="Потоков генерации" />
                         <ComboBox HorizontalAlignment="Stretch"
                                   ItemsSource="{Binding GenerationThreadOptions}"
@@ -181,7 +181,7 @@
 
                     <!-- Скриптовая генерация -->
                     <TextBlock Classes="field-label" Text="Скрипты" Margin="0,6,0,0" />
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Text="Порог предупреждения, чанков" />
                         <NumericUpDown Minimum="0" Maximum="1000000" Increment="256"
                                        ClipValueToMinMax="True"
@@ -189,7 +189,7 @@
                         <TextBlock Classes="sub" TextWrapping="Wrap"
                                    Text="0 отключает предупреждение. Превышение порога не блокирует запуск." />
                     </StackPanel>
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Text="Бэкап по умолчанию" />
                         <ComboBox HorizontalAlignment="Stretch"
                                   ItemsSource="{Binding ScriptBackupOptions}"
@@ -201,7 +201,7 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                     </StackPanel>
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Text="Свет по умолчанию, 0–15" />
                         <NumericUpDown Minimum="0" Maximum="15" ClipValueToMinMax="True"
                                        Value="{Binding ScriptDefaultLight, Mode=TwoWay}" />

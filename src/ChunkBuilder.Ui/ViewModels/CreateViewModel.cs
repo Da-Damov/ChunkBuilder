@@ -52,7 +52,15 @@ public sealed class CreateViewModel : ViewModelBase
         UseCurrentSpawnCommand = new RelayCommand(UseCurrentSpawn, () => HasCurrentSpawn && !isBusy);
         SelectModeCommand = new RelayCommand<WorldMode?>(value =>
         {
-            if (value is WorldMode selected) Mode = selected;
+            if (value is not WorldMode selected)
+                return;
+            if (Mode == selected)
+            {
+                // Повторный клик не снимает отметку с выбранного режима.
+                OnPropertyChanged(nameof(Mode));
+                return;
+            }
+            Mode = selected;
         });
 
         AttachRunner();

@@ -4,18 +4,18 @@
              x:Class="ChunkBuilder.Views.Dialogs.ScriptBackupDialogView"
              x:DataType="vm:ScriptBackupDialogViewModel">
 
-    <StackPanel Spacing="12" Width="520">
+    <StackPanel Spacing="{DynamicResource SpaceLg}" Width="520">
         <TextBlock Text="{Binding Title}" FontSize="13.75" FontWeight="SemiBold" />
         <TextBlock TextWrapping="Wrap" Text="{Binding PlannedText}" />
         <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ThresholdText}" />
         <Border Classes="callout">
-            <StackPanel Spacing="6">
+            <StackPanel Spacing="{DynamicResource SpaceSm}">
                 <TextBlock TextWrapping="Wrap" Text="{Binding TouchedHint}" />
                 <TextBlock TextWrapping="Wrap" Text="{Binding NoneHint}" />
                 <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding CancelHint}" />
             </StackPanel>
         </Border>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource SpaceLg}">
             <Button Content="Отмена" Command="{Binding CancelCommand}" MinWidth="90" />
             <Button Content="Без бэкапа" Command="{Binding NoneCommand}" MinWidth="110" />
             <Button Classes="primary" Content="Затронутые файлы" Command="{Binding TouchedCommand}"

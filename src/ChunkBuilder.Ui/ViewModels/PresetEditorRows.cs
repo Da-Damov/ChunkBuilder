@@ -57,7 +57,9 @@ public sealed class PresetLayerItem : ObservableObject
         get => Model.Name;
         set
         {
-            if (!editor.IsEditable || string.Equals(Model.Name, value, StringComparison.Ordinal))
+            if (string.Equals(Model.Name, value, StringComparison.Ordinal))
+                return;
+                if (!editor.EnsureWritable())
                 return;
             Model.Name = value ?? "";
             OnPropertyChanged();
@@ -70,7 +72,9 @@ public sealed class PresetLayerItem : ObservableObject
         get => Model.Enabled;
         set
         {
-            if (!editor.IsEditable || Model.Enabled == value)
+            if (Model.Enabled == value)
+                return;
+                if (!editor.EnsureWritable())
                 return;
             Model.Enabled = value;
             OnPropertyChanged();
@@ -136,10 +140,34 @@ public sealed class PresetNodeItem : ObservableObject
             editor.SelectedNode = this;
             editor.MoveNodeDownCommand.Execute(null);
         });
-        SetRandomCommand = new RelayCommand(() => PlacementMode = BuildPlacementMode.Random);
-        SetFixedCommand = new RelayCommand(() => PlacementMode = BuildPlacementMode.Fixed);
-        SetSurfaceAnchorCommand = new RelayCommand(() => Anchor = BuildAnchor.Surface);
-        SetOriginAnchorCommand = new RelayCommand(() => Anchor = BuildAnchor.Origin);
+        SetRandomCommand = new RelayCommand(() =>
+        {
+            if (Placement.Mode == BuildPlacementMode.Random)
+                OnPropertyChanged(nameof(IsRandomPlacement));
+            else
+                PlacementMode = BuildPlacementMode.Random;
+        });
+        SetFixedCommand = new RelayCommand(() =>
+        {
+            if (Placement.Mode == BuildPlacementMode.Fixed)
+                OnPropertyChanged(nameof(IsFixedPlacement));
+            else
+                PlacementMode = BuildPlacementMode.Fixed;
+        });
+        SetSurfaceAnchorCommand = new RelayCommand(() =>
+        {
+            if (Placement.Anchor == BuildAnchor.Surface)
+                OnPropertyChanged(nameof(Anchor));
+            else
+                Anchor = BuildAnchor.Surface;
+        });
+        SetOriginAnchorCommand = new RelayCommand(() =>
+        {
+            if (Placement.Anchor == BuildAnchor.Origin)
+                OnPropertyChanged(nameof(Anchor));
+            else
+                Anchor = BuildAnchor.Origin;
+        });
         RebuildParameters();
     }
 
@@ -164,7 +192,9 @@ public sealed class PresetNodeItem : ObservableObject
         get => Model.Name;
         set
         {
-            if (!editor.IsEditable || string.Equals(Model.Name, value, StringComparison.Ordinal))
+            if (string.Equals(Model.Name, value, StringComparison.Ordinal))
+                return;
+                if (!editor.EnsureWritable())
                 return;
             Model.Name = value ?? "";
             OnPropertyChanged();
@@ -178,7 +208,9 @@ public sealed class PresetNodeItem : ObservableObject
         get => Model.Id;
         set
         {
-            if (!editor.IsEditable || string.Equals(Model.Id, value, StringComparison.Ordinal))
+            if (string.Equals(Model.Id, value, StringComparison.Ordinal))
+                return;
+                if (!editor.EnsureWritable())
                 return;
             Model.Id = value ?? "";
             editor.NotifyIdChanged("узла");
@@ -206,7 +238,9 @@ public sealed class PresetNodeItem : ObservableObject
         get => Model.Script;
         set
         {
-            if (!editor.IsEditable || string.Equals(Model.Script, value, StringComparison.Ordinal))
+            if (string.Equals(Model.Script, value, StringComparison.Ordinal))
+                return;
+                if (!editor.EnsureWritable())
                 return;
             Model.Script = value;
             Model.Generator = null;
@@ -225,7 +259,9 @@ public sealed class PresetNodeItem : ObservableObject
         get => Model.Generator;
         set
         {
-            if (!editor.IsEditable || string.Equals(Model.Generator, value, StringComparison.Ordinal))
+            if (string.Equals(Model.Generator, value, StringComparison.Ordinal))
+                return;
+                if (!editor.EnsureWritable())
                 return;
             Model.Generator = value;
             OnPropertyChanged();
@@ -243,7 +279,9 @@ public sealed class PresetNodeItem : ObservableObject
         get => Model.Build;
         set
         {
-            if (!editor.IsEditable || string.Equals(Model.Build, value, StringComparison.Ordinal))
+            if (string.Equals(Model.Build, value, StringComparison.Ordinal))
+                return;
+                if (!editor.EnsureWritable())
                 return;
             Model.Build = value;
             OnPropertyChanged();
@@ -261,7 +299,9 @@ public sealed class PresetNodeItem : ObservableObject
         get => Placement.Mode;
         set
         {
-            if (!editor.IsEditable || Placement.Mode == value)
+            if (Placement.Mode == value)
+                return;
+                if (!editor.EnsureWritable())
                 return;
             Placement.Mode = value;
             OnPropertyChanged();
@@ -280,10 +320,10 @@ public sealed class PresetNodeItem : ObservableObject
         get => Placement.ChancePercent;
         set
         {
-            if (!editor.IsEditable)
-                return;
             int next = Math.Clamp(value, 0, 100);
             if (Placement.ChancePercent == next)
+                return;
+            if (!editor.EnsureWritable())
                 return;
             Placement.ChancePercent = next;
             OnPropertyChanged();
@@ -297,7 +337,9 @@ public sealed class PresetNodeItem : ObservableObject
         get => Placement.Anchor;
         set
         {
-            if (!editor.IsEditable || Placement.Anchor == value)
+            if (Placement.Anchor == value)
+                return;
+            if (!editor.EnsureWritable())
                 return;
             Placement.Anchor = value;
             OnPropertyChanged();
@@ -329,7 +371,9 @@ public sealed class PresetNodeItem : ObservableObject
         get => Placement.MinY;
         set
         {
-            if (!editor.IsEditable || Placement.MinY == value) return;
+            if (Placement.MinY == value) return;
+
+            if (!editor.EnsureWritable()) return;
             Placement.MinY = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(PlacementSummary));
@@ -342,7 +386,9 @@ public sealed class PresetNodeItem : ObservableObject
         get => Placement.MaxY;
         set
         {
-            if (!editor.IsEditable || Placement.MaxY == value) return;
+            if (Placement.MaxY == value) return;
+
+            if (!editor.EnsureWritable()) return;
             Placement.MaxY = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(PlacementSummary));
@@ -355,10 +401,10 @@ public sealed class PresetNodeItem : ObservableObject
         get => Placement.Radius;
         set
         {
-            if (!editor.IsEditable)
-                return;
             int next = Math.Clamp(value, 0, 8);
             if (Placement.Radius == next) return;
+            if (!editor.EnsureWritable())
+                return;
             Placement.Radius = next;
             OnPropertyChanged();
             OnPropertyChanged(nameof(PlacementSummary));
@@ -379,12 +425,12 @@ public sealed class PresetNodeItem : ObservableObject
 
     void SetOffset(int index, int value)
     {
-        if (!editor.IsEditable)
-            return;
         int[] offset = Placement.Offset ??= new[] { 16, 0, 16 };
         if (offset.Length != 3)
             offset = new[] { 16, 0, 16 };
         if (offset[index] == value)
+            return;
+        if (!editor.EnsureWritable())
             return;
         offset[index] = value;
         Placement.Offset = offset;
@@ -424,7 +470,7 @@ public sealed class PresetNodeItem : ObservableObject
                     ? overridden
                     : parameter.Default;
                 Parameters.Add(new PresetParameterItem(Model, parameter.Name, parameter.Type,
-                    parameter.Default, value, Changed, editor.IsEditable));
+                    parameter.Default, value, Changed, editor));
             }
         }
         else
@@ -433,7 +479,7 @@ public sealed class PresetNodeItem : ObservableObject
                          .OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
                 Parameters.Add(new PresetParameterItem(Model, pair.Key, GuessType(pair.Value),
-                    null, pair.Value, Changed, editor.IsEditable));
+                    null, pair.Value, Changed, editor));
             }
         }
 
@@ -458,9 +504,9 @@ public sealed class PresetNodeItem : ObservableObject
 public sealed class PresetParameterItem : ObservableObject
 {
     readonly PresetNode node;
+    readonly PresetEditorViewModel editor;
     readonly Action changed;
     readonly string type;
-    readonly bool editable;
     object? current;
 
     decimal? numberValue;
@@ -470,12 +516,12 @@ public sealed class PresetParameterItem : ObservableObject
     string jsonStatus = "";
 
     public PresetParameterItem(PresetNode node, string name, string type, object? defaultValue,
-        object? currentValue, Action changed, bool editable)
+        object? currentValue, Action changed, PresetEditorViewModel editor)
     {
         this.node = node;
         this.changed = changed;
         this.type = type ?? "";
-        this.editable = editable;
+        this.editor = editor;
         Name = name;
         DefaultValue = defaultValue;
         current = currentValue;
@@ -510,16 +556,18 @@ public sealed class PresetParameterItem : ObservableObject
     public bool IsBool => type is "булево" or "bool";
     public bool IsString => type is "строка" or "string";
     public bool IsComplex => !IsNumber && !IsBool && !IsString;
-    public bool IsEditable => editable;
+    public bool IsEditable => editor.IsEditable;
 
     public decimal? NumberValue
     {
         get => numberValue;
         set
         {
-            if (!editable)
+            if (numberValue == value || value is null)
                 return;
-            if (!SetProperty(ref numberValue, value) || value is null)
+            if (!editor.EnsureWritable())
+                return;
+            if (!SetProperty(ref numberValue, value))
                 return;
             decimal number = value.Value;
             object literal = current switch
@@ -538,7 +586,9 @@ public sealed class PresetParameterItem : ObservableObject
         get => boolValue;
         set
         {
-            if (editable && SetProperty(ref boolValue, value))
+            if (boolValue == value)
+                return;
+            if (editor.EnsureWritable() && SetProperty(ref boolValue, value))
                 SetValue(value);
         }
     }
@@ -548,8 +598,11 @@ public sealed class PresetParameterItem : ObservableObject
         get => textValue;
         set
         {
-            if (editable && SetProperty(ref textValue, value ?? ""))
-                SetValue(value ?? "");
+            string next = value ?? "";
+            if (string.Equals(textValue, next, StringComparison.Ordinal))
+                return;
+            if (editor.EnsureWritable() && SetProperty(ref textValue, next))
+                SetValue(next);
         }
     }
 
@@ -569,11 +622,11 @@ public sealed class PresetParameterItem : ObservableObject
 
     void ApplyJson()
     {
-        if (!editable)
-            return;
         try
         {
             object? parsed = JsonSerializer.Deserialize<object?>(jsonText, PresetJson.ReadOptions);
+            if (!editor.EnsureWritable())
+                return;
             JsonStatus = "Значение принято.";
             SetValue(parsed);
         }

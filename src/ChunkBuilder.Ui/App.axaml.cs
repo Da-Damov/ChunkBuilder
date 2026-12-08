@@ -14,6 +14,7 @@ public partial class App : Avalonia.Application
     public override void OnFrameworkInitializationCompleted()
     {
         var services = new AppServices();
+        ApplyPlatformResources();
 
         // Системная тема опрашивается один раз при старте; ручной выбор перекрывает её
         // до нажатия «Авто» в настройках.
@@ -36,5 +37,22 @@ public partial class App : Avalonia.Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Платформенная шкала: на Android зона нажатия кнопок и полей не меньше 48 dp,
+    /// на десктопе остаётся компактная высота. Значения живут в ресурсах App.axaml.
+    /// </summary>
+    void ApplyPlatformResources()
+    {
+        if (!OperatingSystem.IsAndroid())
+            return;
+        Resources["ControlHeight"] = 48d;
+        Resources["ControlPadding"] = new Thickness(16, 0);
+        Resources["CompactPadding"] = new Thickness(10, 0);
+        Resources["CardPadding"] = new Thickness(12);
+        Resources["BottomNavFontSize"] = 9.5d;
+        Resources["BottomNavIconSize"] = 16d;
+        Resources["TinyButtonSize"] = 32d;
     }
 }

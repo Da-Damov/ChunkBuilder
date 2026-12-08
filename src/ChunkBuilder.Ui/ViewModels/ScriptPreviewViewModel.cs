@@ -44,13 +44,34 @@ public sealed class ScriptPreviewViewModel : ViewModelBase
         foreach (PreviewSizeOption option in SizeOptions)
         {
             PreviewSizeOption captured = option;
-            option.SelectCommand = new RelayCommand(() => PreviewChunkSize = captured.Chunks);
+            option.SelectCommand = new RelayCommand(() =>
+            {
+                if (PreviewChunkSize == captured.Chunks)
+                {
+                    // Повторный клик не должен снимать отметку с выбранной ячейки.
+                    captured.NotifySelected();
+                    return;
+                }
+                PreviewChunkSize = captured.Chunks;
+            });
         }
         SyncSizeOptions();
 
         RefreshPreviewCommand = new RelayCommand(() => _ = RunNowAsync());
-        Show2DCommand = new RelayCommand(() => Preview3D = false);
-        Show3DCommand = new RelayCommand(() => Preview3D = true);
+        Show2DCommand = new RelayCommand(() =>
+        {
+            if (!Preview3D)
+                OnPropertyChanged(nameof(Preview3D));
+            else
+                Preview3D = false;
+        });
+        Show3DCommand = new RelayCommand(() =>
+        {
+            if (Preview3D)
+                OnPropertyChanged(nameof(Preview3D));
+            else
+                Preview3D = true;
+        });
         CancelCommand = new RelayCommand(Cancel);
     }
 
@@ -132,21 +153,31 @@ public sealed class ScriptPreviewViewModel : ViewModelBase
         set => previewDelayMs = Math.Max(1, value);
     }
 
-    /// <summary>Область превью: N×N чанков по X/Z, центрированная в диапазоне, Y из диапазона.</summary>
+    /// <summary>
+    /// Область превью: N×N чанков по X/Z вокруг центра диапазона. Если диапазон больше области,
+    /// показывается его центральная часть; если меньше — область расширяется вокруг него,
+    /// чтобы выбор 1/2/4/8/16 всегда менял превью. Y всегда из диапазона.
+    /// </summary>
     public static ChunkSpan AreaSpan(ChunkSpan span, int size)
     {
-        (int cx0, int cx1) = ClampSide(span.Cx0, span.Cx1, size);
-        (int cz0, int cz1) = ClampSide(span.Cz0, span.Cz1, size);
+        int side = Math.Max(1, size);
+        (int cx0, int cx1) = Around(span.Cx0, span.Cx1, side);
+        (int cz0, int cz1) = Around(span.Cz0, span.Cz1, side);
         return new ChunkSpan(cx0, span.Cy0, cz0, cx1, span.Cy1, cz1);
     }
 
-    static (int Start, int End) ClampSide(int min, int max, int size)
+    static (int Start, int End) Around(int min, int max, int size)
     {
         int count = max - min + 1;
-        if (count <= size)
-            return (min, max);
-        int start = min + (count - size) / 2;
-        return (start, start + size - 1);
+        if (count >= size)
+        {
+            int start = min + (count - size) / 2;
+            return (start, start + size - 1);
+        }
+
+        int center = min + (count - 1) / 2;
+        int first = center - (size - 1) / 2;
+        return (first, first + size - 1);
     }
 
     public string AreaText
@@ -160,13 +191,17 @@ public sealed class ScriptPreviewViewModel : ViewModelBase
             int step = ScriptPreview.EffectiveStep(area, 1);
             int sizeX = area.Cx1 - area.Cx0 + 1;
             int sizeZ = area.Cz1 - area.Cz0 + 1;
+            ChunkSpan range = request.Span;
+            bool expanded = area.Cx0 < range.Cx0 || area.Cx1 > range.Cx1
+                            || area.Cz0 < range.Cz0 || area.Cz1 > range.Cz1;
             return "Область: " + sizeX.ToString(CultureInfo.InvariantCulture)
                 + "×" + sizeZ.ToString(CultureInfo.InvariantCulture)
                 + " чанков (" + (sizeX * ChunkFiles.Size).ToString(CultureInfo.InvariantCulture) + "×"
                 + (sizeZ * ChunkFiles.Size).ToString(CultureInfo.InvariantCulture) + " блоков), шаг " + step.ToString(CultureInfo.InvariantCulture)
                 + ", Y " + area.OriginY.ToString(CultureInfo.InvariantCulture) + ".."
                 + area.LastY.ToString(CultureInfo.InvariantCulture)
-                + ", чанков к обработке: " + area.Count.ToString(CultureInfo.InvariantCulture);
+                + ", чанков к обработке: " + area.Count.ToString(CultureInfo.InvariantCulture)
+                + (expanded ? " (диапазон меньше области: показано вокруг него)" : "");
         }
     }
 

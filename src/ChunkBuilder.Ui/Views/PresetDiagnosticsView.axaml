@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
+             x:Class="ChunkBuilder.Views.PresetDiagnosticsView"
+             x:DataType="vm:PresetEditorViewModel">
+
+    <!-- Панель диагностики пресета: каталог, компиляция и ошибки скриптов. -->
+    <Border Classes="card" IsVisible="{Binding ShowDiagnostics}">
+        <StackPanel Spacing="{DynamicResource SpaceMd}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
+                <TextBlock Grid.Column="0" Classes="h2" Text="Диагностика" VerticalAlignment="Center" />
+                <Border Grid.Column="1" Classes="badge" Classes.err="{Binding HasErrors}">
+                    <TextBlock Text="{Binding DiagnosticsSummary}" />
+                </Border>
+            </Grid>
+
+            <ItemsControl ItemsSource="{Binding Diagnostics}" IsVisible="{Binding HasDiagnostics}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="models:PresetDiagnosticRow">
+                        <Border Classes="rowline">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource SpaceMd}">
+                                <Border Grid.Column="0" Classes="badge"
+                                        Classes.err="{Binding IsError}"
+                                        Classes.warn="{Binding !IsError}"
+                                        VerticalAlignment="Top">
+                                    <TextBlock Text="{Binding SeverityText}" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="{DynamicResource SpaceXs}">
+                                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                                    <TextBlock Classes="sub mono" Text="{Binding Location}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="{DynamicResource SpaceXs}" HorizontalAlignment="Right">
+                                    <TextBlock Classes="sub mono" Text="{Binding Code}"
+                                               VerticalAlignment="Top" />
+                                    <Button Classes="ghost" Content="Открыть"
+                                            IsVisible="{Binding HasOpenCommand}"
+                                            Command="{Binding OpenCommand}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Classes="sub" Text="Сообщений нет." IsVisible="{Binding !HasDiagnostics}" />
+        </StackPanel>
+    </Border>
+</UserControl>

@@ -135,6 +135,9 @@ public sealed class PreviewSizeOption : ObservableObject
         set => SetProperty(ref isSelected, value);
     }
 
+    /// <summary>Принудительно обновить привязку после клика по уже выбранной ячейке.</summary>
+    public void NotifySelected() => OnPropertyChanged(nameof(IsSelected));
+
     public System.Windows.Input.ICommand? SelectCommand { get; set; }
 
     public override string ToString() => Label;

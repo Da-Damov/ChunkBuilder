@@ -6,7 +6,7 @@
              x:Class="ChunkBuilder.Views.Dialogs.WorldPickerDialogView"
              x:DataType="vm:WorldPickerDialogViewModel">
 
-    <StackPanel Spacing="14">
+    <StackPanel Spacing="{DynamicResource SpaceLg}">
         <TextBlock Text="{Binding Title}" FontSize="13.75" FontWeight="SemiBold" />
         <TextBlock Classes="sub" Text="Автопоиск отключён. Выберите папку вручную." />
 
@@ -14,12 +14,12 @@
             <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="models:RecentWorldRow">
                     <Border Classes="rowline">
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                             <Image Grid.Column="0" Source="{x:Static infra:AppIcons.Folder}"
                                    Width="18" Height="18" Stretch="Uniform" />
                             <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Name}"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            <Button Grid.Column="2" Classes="primary" Content="Открыть" Padding="12,0"
+                            <Button Grid.Column="2" Classes="primary" Content="Открыть"
                                     Command="{Binding #RecentList.DataContext.SelectCommand}"
                                     CommandParameter="{Binding}" />
                         </Grid>
@@ -32,7 +32,7 @@
                    IsVisible="{Binding IsAndroid}" />
         <TextBlock Classes="sub" Text="Копирование папки…" IsVisible="{Binding IsImporting}" />
 
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource SpaceLg}">
             <Button Content="Отмена" Command="{Binding CancelCommand}" />
             <Button Classes="primary" Content="Выбрать папку…" IsVisible="{Binding ShowFolderPicker}"
                     IsEnabled="{Binding CanPickFolder}"

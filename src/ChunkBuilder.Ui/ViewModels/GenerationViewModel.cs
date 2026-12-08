@@ -34,6 +34,16 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     PresetPlan? lastPresetPlan;
     OperationReportUi? lastReport;
 
+    // Новый мир: при включённом флаге мета-файлы пишутся в отдельную папку до генерации.
+    bool generateNewWorld;
+    string newWorldName = "";
+    string newWorldSeed = "";
+    string newWorldVersion = WorldMetaReader.DefaultVersion;
+    WorldMode newWorldMode = WorldMode.Survival;
+    int newSpawnX;
+    int newSpawnY = 64;
+    int newSpawnZ;
+
     public GenerationViewModel(HomeViewModel home, AppServices services, IDialogService dialogs)
     {
         this.home = home ?? throw new ArgumentNullException(nameof(home));
@@ -48,6 +58,35 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         ExactPlanCommand = new AsyncRelayCommand(ExactPlanAsync, () => CanBuildPlan);
         RunCommand = new AsyncRelayCommand(RunAsync, () => CanRun);
         CancelCommand = new RelayCommand(() => runCts?.Cancel(), () => IsBusy);
+        SelectNewWorldModeCommand = new RelayCommand<WorldMode?>(mode =>
+        {
+            if (mode is not WorldMode value)
+                return;
+            if (newWorldMode == value)
+            {
+                OnPropertyChanged(nameof(NewWorldMode));
+                return;
+            }
+            newWorldMode = value;
+            OnPropertyChanged(nameof(NewWorldMode));
+        });
+        RandomizeNewWorldSeedCommand = new RelayCommand(() => NewWorldSeed = RandomSeedText());
+        SelectConflictPolicyCommand = new RelayCommand<string?>(policy =>
+        {
+            bool overwrite = string.Equals(policy, "overwrite", StringComparison.Ordinal);
+            if (Editor.OverwriteExisting == overwrite)
+            {
+                // Повторный клик не должен снимать отметку у выбранного варианта.
+                OnPropertyChanged(nameof(OverwriteExisting));
+                OnPropertyChanged(nameof(SkipExisting));
+                return;
+            }
+            Editor.OverwriteExisting = overwrite;
+        });
+
+        newWorldName = RandomWorldName();
+        newWorldSeed = RandomSeedText();
+        newWorldMode = RandomWorldMode();
 
         Browser.SelectionChanged += OnPresetSelected;
         Browser.OpenFolderRequested += path => OpenFolderRequested?.Invoke(path);
@@ -135,6 +174,156 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     public string ChunkCountText => home.ChunkCountText;
     public ChunkSpan CurrentSpan => home.CurrentSpan;
     public ICommand OpenWorldPickerCommand => home.OpenWorldPickerCommand;
+
+    // ---------------------------------------------------------------- новый мир
+
+    public ICommand SelectNewWorldModeCommand { get; }
+    public ICommand RandomizeNewWorldSeedCommand { get; }
+    public ICommand SelectConflictPolicyCommand { get; }
+
+    public bool GenerateNewWorld
+    {
+        get => generateNewWorld;
+        set
+        {
+            if (!SetProperty(ref generateNewWorld, value))
+                return;
+            if (value)
+            {
+                if (string.IsNullOrWhiteSpace(newWorldName))
+                    NewWorldName = RandomWorldName();
+                if (string.IsNullOrWhiteSpace(newWorldSeed))
+                    NewWorldSeed = RandomSeedText();
+            }
+            OnPropertyChanged(nameof(ResolvedNewWorldPath));
+            OnPropertyChanged(nameof(NewWorldPathHint));
+            UpdateRunSummary();
+            NotifyRunState();
+        }
+    }
+
+    public string NewWorldName
+    {
+        get => newWorldName;
+        set
+        {
+            if (!SetProperty(ref newWorldName, value ?? ""))
+                return;
+            OnPropertyChanged(nameof(ResolvedNewWorldPath));
+            OnPropertyChanged(nameof(NewWorldPathHint));
+            UpdateRunSummary();
+        }
+    }
+
+    public string NewWorldSeed
+    {
+        get => newWorldSeed;
+        set => SetProperty(ref newWorldSeed, value ?? "");
+    }
+
+    /// <summary>Содержимое файла version; Core не имеет поля версии в WorldMetaEdit, файл добавляется в тот же план.</summary>
+    public string NewWorldVersion
+    {
+        get => newWorldVersion;
+        set => SetProperty(ref newWorldVersion, value ?? "");
+    }
+
+    public WorldMode NewWorldMode => newWorldMode;
+
+    public int NewSpawnX
+    {
+        get => newSpawnX;
+        set => SetProperty(ref newSpawnX, value);
+    }
+
+    /// <summary>Высота Y (третье поле HUD).</summary>
+    public int NewSpawnY
+    {
+        get => newSpawnY;
+        set => SetProperty(ref newSpawnY, value);
+    }
+
+    /// <summary>Глубина Z (второе поле HUD).</summary>
+    public int NewSpawnZ
+    {
+        get => newSpawnZ;
+        set => SetProperty(ref newSpawnZ, value);
+    }
+
+    /// <summary>Папка нового мира: имя мира как имя папки; существующий мир с тем же именем не дублируется вложенной папкой.</summary>
+    public string ResolvedNewWorldPath
+    {
+        get
+        {
+            string parent = WorldPath;
+            if (string.IsNullOrWhiteSpace(parent))
+                return "";
+            string name = SafeFolderName(newWorldName);
+            if (name.Length == 0)
+                return parent;
+            try
+            {
+                bool sameFolder = string.Equals(WorldPaths.WorldName(parent), name, StringComparison.Ordinal)
+                                  && (LooksLikeWorld(parent) || IsEmptyFolder(parent));
+                return sameFolder ? parent : Path.Combine(parent, name);
+            }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return "";
+            }
+        }
+    }
+
+    public string NewWorldPathHint => ResolvedNewWorldPath.Length == 0
+        ? "Выберите папку, в которой создать новый мир."
+        : "Папка нового мира: " + ResolvedNewWorldPath;
+
+    static bool LooksLikeWorld(string folder) =>
+        File.Exists(Path.Combine(folder, WorldMetaNames.Seed))
+        || File.Exists(Path.Combine(folder, WorldMetaNames.Mode))
+        || File.Exists(Path.Combine(folder, WorldMetaNames.Version));
+
+    static bool IsEmptyFolder(string folder)
+    {
+        try
+        {
+            return Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    static string SafeFolderName(string? name)
+    {
+        string text = (name ?? "").Trim();
+        if (text.Length == 0)
+            return "";
+        var builder = new StringBuilder(text.Length);
+        foreach (char c in text)
+            builder.Append(char.IsControl(c) || c is '<' or '>' or ':' or '"' or '/' or '\\' or '|' or '?' or '*'
+                ? '-'
+                : c);
+        string result = builder.ToString().Trim(' ', '.');
+        return result.Length > 64 ? result[..64] : result;
+    }
+
+    static string RandomSeedText()
+        => Random.Shared.Next(0, 1_000_000).ToString(CultureInfo.InvariantCulture);
+
+    static string RandomWorldName()
+        => "Мир-" + Guid.NewGuid().ToString("N")[..4].ToUpperInvariant();
+
+    static WorldMode RandomWorldMode()
+    {
+        WorldMode[] modes = Enum.GetValues<WorldMode>();
+        return modes[Random.Shared.Next(modes.Length)];
+    }
+
+    /// <summary>Настройка из «Запуска»: та же Editor.OverwriteExisting, что в редакторе пресета.</summary>
+    public bool OverwriteExisting => Editor.OverwriteExisting;
+    public bool SkipExisting => !Editor.OverwriteExisting;
 
     public string FromXText { get => home.FromXText; set => home.FromXText = value; }
     public string FromYText { get => home.FromYText; set => home.FromYText = value; }
@@ -292,7 +481,13 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             StatusText = "Построение плана…";
             (PresetPlan? plan, _) = await BuildPresetPlanAsync(manifest, CancellationToken.None);
             if (plan != null)
-                StatusText = plan.Ok ? "План готов." : "План содержит ошибки.";
+            {
+                StatusText = plan.Ok
+                    ? GenerateNewWorld
+                        ? "План готов. Новый мир будет создан при запуске: " + ResolvedNewWorldPath
+                        : "План готов."
+                    : "План содержит ошибки.";
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                           or InvalidOperationException or ArgumentException
@@ -445,6 +640,96 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         private set => SetProperty(ref currentStep, value);
     }
 
+    /// <summary>
+    /// Создаёт папку нового мира и пишет мета-файлы через Core (WorldMetaService → OperationRunner).
+    /// version добавляется одним файлом в тот же план: в WorldMetaEdit Core такого поля нет.
+    /// </summary>
+    async Task<bool> PrepareNewWorldAsync(CancellationToken ct)
+    {
+        string folder = ResolvedNewWorldPath;
+        if (folder.Length == 0)
+        {
+            StatusText = "Выберите папку для нового мира.";
+            return false;
+        }
+
+        bool exists = Directory.Exists(folder);
+        bool nonEmpty = exists && Directory.EnumerateFileSystemEntries(folder).Any();
+        if (nonEmpty)
+        {
+            bool overwrite = await dialogs.ConfirmAsync(
+                "Новый мир",
+                "Папка уже существует и не пуста:\n" + folder
+                + "\n\nМета-файлы нового мира будут записаны поверх существующих. Продолжить?",
+                ct, "Продолжить", danger: true);
+            if (!overwrite)
+            {
+                StatusText = "Создание нового мира отменено.";
+                return false;
+            }
+        }
+
+        string seed = string.IsNullOrWhiteSpace(newWorldSeed) ? RandomSeedText() : newWorldSeed.Trim();
+        string version = newWorldVersion.Trim();
+        if (version.Contains('\r') || version.Contains('\n'))
+        {
+            StatusText = "Версия мира не должна содержать перевод строки.";
+            return false;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var edit = new WorldMetaEdit
+            {
+                Mode = newWorldMode.ToString(),
+                Seed = seed,
+                // HUD (X, Z, Y) → мир (X, Y, Z) переводит Core.
+                SpawnHud = new HudPoint(newSpawnX, newSpawnZ, newSpawnY)
+            };
+            OperationPlan plan = services.Meta.PlanMetaEdit(folder, edit);
+            if (plan.Errors.Count == 0 && version.Length > 0)
+            {
+                string versionPath = Path.Combine(folder, WorldMetaNames.Version);
+                plan.Files.Add(new OperationFile(
+                    WorldMetaNames.Version,
+                    File.Exists(versionPath) ? PlanAction.Overwrite : PlanAction.Create,
+                    () => new UTF8Encoding(false).GetBytes(version)));
+            }
+            if (plan.Errors.Count > 0)
+            {
+                StatusText = "Мир не создан: " + string.Join("; ", plan.Errors);
+                return false;
+            }
+
+            StatusText = "Создание нового мира…";
+            OperationResult result = await Task.Run(
+                () => services.Meta.ApplyMetaEdit(plan, edit, ct), ct);
+            if (result.Status != "ok")
+            {
+                StatusText = "Мир не создан: " + string.Join("; ", result.Errors);
+                return false;
+            }
+
+            NewWorldSeed = seed;
+            // Сначала VM раздела (тесты без оболочки), затем оболочка: она обновит остальные разделы.
+            home.WorldPath = folder;
+            WorldPathChangeRequested?.Invoke(folder);
+            // Мир создан: следующий запуск снова обычная генерация в выбранный мир.
+            GenerateNewWorld = false;
+            OnPropertyChanged(nameof(ResolvedNewWorldPath));
+            OnPropertyChanged(nameof(NewWorldPathHint));
+            StatusText = "Новый мир готов: " + folder;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                          or InvalidOperationException or ArgumentException)
+        {
+            StatusText = "Мир не создан: " + exception.Message;
+            return false;
+        }
+    }
+
     public async Task RunAsync()
     {
         if (!HasWorld || IsBusy)
@@ -463,6 +748,10 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         try
         {
             IsBusy = true;
+            if (GenerateNewWorld && !await PrepareNewWorldAsync(ct))
+                return;
+            Preview.Cancel();
+
             (PresetPlan? plan, long? limit) = await BuildPresetPlanAsync(manifest, ct);
             if (plan == null)
                 return;
@@ -552,6 +841,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     async Task<bool> ConfirmRunAsync(PresetPlan plan, PresetManifest manifest, CancellationToken ct)
     {
         string summary = PlanSummary(plan);
+        if (GenerateNewWorld)
+            summary = "Новый мир: " + ResolvedNewWorldPath + "\n" + summary;
         if (manifest.Runtime == PresetRuntime.Terrain && manifest.Terrain?.Mode == GenerationMode.Beautiful)
         {
             return await dialogs.ConfirmAsync(
@@ -714,11 +1005,13 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
                 return "Пресет не выбран.";
             int seed = PresetOperation.EffectiveSeed(manifest, null);
             int light = PresetOperation.EffectiveLight(manifest, null);
+            string newWorld = GenerateNewWorld ? "\nНовый мир: " + ResolvedNewWorldPath : "";
             return "Пресет: " + manifest.Name + " (" + (Editor.IsTerrain ? "рельеф" : "скрипты") + ")\n"
                 + "Диапазон: " + CurrentSpan.Count.ToString(CultureInfo.InvariantCulture) + " чанков.\n"
                 + "Seed: " + seed.ToString(CultureInfo.InvariantCulture)
                 + ", свет: " + light.ToString(CultureInfo.InvariantCulture)
-                + ", перезапись: " + (Editor.OverwriteExisting ? "да" : "нет") + ".";
+                + ", перезапись: " + (Editor.OverwriteExisting ? "да" : "нет") + "."
+                + newWorld;
         }
     }
 
@@ -730,6 +1023,10 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         OnPropertyChanged(nameof(Threads));
         OnPropertyChanged(nameof(ThreadsText));
         OnPropertyChanged(nameof(ThreadsHint));
+        OnPropertyChanged(nameof(OverwriteExisting));
+        OnPropertyChanged(nameof(SkipExisting));
+        OnPropertyChanged(nameof(ResolvedNewWorldPath));
+        OnPropertyChanged(nameof(NewWorldPathHint));
     }
 
     void NotifyRunState()

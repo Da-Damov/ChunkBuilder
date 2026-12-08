@@ -4,6 +4,7 @@
              xmlns:controls="using:ChunkBuilder.Views.Controls"
              xmlns:views="using:ChunkBuilder.Views"
              xmlns:infra="using:ChunkBuilder.Infrastructure"
+             xmlns:models="using:ChunkBuilder.Models"
              x:Class="ChunkBuilder.Views.GenerationView"
              x:DataType="vm:GenerationViewModel">
 
@@ -12,23 +13,23 @@
 
             <!-- Мир -->
             <Border Classes="card">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Мир" IsVisible="{Binding HasWorld}" />
                     <Border Classes="rowline" IsVisible="{Binding HasWorld}">
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                             <Image Grid.Column="0" Source="{x:Static infra:AppIcons.World}"
                                    Width="{DynamicResource SectionItemIconSize}"
                                    Height="{DynamicResource SectionItemIconSize}"
                                    Stretch="Uniform" VerticalAlignment="Center" />
                             <TextBox Grid.Column="1" Classes="mono" Text="{Binding WorldPath, Mode=TwoWay}"
                                      VerticalAlignment="Center" />
-                            <Button Grid.Column="2" Content="Сменить" Padding="12,0"
+                            <Button Grid.Column="2" Content="Сменить"
                                     Command="{Binding OpenWorldPickerCommand}" />
                         </Grid>
                     </Border>
                     <TextBlock Classes="sub" IsVisible="{Binding HasWorld}"
                                Text="{Binding WorldName, StringFormat=Название мира: {0}}" />
-                    <StackPanel Spacing="14" HorizontalAlignment="Center" IsVisible="{Binding !HasWorld}">
+                    <StackPanel Spacing="{DynamicResource SpaceLg}" HorizontalAlignment="Center" IsVisible="{Binding !HasWorld}">
                         <Image Source="{x:Static infra:AppIcons.Folder}" Width="44" Height="44"
                                Stretch="Uniform" HorizontalAlignment="Center"
                                RenderOptions.BitmapInterpolationMode="HighQuality" />
@@ -37,6 +38,90 @@
                                    Text="Выберите папку мира вручную — автопоиск отключён." />
                         <Button Classes="primary" Content="Выбрать папку мира…"
                                 HorizontalAlignment="Center" Command="{Binding OpenWorldPickerCommand}" />
+                    </StackPanel>
+
+                    <!-- Новый мир: при включении генерируется отдельная папка с настроенными мета-файлами. -->
+                    <CheckBox Content="Сгенерировать новый мир"
+                              IsChecked="{Binding GenerateNewWorld, Mode=TwoWay}"
+                              IsVisible="{Binding HasWorld}" />
+
+                    <StackPanel Spacing="{DynamicResource SpaceMd}" IsVisible="{Binding GenerateNewWorld}">
+                        <Border Classes="callout">
+                            <StackPanel Spacing="{DynamicResource SpaceXs}">
+                                <TextBlock Classes="sub" TextWrapping="Wrap"
+                                           Text="Новый мир создаётся в отдельной папке при запуске; существующий мир по выбранному пути не меняется." />
+                                <TextBlock Classes="mono" TextWrapping="Wrap" Text="{Binding NewWorldPathHint}" />
+                            </StackPanel>
+                        </Border>
+
+                        <WrapPanel Orientation="Horizontal"
+                                   ItemSpacing="{DynamicResource SpaceMd}"
+                                   LineSpacing="{DynamicResource SpaceMd}">
+                            <StackPanel Spacing="{DynamicResource SpaceSm}" MinWidth="180">
+                                <TextBlock Classes="field-label" Text="Имя мира" />
+                                <TextBox Text="{Binding NewWorldName, Mode=TwoWay}"
+                                         PlaceholderText="Новый мир" />
+                            </StackPanel>
+                            <StackPanel Spacing="{DynamicResource SpaceSm}" MinWidth="160">
+                                <TextBlock Classes="field-label" Text="Сид (seed.txt)" />
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceSm}">
+                                    <TextBox Grid.Column="0" Classes="mono"
+                                             Text="{Binding NewWorldSeed, Mode=TwoWay}"
+                                             PlaceholderText="12345" />
+                                    <Button Grid.Column="1" Classes="ghost" Content="Случайно"
+                                            Command="{Binding RandomizeNewWorldSeedCommand}" />
+                                </Grid>
+                            </StackPanel>
+                            <StackPanel Spacing="{DynamicResource SpaceSm}" MinWidth="140">
+                                <TextBlock Classes="field-label" Text="Версия (version)" />
+                                <TextBox Classes="mono" Text="{Binding NewWorldVersion, Mode=TwoWay}"
+                                         PlaceholderText="2" />
+                            </StackPanel>
+                        </WrapPanel>
+
+                        <StackPanel Spacing="{DynamicResource SpaceSm}">
+                            <TextBlock Classes="field-label" Text="Режим игры (mode)" />
+                            <Border Classes="segwrap">
+                                <UniformGrid Rows="2" Columns="2">
+                                    <ToggleButton Classes="seg" Content="История"
+                                                  IsChecked="{Binding NewWorldMode, Converter={StaticResource EnumToBool}, ConverterParameter=Story, Mode=OneWay}"
+                                                  Command="{Binding SelectNewWorldModeCommand}"
+                                                  CommandParameter="{x:Static models:WorldMode.Story}" />
+                                    <ToggleButton Classes="seg" Content="Выживание"
+                                                  IsChecked="{Binding NewWorldMode, Converter={StaticResource EnumToBool}, ConverterParameter=Survival, Mode=OneWay}"
+                                                  Command="{Binding SelectNewWorldModeCommand}"
+                                                  CommandParameter="{x:Static models:WorldMode.Survival}" />
+                                    <ToggleButton Classes="seg" Content="Хардкор"
+                                                  IsChecked="{Binding NewWorldMode, Converter={StaticResource EnumToBool}, ConverterParameter=Hardcore, Mode=OneWay}"
+                                                  Command="{Binding SelectNewWorldModeCommand}"
+                                                  CommandParameter="{x:Static models:WorldMode.Hardcore}" />
+                                    <ToggleButton Classes="seg" Content="Творческий"
+                                                  IsChecked="{Binding NewWorldMode, Converter={StaticResource EnumToBool}, ConverterParameter=Exploring, Mode=OneWay}"
+                                                  Command="{Binding SelectNewWorldModeCommand}"
+                                                  CommandParameter="{x:Static models:WorldMode.Exploring}" />
+                                </UniformGrid>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel Spacing="{DynamicResource SpaceSm}">
+                            <TextBlock Classes="field-label" Text="Спавн (X, Z, Y) — как на счётчике FPS" />
+                            <WrapPanel Orientation="Horizontal"
+                                       ItemSpacing="{DynamicResource SpaceMd}"
+                                       LineSpacing="{DynamicResource SpaceSm}">
+                                <StackPanel Spacing="{DynamicResource SpaceXs}" MinWidth="100">
+                                    <TextBlock Classes="eyebrow" Text="X" />
+                                    <NumericUpDown Classes="mono" Value="{Binding NewSpawnX, Mode=TwoWay}" />
+                                </StackPanel>
+                                <StackPanel Spacing="{DynamicResource SpaceXs}" MinWidth="100">
+                                    <TextBlock Classes="eyebrow" Text="Z" />
+                                    <NumericUpDown Classes="mono" Value="{Binding NewSpawnZ, Mode=TwoWay}" />
+                                </StackPanel>
+                                <StackPanel Spacing="{DynamicResource SpaceXs}" MinWidth="100">
+                                    <TextBlock Classes="eyebrow" Text="Y" />
+                                    <NumericUpDown Classes="mono" Value="{Binding NewSpawnY, Mode=TwoWay}" />
+                                </StackPanel>
+                            </WrapPanel>
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -49,7 +134,7 @@
 
             <!-- Диапазон чанков -->
             <Border Classes="card">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
                         <TextBlock Grid.Column="0" Classes="h2" Text="Диапазон чанков" VerticalAlignment="Center" />
                         <Border Grid.Column="1" Classes="badge mono">
@@ -65,13 +150,13 @@
 
             <!-- План -->
             <Border Classes="card">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="План" />
-                    <WrapPanel Orientation="Horizontal">
-                        <Button Content="Рассчитать план" Margin="0,0,10,10"
-                                Command="{Binding BuildPlanCommand}" />
-                        <Button Content="Точный план (пробный прогон)" Margin="0,0,10,10"
-                                Command="{Binding ExactPlanCommand}" />
+                    <WrapPanel Orientation="Horizontal"
+                               ItemSpacing="{DynamicResource SpaceMd}"
+                               LineSpacing="{DynamicResource SpaceMd}">
+                        <Button Content="Рассчитать план" Command="{Binding BuildPlanCommand}" />
+                        <Button Content="Точный план (пробный прогон)" Command="{Binding ExactPlanCommand}" />
                     </WrapPanel>
                     <TextBox Classes="mono" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                              MinHeight="140" MaxHeight="260"
@@ -80,24 +165,45 @@
                 </StackPanel>
             </Border>
 
+            <!-- Диагностика: под планом -->
+            <views:PresetDiagnosticsView DataContext="{Binding Editor}" />
+
             <!-- Запуск -->
             <Border Classes="card">
-                <StackPanel Spacing="10">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Запуск" />
                     <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding RunSummary}" />
-                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ConflictHint}" />
+
+                    <!-- Та же настройка, что в редакторе пресета: видна перед запуском. -->
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
+                        <TextBlock Classes="field-label" Text="Существующие чанки в диапазоне:" />
+                        <Border Classes="segwrap">
+                            <UniformGrid Rows="1">
+                                <ToggleButton Classes="seg" Content="Пропускать"
+                                              IsChecked="{Binding SkipExisting, Mode=OneWay}"
+                                              Command="{Binding SelectConflictPolicyCommand}"
+                                              CommandParameter="skip" />
+                                <ToggleButton Classes="seg" Content="Перезаписывать"
+                                              IsChecked="{Binding OverwriteExisting, Mode=OneWay}"
+                                              Command="{Binding SelectConflictPolicyCommand}"
+                                              CommandParameter="overwrite" />
+                            </UniformGrid>
+                        </Border>
+                        <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ConflictHint}" />
+                    </StackPanel>
+
                     <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ThreadsText}" />
                     <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ThreadsHint}" />
 
-                    <WrapPanel Orientation="Horizontal">
-                        <Button Classes="primary" Content="Запустить" Margin="0,0,10,10"
-                                Command="{Binding RunCommand}" />
-                        <Button Classes="danger" Content="Отмена" Margin="0,0,10,10"
-                                Command="{Binding CancelCommand}" />
+                    <WrapPanel Orientation="Horizontal"
+                               ItemSpacing="{DynamicResource SpaceMd}"
+                               LineSpacing="{DynamicResource SpaceMd}">
+                        <Button Classes="primary" Content="Запустить" Command="{Binding RunCommand}" />
+                        <Button Classes="danger" Content="Отмена" Command="{Binding CancelCommand}" />
                     </WrapPanel>
 
                     <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" />
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                         <TextBlock Grid.Column="0" Classes="sub mono" Text="{Binding ProgressCount}"
                                    VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Classes="sub" Text="{Binding CurrentStep}"

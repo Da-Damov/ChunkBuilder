@@ -71,7 +71,15 @@ public sealed class HomeViewModel : ViewModelBase
 
         SelectOperationCommand = new RelayCommand<OperationType?>(kind =>
         {
-            if (kind is OperationType value) SelectedOperation = value;
+            if (kind is not OperationType value)
+                return;
+            if (SelectedOperation == value)
+            {
+                // Повторный клик по уже выбранной ячейке не должен снимать её отметку.
+                OnPropertyChanged(nameof(SelectedOperation));
+                return;
+            }
+            SelectedOperation = value;
         });
         SelectLightModeCommand = new RelayCommand<AirLightMode?>(mode =>
         {
@@ -83,7 +91,13 @@ public sealed class HomeViewModel : ViewModelBase
                 _ => 2
             };
             AirLight? light = Lights.FirstOrDefault(l => l.Data == data);
-            if (light is not null) SelectedLight = light.Value;
+            if (light is null) return;
+            if (SelectedLight.Data == light.Value.Data)
+            {
+                OnPropertyChanged(nameof(SelectedLight));
+                return;
+            }
+            SelectedLight = light.Value;
         });
         ApplyPresetCommand = new RelayCommand<string>(ApplyPreset);
         OpenWorldPickerCommand = new RelayCommand(() => WorldPickerRequested?.Invoke());

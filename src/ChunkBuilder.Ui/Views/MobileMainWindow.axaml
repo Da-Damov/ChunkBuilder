@@ -6,7 +6,7 @@
              x:DataType="vm:MainWindowViewModel"
              Classes="mobile">
 
-    <Panel>
+    <Panel TopLevel.AutoSafeAreaPadding="True">
         <!-- Навигация, прогресс и рабочая область: сторона зависит от «Режим интерфейса» -->
         <views:ShellLayout />
 

@@ -10,7 +10,7 @@
 
         <!-- Заголовок и параметры прогона -->
         <Border Classes="card">
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="{DynamicResource SpaceMd}">
                 <TextBlock Classes="h2" Text="Настройка пресета" />
                 <TextBlock Classes="sub" TextWrapping="Wrap"
                            Text="Выберите пресет в браузере или создайте свой."
@@ -18,21 +18,21 @@
                 <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding StatusText}"
                            IsVisible="{Binding !HasManifest}" />
 
-                <StackPanel Spacing="10" IsVisible="{Binding HasManifest}">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <StackPanel Spacing="{DynamicResource SpaceLg}" IsVisible="{Binding HasManifest}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                         <TextBlock Grid.Column="0" Text="{Binding HeaderTitle}" FontSize="14"
                                    FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
-                        <WrapPanel Grid.Column="1" Orientation="Horizontal">
-                            <Border Classes="badge" Margin="0,0,6,4">
+                        <WrapPanel Grid.Column="1" Orientation="Horizontal" ItemSpacing="{DynamicResource SpaceSm}" LineSpacing="{DynamicResource SpaceSm}">
+                            <Border Classes="badge">
                                 <TextBlock Text="{Binding RuntimeText}" />
                             </Border>
-                            <Border Classes="badge" Margin="0,0,6,4">
+                            <Border Classes="badge">
                                 <TextBlock Text="{Binding SourceText}" />
                             </Border>
-                            <Border Classes="badge" Margin="0,0,6,4">
+                            <Border Classes="badge">
                                 <TextBlock Text="{Binding SchemaText}" />
                             </Border>
-                            <Border Classes="badge warn" Margin="0,0,6,4" IsVisible="{Binding IsDirty}">
+                            <Border Classes="badge warn" IsVisible="{Binding IsDirty}">
                                 <TextBlock Text="не сохранено" />
                             </Border>
                         </WrapPanel>
@@ -42,25 +42,25 @@
                         <TextBlock TextWrapping="Wrap" Text="{Binding ReadOnlyBanner}" />
                     </Border>
 
-                    <WrapPanel Orientation="Horizontal">
-                        <StackPanel Width="220" Margin="0,0,12,10" Spacing="6">
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="{DynamicResource SpaceLg}" LineSpacing="{DynamicResource SpaceLg}">
+                        <StackPanel MinWidth="220" Spacing="{DynamicResource SpaceSm}">
                             <TextBlock Classes="field-label" Text="id:" />
                             <TextBox Classes="mono" Text="{Binding Id, Mode=TwoWay}"
                                      IsEnabled="{Binding CanEditId}" />
                         </StackPanel>
-                        <StackPanel Width="260" Margin="0,0,12,10" Spacing="6">
+                        <StackPanel MinWidth="260" Spacing="{DynamicResource SpaceSm}">
                             <TextBlock Classes="field-label" Text="Имя:" />
                             <TextBox Text="{Binding Name, Mode=TwoWay}"
                                      IsEnabled="{Binding CanEditHeader}" />
                         </StackPanel>
-                        <StackPanel Width="220" Margin="0,0,12,10" Spacing="6">
+                        <StackPanel MinWidth="220" Spacing="{DynamicResource SpaceSm}">
                             <TextBlock Classes="field-label" Text="Автор:" />
                             <TextBox Text="{Binding Author, Mode=TwoWay}"
                                      IsEnabled="{Binding CanEditHeader}" />
                         </StackPanel>
                     </WrapPanel>
 
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Описание:" />
                         <TextBox AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60"
                                  Text="{Binding Description, Mode=TwoWay}"
@@ -68,46 +68,48 @@
                     </StackPanel>
 
                     <!-- Теги -->
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Теги:" />
                         <ItemsControl ItemsSource="{Binding Tags}" IsVisible="{Binding HasTags}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <WrapPanel Orientation="Horizontal" />
+                                    <WrapPanel Orientation="Horizontal"
+                                               ItemSpacing="{DynamicResource SpaceSm}"
+                                               LineSpacing="{DynamicResource SpaceSm}" />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="models:PresetTagRow">
-                                    <Border Classes="badge" Margin="0,0,6,6">
-                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <Border Classes="badge">
+                                        <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpaceXs}">
                                             <TextBlock Text="{Binding Tag}" VerticalAlignment="Center" />
-                                            <Button Classes="ghost" Content="×" Padding="4,0" MinHeight="18"
+                                            <Button Classes="ghost tiny" Content="×"
                                                     Command="{Binding RemoveCommand}" />
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBox Width="240" Text="{Binding NewTag, Mode=TwoWay}"
+                        <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpaceMd}">
+                            <TextBox MinWidth="240" Text="{Binding NewTag, Mode=TwoWay}"
                                      PlaceholderText="новый тег" IsEnabled="{Binding IsEditable}" />
                             <Button Content="Добавить тег" Command="{Binding AddTagCommand}" />
                         </StackPanel>
                     </StackPanel>
 
                     <!-- Параметры прогона -->
-                    <WrapPanel Orientation="Horizontal">
-                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6" IsVisible="{Binding IsScripts}">
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="{DynamicResource SpaceLg}" LineSpacing="{DynamicResource SpaceLg}">
+                        <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}" IsVisible="{Binding IsScripts}">
                             <TextBlock Classes="field-label" Text="Seed:" />
                             <NumericUpDown Classes="mono" Minimum="0" Maximum="999999"
                                            Value="{Binding Seed, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" />
                         </StackPanel>
-                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6" IsVisible="{Binding IsScripts}">
+                        <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}" IsVisible="{Binding IsScripts}">
                             <TextBlock Classes="field-label" Text="Свет по умолчанию, 0–15:" />
                             <NumericUpDown Classes="mono" Minimum="0" Maximum="15"
                                            Value="{Binding DefaultLight, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" />
                         </StackPanel>
-                        <StackPanel Width="240" Margin="0,0,12,10" Spacing="6">
+                        <StackPanel MinWidth="240" Spacing="{DynamicResource SpaceSm}">
                             <TextBlock Classes="field-label" Text="Бэкап:" />
                             <ComboBox ItemsSource="{Binding BackupOptions}"
                                       SelectedItem="{Binding SelectedBackupOption, Mode=TwoWay}"
@@ -119,25 +121,25 @@
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
                         </StackPanel>
-                        <StackPanel Width="260" Margin="0,0,12,10" Spacing="6">
+                        <StackPanel MinWidth="260" Spacing="{DynamicResource SpaceSm}">
                             <TextBlock Classes="field-label" Text="Существующие чанки:" />
                             <CheckBox Content="Перезаписывать" IsChecked="{Binding OverwriteExisting}"
                                       IsEnabled="{Binding IsEditable}" />
                         </StackPanel>
                     </WrapPanel>
 
-                    <WrapPanel Orientation="Horizontal">
-                        <Button Content="Проверить" Margin="0,0,8,8" Command="{Binding CheckCommand}" />
-                        <Button Content="Сохранить" Margin="0,0,8,8" Command="{Binding SaveCommand}" />
-                        <Button Content="Сохранить как…" Margin="0,0,8,8" Command="{Binding SaveAsCommand}"
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="{DynamicResource SpaceLg}" LineSpacing="{DynamicResource SpaceLg}">
+                        <Button Content="Проверить" Command="{Binding CheckCommand}" />
+                        <Button Content="Сохранить" Command="{Binding SaveCommand}" />
+                        <Button Content="Сохранить как…" Command="{Binding SaveAsCommand}"
                                 IsVisible="{Binding IsDraft}" />
-                        <Button Content="Отменить изменения" Margin="0,0,8,8"
+                        <Button Content="Отменить изменения"
                                 Command="{Binding DiscardDraftCommand}" />
-                        <Button Classes="danger" Content="Удалить черновик" Margin="0,0,8,8"
+                        <Button Classes="danger" Content="Удалить черновик"
                                 Command="{Binding DeleteDraftCommand}" IsVisible="{Binding IsDraft}" />
-                        <Button Content="Дублировать в пользовательские" Margin="0,0,8,8"
+                        <Button Content="Дублировать в пользовательские"
                                 Command="{Binding DuplicateToUserCommand}" IsVisible="{Binding IsBuiltIn}" />
-                        <TextBlock Classes="sub" Text="Проверка…" VerticalAlignment="Center" Margin="0,0,8,8"
+                        <TextBlock Classes="sub" Text="Проверка…" VerticalAlignment="Center"
                                    IsVisible="{Binding IsChecking}" />
                     </WrapPanel>
 
@@ -150,7 +152,7 @@
 
         <!-- Terrain-форма старого генератора -->
         <Border Classes="card" IsVisible="{Binding IsTerrain}">
-            <StackPanel Spacing="8" IsEnabled="{Binding IsEditable}">
+            <StackPanel Spacing="{DynamicResource SpaceMd}" IsEnabled="{Binding IsEditable}">
                 <TextBlock Classes="h2" Text="Рельеф" />
                 <Border Classes="segwrap">
                     <UniformGrid Rows="1">
@@ -169,7 +171,7 @@
                     </UniformGrid>
                 </Border>
 
-                <StackPanel Spacing="6" IsVisible="{Binding ShowTerrainSourcePresets}">
+                <StackPanel Spacing="{DynamicResource SpaceSm}" IsVisible="{Binding ShowTerrainSourcePresets}">
                     <TextBlock Classes="field-label" Text="Пресет «Красивого мира»:" />
                     <ComboBox HorizontalAlignment="Stretch"
                               ItemsSource="{Binding TerrainPresetsList}"
@@ -182,71 +184,71 @@
                     </ComboBox>
                 </StackPanel>
 
-                <WrapPanel Orientation="Horizontal">
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                <WrapPanel Orientation="Horizontal" ItemSpacing="{DynamicResource SpaceLg}" LineSpacing="{DynamicResource SpaceLg}">
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Базовая высота (Y):" />
                         <NumericUpDown Classes="mono" Minimum="-100" Maximum="200"
                                        Value="{Binding TerrainBaseHeight, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6"
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}"
                                 IsVisible="{Binding ShowTerrainAmplitude}">
                         <TextBlock Classes="field-label" Text="Амплитуда гор:" />
                         <NumericUpDown Classes="mono" Minimum="0" Maximum="100"
                                        Value="{Binding TerrainAmplitude, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Частота шума:" />
                         <NumericUpDown Classes="mono" Minimum="0.001" Maximum="1" Increment="0.01"
                                        FormatString="0.#####"
                                        Value="{Binding TerrainFrequency, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Сглаживание:" />
                         <NumericUpDown Classes="mono" Minimum="0" Maximum="32"
                                        Value="{Binding TerrainFadeWidth, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6"
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}"
                                 IsVisible="{Binding ShowTerrainFlatHeight}">
                         <TextBlock Classes="field-label" Text="Высота плоского:" />
                         <NumericUpDown Classes="mono" Minimum="-100" Maximum="200"
                                        Value="{Binding TerrainFlatHeight, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Уровень воды (Y):" />
                         <NumericUpDown Classes="mono" Minimum="-100" Maximum="200"
                                        Value="{Binding TerrainWaterLevel, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Сид шума:" />
                         <NumericUpDown Classes="mono" Minimum="0" Maximum="999999"
                                        Value="{Binding TerrainSeed, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Глубина рек:" />
                         <NumericUpDown Classes="mono" Minimum="1" Maximum="20"
                                        Value="{Binding TerrainRiverDepth, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Уголь (%):" />
                         <NumericUpDown Classes="mono" Minimum="0" Maximum="100"
                                        Value="{Binding TerrainCoalPercent, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Железо (%):" />
                         <NumericUpDown Classes="mono" Minimum="0" Maximum="100"
                                        Value="{Binding TerrainIronPercent, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Золото (%):" />
                         <NumericUpDown Classes="mono" Minimum="0" Maximum="100"
                                        Value="{Binding TerrainGoldPercent, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Яркость (sun), 0–15:" />
                         <NumericUpDown Classes="mono" Minimum="0" Maximum="15"
                                        Value="{Binding TerrainSunLevel, Mode=TwoWay}" />
                     </StackPanel>
-                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6"
+                    <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}"
                                 IsVisible="{Binding ShowTerrainWaterfalls}">
                         <TextBlock Classes="field-label" Text="Водопады:" />
                         <CheckBox Content="Горы с водопадами" IsChecked="{Binding TerrainWaterfalls, Mode=TwoWay}" />
@@ -259,14 +261,14 @@
 
         <!-- Слои и узлы -->
         <Border Classes="card" IsVisible="{Binding IsScripts}">
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="{DynamicResource SpaceMd}">
                 <TextBlock Classes="h2" Text="Слои" />
 
                 <ListBox ItemsSource="{Binding Layers}" SelectedItem="{Binding SelectedLayer, Mode=TwoWay}"
                          MaxHeight="260" MinHeight="70" IsVisible="{Binding HasLayers}">
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="vm:PresetLayerItem">
-                            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="{DynamicResource SpaceSm}">
                                 <CheckBox Grid.Column="0" IsChecked="{Binding Enabled, Mode=TwoWay}"
                                           VerticalAlignment="Center" />
                                 <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
@@ -274,13 +276,13 @@
                                                TextTrimming="CharacterEllipsis" />
                                     <TextBlock Classes="sub" Text="{Binding NodeCountText}" />
                                 </StackPanel>
-                                <Button Grid.Column="2" Classes="ghost" Content="↑" Padding="6,0"
+                                <Button Grid.Column="2" Classes="ghost icon" Content="↑"
                                         Command="{Binding MoveUpCommand}" />
-                                <Button Grid.Column="3" Classes="ghost" Content="↓" Padding="6,0"
+                                <Button Grid.Column="3" Classes="ghost icon" Content="↓"
                                         Command="{Binding MoveDownCommand}" />
-                                <Button Grid.Column="4" Classes="ghost" Content="Копия" Padding="6,0"
+                                <Button Grid.Column="4" Classes="ghost icon" Content="Копия"
                                         Command="{Binding DuplicateCommand}" />
-                                <Button Grid.Column="5" Classes="ghost" Content="✕" Padding="6,0"
+                                <Button Grid.Column="5" Classes="ghost icon" Content="✕"
                                         Command="{Binding RemoveCommand}" />
                             </Grid>
                         </DataTemplate>
@@ -290,11 +292,11 @@
                 <Button Content="+ Новый слой" HorizontalAlignment="Left"
                         Command="{Binding AddLayerCommand}" IsEnabled="{Binding IsEditable}" />
 
-                <StackPanel Spacing="8" IsVisible="{Binding HasSelectedLayer}">
+                <StackPanel Spacing="{DynamicResource SpaceMd}" IsVisible="{Binding HasSelectedLayer}">
                     <Border Classes="rowline">
-                        <StackPanel Spacing="6">
+                        <StackPanel Spacing="{DynamicResource SpaceSm}">
                             <TextBlock Classes="field-label" Text="Имя выбранного слоя:" />
-                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{DynamicResource SpaceMd}">
                                 <TextBox Grid.Column="0" Text="{Binding SelectedLayer.Name, Mode=TwoWay}"
                                          IsEnabled="{Binding IsEditable}" />
                                 <Button Grid.Column="1" Content="Вверх" Command="{Binding MoveLayerUpCommand}" />
@@ -309,10 +311,10 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="models:PresetBuildPoolRow">
                                 <Border Classes="rowline">
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceMd}">
                                         <TextBlock Grid.Column="0" Classes="mono" Text="{Binding RelativePath}"
                                                    TextWrapping="Wrap" VerticalAlignment="Center" />
-                                        <Button Grid.Column="1" Classes="ghost" Content="✕" Padding="6,0"
+                                        <Button Grid.Column="1" Classes="ghost icon" Content="✕"
                                                 Command="{Binding RemoveCommand}" />
                                     </Grid>
                                 </Border>
@@ -323,7 +325,7 @@
                             Command="{Binding AddLayerBuildCommand}" />
 
                     <!-- Узлы слоя -->
-                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{DynamicResource SpaceMd}">
                         <TextBlock Grid.Column="0" Classes="h2" Text="Узлы слоя" VerticalAlignment="Center" />
                         <Button Grid.Column="1" Content="+ Скрипт" Command="{Binding AddScriptNodeCommand}" />
                         <Button Grid.Column="2" Content="+ Постройка" Command="{Binding AddBuildNodeCommand}" />
@@ -333,7 +335,7 @@
                              MaxHeight="240" MinHeight="70">
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="vm:PresetNodeItem">
-                                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="{DynamicResource SpaceSm}">
                                     <Border Grid.Column="0" Classes="badge" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding KindText}" />
                                     </Border>
@@ -342,13 +344,13 @@
                                         <TextBlock Classes="sub mono" Text="{Binding Summary}"
                                                    TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
-                                    <Button Grid.Column="2" Classes="ghost" Content="↑" Padding="6,0"
+                                    <Button Grid.Column="2" Classes="ghost icon" Content="↑"
                                             Command="{Binding MoveUpCommand}" />
-                                    <Button Grid.Column="3" Classes="ghost" Content="↓" Padding="6,0"
+                                    <Button Grid.Column="3" Classes="ghost icon" Content="↓"
                                             Command="{Binding MoveDownCommand}" />
-                                    <Button Grid.Column="4" Classes="ghost" Content="Копия" Padding="6,0"
+                                    <Button Grid.Column="4" Classes="ghost icon" Content="Копия"
                                             Command="{Binding DuplicateCommand}" />
-                                    <Button Grid.Column="5" Classes="ghost" Content="✕" Padding="6,0"
+                                    <Button Grid.Column="5" Classes="ghost icon" Content="✕"
                                             Command="{Binding RemoveCommand}" />
                                 </Grid>
                             </DataTemplate>
@@ -356,17 +358,17 @@
                     </ListBox>
 
                     <!-- Настройка выбранного узла -->
-                    <StackPanel Spacing="8" IsVisible="{Binding HasSelectedNode}">
+                    <StackPanel Spacing="{DynamicResource SpaceMd}" IsVisible="{Binding HasSelectedNode}">
                         <TextBlock Classes="h2" Text="Настройка узла" />
-                        <WrapPanel Orientation="Horizontal">
-                            <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                        <WrapPanel Orientation="Horizontal" ItemSpacing="{DynamicResource SpaceLg}" LineSpacing="{DynamicResource SpaceLg}">
+                            <StackPanel MinWidth="200" Spacing="{DynamicResource SpaceSm}">
                                 <TextBlock Classes="field-label" Text="id узла:" />
                                 <TextBox Classes="mono" Text="{Binding SelectedNode.Id, Mode=TwoWay}"
                                          IsEnabled="{Binding IsEditable}" />
                                 <TextBlock Classes="sub" TextWrapping="Wrap"
                                            Text="Смена id меняет поток случайности." />
                             </StackPanel>
-                            <StackPanel Width="220" Margin="0,0,12,10" Spacing="6">
+                            <StackPanel MinWidth="220" Spacing="{DynamicResource SpaceSm}">
                                 <TextBlock Classes="field-label" Text="Имя:" />
                                 <TextBox Text="{Binding SelectedNode.Name, Mode=TwoWay}"
                                          IsEnabled="{Binding IsEditable}" />
@@ -374,15 +376,15 @@
                         </WrapPanel>
 
                         <!-- script-узел -->
-                        <StackPanel Spacing="8" IsVisible="{Binding SelectedNode.IsScript}">
-                            <StackPanel Spacing="6">
+                        <StackPanel Spacing="{DynamicResource SpaceMd}" IsVisible="{Binding SelectedNode.IsScript}">
+                            <StackPanel Spacing="{DynamicResource SpaceSm}">
                                 <TextBlock Classes="field-label" Text="Файл скрипта:" />
                                 <ComboBox HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding SelectedNode.ScriptOptions}"
                                           SelectedItem="{Binding SelectedNode.SelectedScript, Mode=TwoWay}"
                                           IsEnabled="{Binding IsEditable}" />
                             </StackPanel>
-                            <StackPanel Spacing="6">
+                            <StackPanel Spacing="{DynamicResource SpaceSm}">
                                 <TextBlock Classes="field-label" Text="Генератор:" />
                                 <ComboBox HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding SelectedNode.Generators}"
@@ -395,8 +397,8 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="vm:PresetParameterItem">
                                         <Border Classes="rowline">
-                                            <StackPanel Spacing="4" IsEnabled="{Binding IsEditable}">
-                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                            <StackPanel Spacing="{DynamicResource SpaceXs}" IsEnabled="{Binding IsEditable}">
+                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceMd}">
                                                     <TextBlock Grid.Column="0" Text="{Binding Name}"
                                                                FontWeight="SemiBold" />
                                                     <Border Grid.Column="1" Classes="badge">
@@ -409,7 +411,7 @@
                                                                IsVisible="{Binding IsNumber}" />
                                                 <CheckBox Content="включено" IsChecked="{Binding BoolValue, Mode=TwoWay}"
                                                           IsVisible="{Binding IsBool}" />
-                                                <StackPanel Spacing="4" IsVisible="{Binding IsComplex}">
+                                                <StackPanel Spacing="{DynamicResource SpaceXs}" IsVisible="{Binding IsComplex}">
                                                     <TextBox Classes="mono" AcceptsReturn="True" TextWrapping="Wrap"
                                                              MinHeight="60" Text="{Binding JsonText, Mode=TwoWay}" />
                                                     <Button Content="Проверить JSON" HorizontalAlignment="Left"
@@ -425,8 +427,8 @@
                         </StackPanel>
 
                         <!-- build-узел -->
-                        <StackPanel Spacing="8" IsVisible="{Binding SelectedNode.IsBuild}">
-                            <StackPanel Spacing="6">
+                        <StackPanel Spacing="{DynamicResource SpaceMd}" IsVisible="{Binding SelectedNode.IsBuild}">
+                            <StackPanel Spacing="{DynamicResource SpaceSm}">
                                 <TextBlock Classes="field-label" Text="Файл постройки:" />
                                 <ComboBox HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding SelectedNode.BuildOptions}"
@@ -436,8 +438,8 @@
                                         Command="{Binding ImportBuildCommand}" />
                             </StackPanel>
 
-                            <WrapPanel Orientation="Horizontal">
-                                <StackPanel Width="240" Margin="0,0,12,10" Spacing="6">
+                            <WrapPanel Orientation="Horizontal" ItemSpacing="{DynamicResource SpaceLg}" LineSpacing="{DynamicResource SpaceLg}">
+                                <StackPanel MinWidth="240" Spacing="{DynamicResource SpaceSm}">
                                     <TextBlock Classes="field-label" Text="Режим:" />
                                     <Border Classes="segwrap">
                                         <UniformGrid Rows="1">
@@ -450,13 +452,13 @@
                                         </UniformGrid>
                                     </Border>
                                 </StackPanel>
-                                <StackPanel Width="210" Margin="0,0,12,10" Spacing="6"
+                                <StackPanel MinWidth="210" Spacing="{DynamicResource SpaceSm}"
                                             IsVisible="{Binding SelectedNode.IsRandomPlacement}">
                                     <TextBlock Classes="field-label" Text="Шанс, %:" />
                                     <NumericUpDown Minimum="0" Maximum="100"
                                                    Value="{Binding SelectedNode.ChancePercent, Mode=TwoWay}" />
                                 </StackPanel>
-                                <StackPanel Width="240" Margin="0,0,12,10" Spacing="6">
+                                <StackPanel MinWidth="240" Spacing="{DynamicResource SpaceSm}">
                                     <TextBlock Classes="field-label" Text="Привязка:" />
                                     <Border Classes="segwrap">
                                         <UniformGrid Rows="1">
@@ -469,32 +471,32 @@
                                         </UniformGrid>
                                     </Border>
                                 </StackPanel>
-                                <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                <StackPanel MinWidth="200" Spacing="{DynamicResource SpaceSm}">
                                     <TextBlock Classes="field-label" Text="Смещение X:" />
                                     <NumericUpDown Minimum="0" Maximum="31"
                                                    Value="{Binding SelectedNode.OffsetX, Mode=TwoWay}" />
                                 </StackPanel>
-                                <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                <StackPanel MinWidth="200" Spacing="{DynamicResource SpaceSm}">
                                     <TextBlock Classes="field-label" Text="Смещение Y:" />
                                     <NumericUpDown Minimum="-100" Maximum="200"
                                                    Value="{Binding SelectedNode.OffsetY, Mode=TwoWay}" />
                                 </StackPanel>
-                                <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                <StackPanel MinWidth="200" Spacing="{DynamicResource SpaceSm}">
                                     <TextBlock Classes="field-label" Text="Смещение Z:" />
                                     <NumericUpDown Minimum="0" Maximum="31"
                                                    Value="{Binding SelectedNode.OffsetZ, Mode=TwoWay}" />
                                 </StackPanel>
-                                <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                <StackPanel MinWidth="200" Spacing="{DynamicResource SpaceSm}">
                                     <TextBlock Classes="field-label" Text="Минимум Y:" />
                                     <NumericUpDown Minimum="-100" Maximum="200"
                                                    Value="{Binding SelectedNode.MinY, Mode=TwoWay}" />
                                 </StackPanel>
-                                <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                <StackPanel MinWidth="200" Spacing="{DynamicResource SpaceSm}">
                                     <TextBlock Classes="field-label" Text="Максимум Y:" />
                                     <NumericUpDown Minimum="-100" Maximum="200"
                                                    Value="{Binding SelectedNode.MaxY, Mode=TwoWay}" />
                                 </StackPanel>
-                                <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                <StackPanel MinWidth="200" Spacing="{DynamicResource SpaceSm}">
                                     <TextBlock Classes="field-label" Text="Радиус окна:" />
                                     <NumericUpDown Minimum="0" Maximum="8"
                                                    Value="{Binding SelectedNode.Radius, Mode=TwoWay}" />
@@ -512,10 +514,10 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="models:PresetBuildPoolRow">
                             <Border Classes="rowline">
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceMd}">
                                     <TextBlock Grid.Column="0" Classes="mono" Text="{Binding RelativePath}"
                                                TextWrapping="Wrap" VerticalAlignment="Center" />
-                                    <Button Grid.Column="1" Classes="ghost" Content="✕" Padding="6,0"
+                                    <Button Grid.Column="1" Classes="ghost icon" Content="✕"
                                             Command="{Binding RemoveCommand}" />
                                 </Grid>
                             </Border>
@@ -531,14 +533,14 @@
 
         <!-- Файлы и текстовый редактор скриптов -->
         <Border Classes="card" IsVisible="{Binding HasManifest}">
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="{DynamicResource SpaceMd}">
                 <TextBlock Classes="h2" Text="Скрипты и файлы пресета" />
 
                 <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile, Mode=TwoWay}"
                          MaxHeight="200" MinHeight="60" IsVisible="{Binding HasFiles}">
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="models:PresetFileItem">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource SpaceMd}">
                                 <Border Grid.Column="0" Classes="badge" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding KindText}" />
                                 </Border>
@@ -559,16 +561,16 @@
                          SelectionStart="{Binding ScriptSelectionStart, Mode=OneWay}"
                          SelectionEnd="{Binding ScriptSelectionEnd, Mode=OneWay}"
                          Text="{Binding ScriptText, Mode=TwoWay}" />
-                <WrapPanel Orientation="Horizontal">
-                    <Button Content="Сохранить скрипт" Margin="0,0,8,8"
+                <WrapPanel Orientation="Horizontal" ItemSpacing="{DynamicResource SpaceLg}" LineSpacing="{DynamicResource SpaceLg}">
+                    <Button Content="Сохранить скрипт"
                             Command="{Binding SaveScriptCommand}" />
-                    <Button Content="Перечитать" Margin="0,0,8,8"
+                    <Button Content="Перечитать"
                             Command="{Binding ReloadScriptCommand}" />
-                    <Button Content="Проверить" Margin="0,0,8,8"
+                    <Button Content="Проверить"
                             Command="{Binding CheckScriptCommand}" />
                 </WrapPanel>
                 <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ScriptStatus}" />
-                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{DynamicResource SpaceMd}">
                     <TextBox Grid.Column="0" Text="{Binding NewScriptName, Mode=TwoWay}"
                              PlaceholderText="имя_скрипта" IsEnabled="{Binding IsEditable}" />
                     <Button Grid.Column="1" Content="Создать скрипт" Command="{Binding CreateScriptCommand}" />
@@ -576,48 +578,6 @@
                 </Grid>
                 <TextBlock Classes="sub" TextWrapping="Wrap"
                            Text="Создание и импорт кладут файл в scripts/. Постройки .bsbuild открываются только для просмотра пути." />
-            </StackPanel>
-        </Border>
-
-        <!-- Диагностика -->
-        <Border Classes="card" IsVisible="{Binding ShowDiagnostics}">
-            <StackPanel Spacing="8">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                    <TextBlock Grid.Column="0" Classes="h2" Text="Диагностика" VerticalAlignment="Center" />
-                    <Border Grid.Column="1" Classes="badge" Classes.err="{Binding HasErrors}">
-                        <TextBlock Text="{Binding DiagnosticsSummary}" />
-                    </Border>
-                </Grid>
-
-                <ItemsControl ItemsSource="{Binding Diagnostics}" IsVisible="{Binding HasDiagnostics}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="models:PresetDiagnosticRow">
-                            <Border Classes="rowline">
-                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                                    <Border Grid.Column="0" Classes="badge"
-                                            Classes.err="{Binding IsError}"
-                                            Classes.warn="{Binding !IsError}"
-                                            VerticalAlignment="Top">
-                                        <TextBlock Text="{Binding SeverityText}" />
-                                    </Border>
-                                    <StackPanel Grid.Column="1" Spacing="2">
-                                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
-                                        <TextBlock Classes="sub mono" Text="{Binding Location}" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" Spacing="2" HorizontalAlignment="Right">
-                                        <TextBlock Classes="sub mono" Text="{Binding Code}"
-                                                   VerticalAlignment="Top" />
-                                        <Button Classes="ghost" Content="Открыть" Padding="6,0"
-                                                IsVisible="{Binding HasOpenCommand}"
-                                                Command="{Binding OpenCommand}" />
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-
-                <TextBlock Classes="sub" Text="Сообщений нет." IsVisible="{Binding !HasDiagnostics}" />
             </StackPanel>
         </Border>
 
