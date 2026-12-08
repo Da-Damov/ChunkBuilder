@@ -95,7 +95,7 @@ internal static class Program
         "      [--preset \"Снежные горы\"|\"Стандарт\"|\"Острова\"|\"Поля\"]\n" +
         "      [--seed N] [--base-height N] [--amplitude N] [--frequency F] [--fade N] [--flat-height N]\n" +
         "      [--water-level N] [--river-depth N] [--coal N] [--iron N] [--gold N]\n" +
-        "      [--waterfalls true|false] [--sun 0..15] [--overwrite|--rebuild] [--allow-over-limit]\n" +
+        "      [--waterfalls true|false] [--sun 0..15] [--overwrite|--rebuild] [--allow-over-limit] [--threads N]\n" +
         "      [--dry-run] [--yes] [--json]\n" +
         "  relight --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --sun 0..15\n" +
         "      [--allow-over-limit] [--dry-run] [--yes] [--json]\n" +
@@ -140,12 +140,12 @@ internal static class Program
         "  recent remove --world <dir> [--json]\n" +
         "  cubic check --scripts <файл|папка> [--recipe <файл>] [--json]\n" +
         "  cubic run --scripts <файл|папка> --world <путь> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --seed N\n" +
-        "      [--recipe <файл>] [--overwrite] [--backup touched|none] [--default-light 0..15]\n" +
+        "      [--recipe <файл>] [--overwrite] [--backup touched|none] [--default-light 0..15] [--threads N]\n" +
         "      [--dry-run] [--yes] [--json]\n" +
         "  preset list [--root <dir>] [--json]\n" +
         "  preset check --preset \"<папка>\" [--json]\n" +
         "  preset run --preset \"<папка>\" --world \"<мир>\" --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"]\n" +
-        "      [--seed N] [--default-light 0..15] [--overwrite] [--backup touched|none]\n" +
+        "      [--seed N] [--default-light 0..15] [--overwrite] [--backup touched|none] [--threads N]\n" +
         "      [--allow-over-limit] [--dry-run] [--yes] [--json]\n" +
         "  selftest";
 
@@ -517,7 +517,13 @@ internal static class Program
         if (!preview.Ok)
             return Fail(json, "generate", world, 1, preview.Errors, preview.Warnings);
 
-        OperationPlan operation = GenerateOperation.BuildOperation(world, request, preview);
+        int threads = 0;
+        string? threadsError = ReadInt(f, "--threads", ref threads);
+        if (threadsError != null)
+            return ArgError(threadsError);
+        if (threads is < 0 or > 8)
+            return ArgError("--threads должно быть 0 (авто) или 1..8.");
+        OperationPlan operation = GenerateOperation.BuildOperation(world, request, preview, threads, Shutdown.Token);
         bool write = yes && !dryRun;
 
         DataPaths paths = ResolveDataPaths(f);
@@ -2892,7 +2898,7 @@ internal static class Program
     const string CubicUsage =
         "cubic check --scripts <файл|папка> [--recipe <файл>] [--json]\n" +
         "cubic run --scripts <файл|папка> --world <путь> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --seed N\n" +
-        "    [--recipe <файл>] [--overwrite] [--backup touched|none] [--default-light 0..15]\n" +
+        "    [--recipe <файл>] [--overwrite] [--backup touched|none] [--default-light 0..15] [--threads N]\n" +
         "    [--dry-run] [--yes] [--json]";
 
     static int RunCubic(string[] args)
@@ -3086,6 +3092,13 @@ internal static class Program
                 return ArgError("--default-light должно быть 0..15.");
         }
 
+        int threads = 0;
+        string? threadsError = ReadInt(f, "--threads", ref threads);
+        if (threadsError != null)
+            return ArgError(threadsError);
+        if (threads is < 0 or > 8)
+            return ArgError("--threads должно быть 0 (авто) или 1..8.");
+
         ScriptBackupMode backup = ScriptBackupMode.Touched;
         string? backupText = f.Single("--backup");
         if (!string.IsNullOrWhiteSpace(backupText))
@@ -3122,6 +3135,7 @@ internal static class Program
             OverwriteExisting = f.Has("--overwrite"),
             Backup = backup,
             DefaultLight = defaultLight,
+            Threads = threads,
             CancellationToken = Shutdown.Token,
             DryRun = dryRun || !yes,
             Print = json ? null : Console.WriteLine,
@@ -3189,7 +3203,7 @@ internal static class Program
         "preset list [--root <dir>] [--json]\n" +
         "preset check --preset \"<папка>\" [--json]\n" +
         "preset run --preset \"<папка>\" --world \"<мир>\" --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"]\n" +
-        "    [--seed N] [--default-light 0..15] [--overwrite] [--backup touched|none]\n" +
+        "    [--seed N] [--default-light 0..15] [--overwrite] [--backup touched|none] [--threads N]\n" +
         "    [--allow-over-limit] [--dry-run] [--yes] [--json]";
 
     static int RunPreset(string[] args)
@@ -3433,17 +3447,31 @@ internal static class Program
             return Fail(json, "preset run", world, 1, new[] { "Пресет только для чтения: обновите приложение." });
 
         PresetManifest manifest = load.Manifest;
-        int seed = manifest.Seed;
-        string? seedError = ReadInt(f, "--seed", ref seed);
-        if (seedError != null)
-            return ArgError(seedError);
+        int? seed = null;
+        string? seedText = f.Single("--seed");
+        if (!string.IsNullOrWhiteSpace(seedText))
+        {
+            if (!int.TryParse(seedText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedSeed))
+                return ArgError("--seed должно быть целым числом.");
+            seed = parsedSeed;
+        }
 
-        int defaultLight = manifest.DefaultLight;
-        string? lightError = ReadInt(f, "--default-light", ref defaultLight);
-        if (lightError != null)
-            return ArgError(lightError);
-        if (defaultLight is < 0 or > 15)
-            return ArgError("--default-light должно быть 0..15.");
+        int? defaultLight = null;
+        string? lightText = f.Single("--default-light");
+        if (!string.IsNullOrWhiteSpace(lightText))
+        {
+            if (!int.TryParse(lightText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedLight)
+                || parsedLight is < 0 or > 15)
+                return ArgError("--default-light должно быть 0..15.");
+            defaultLight = parsedLight;
+        }
+
+        int threads = 0;
+        string? threadsError = ReadInt(f, "--threads", ref threads);
+        if (threadsError != null)
+            return ArgError(threadsError);
+        if (threads is < 0 or > 8)
+            return ArgError("--threads должно быть 0 (авто) или 1..8.");
 
         ScriptBackupMode backup = manifest.Run.Backup == PresetBackupMode.None
             ? ScriptBackupMode.None
@@ -3483,6 +3511,7 @@ internal static class Program
             Span = span,
             Seed = seed,
             DefaultLight = defaultLight,
+            Threads = threads,
             OverwriteExisting = f.Has("--overwrite") || manifest.Run.Overwrite,
             Backup = backup,
             CancellationToken = Shutdown.Token,
@@ -3493,6 +3522,8 @@ internal static class Program
         OperationResult result = PresetOperation.Run(options);
         sw.Stop();
         int exitCode = ExitCodeFor(result);
+        int effectiveSeed = PresetOperation.EffectiveSeed(manifest, seed);
+        int effectiveLight = PresetOperation.EffectiveLight(manifest, defaultLight);
 
         if (json)
         {
@@ -3506,8 +3537,8 @@ internal static class Program
                 presetId = manifest.Id,
                 runtime = PresetRuntimeName(manifest.Runtime),
                 world,
-                seed,
-                defaultLight,
+                seed = effectiveSeed,
+                defaultLight = effectiveLight,
                 span = new
                 {
                     from = new[] { span.OriginX, span.OriginZ, span.OriginY },
@@ -3534,7 +3565,7 @@ internal static class Program
         {
             Console.WriteLine("Пресет: " + folder + " («" + manifest.Id + "», " + PresetRuntimeName(manifest.Runtime) + ")");
             Console.WriteLine("Мир: " + world);
-            Console.WriteLine("Чанков в области: " + span.Count + ", сид: " + seed + ", свет: " + defaultLight);
+            Console.WriteLine("Чанков в области: " + span.Count + ", сид: " + effectiveSeed + ", свет: " + effectiveLight);
             foreach (string warning in result.Warnings)
                 Console.WriteLine("warning: " + warning);
             Console.WriteLine("Записано: " + result.Written + ", ошибок: " + result.Failed
@@ -3713,7 +3744,7 @@ internal static class Program
                 or "--x" or "--y" or "--z" or "--text" or "--at" or "--name" or "--count" or "--slot"
                 or "--mode" or "--cut-mode" or "--seed" or "--spawn-x" or "--spawn-y" or "--spawn-z"
                 or "--scope" or "--key" or "--value" or "--scripts" or "--recipe"
-                or "--preset" or "--root" or "--default-light" or "--base-height" or "--amplitude" or "--frequency" or "--fade"
+                or "--preset" or "--root" or "--default-light" or "--threads" or "--base-height" or "--amplitude" or "--frequency" or "--fade"
                 or "--flat-height" or "--water-level" or "--river-depth" or "--coal" or "--iron"
                 or "--gold" or "--waterfalls" or "--sun"))
             {

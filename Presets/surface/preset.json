@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "surface",
+  "name": "Поверхность",
+  "description": "Холмистая поверхность с верхним слоем.",
+  "tags": ["рельеф"],
+  "runtime": "scripts",
+  "layers": [
+    {
+      "id": "terrain",
+      "name": "Рельеф",
+      "nodes": [
+        {
+          "id": "surface",
+          "kind": "script",
+          "name": "Поверхность",
+          "script": "scripts/рельеф.cubic",
+          "generator": "поверхность"
+        }
+      ]
+    }
+  ]
+}

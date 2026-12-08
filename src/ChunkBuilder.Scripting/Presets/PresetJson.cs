@@ -83,6 +83,7 @@ public static class PresetJson
             return false;
         }
 
+        manifest.Normalize();
         diagnostics = messages;
         return true;
     }

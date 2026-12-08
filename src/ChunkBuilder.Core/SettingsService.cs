@@ -26,6 +26,9 @@ public sealed record Settings
     public string ScriptBackupMode { get; set; } = "touched";
     public int ScriptDefaultLight { get; set; } = 1;
 
+    /// <summary>Generation threads: 0 = Авто, otherwise 1..8.</summary>
+    public int GenerationThreads { get; set; }
+
     public static Settings CreateDefault() => new();
 
     /// <summary>Independent copy for callers and for modifiers.</summary>
@@ -226,7 +229,8 @@ public sealed class SettingsService
             Language = BlankTo(source.Language, "ru"),
             ScriptChunkWarningThreshold = Math.Max(0, source.ScriptChunkWarningThreshold),
             ScriptBackupMode = NormalizeScriptBackupMode(source.ScriptBackupMode),
-            ScriptDefaultLight = Math.Clamp(source.ScriptDefaultLight, 0, 15)
+            ScriptDefaultLight = Math.Clamp(source.ScriptDefaultLight, 0, 15),
+            GenerationThreads = Math.Clamp(source.GenerationThreads, 0, 8)
         };
     }
 
@@ -256,6 +260,7 @@ public sealed class SettingsService
         public int ScriptChunkWarningThreshold { get; set; } = 8192;
         public string? ScriptBackupMode { get; set; } = "touched";
         public int ScriptDefaultLight { get; set; } = 1;
+        public int GenerationThreads { get; set; }
 
         public static SettingsDocument From(Settings settings) => new()
         {
@@ -273,7 +278,8 @@ public sealed class SettingsService
             Language = settings.Language,
             ScriptChunkWarningThreshold = settings.ScriptChunkWarningThreshold,
             ScriptBackupMode = settings.ScriptBackupMode,
-            ScriptDefaultLight = settings.ScriptDefaultLight
+            ScriptDefaultLight = settings.ScriptDefaultLight,
+            GenerationThreads = settings.GenerationThreads
         };
 
         public Settings ToSettings() => new()
@@ -292,7 +298,8 @@ public sealed class SettingsService
             Language = Language ?? "ru",
             ScriptChunkWarningThreshold = ScriptChunkWarningThreshold,
             ScriptBackupMode = ScriptBackupMode ?? "touched",
-            ScriptDefaultLight = ScriptDefaultLight
+            ScriptDefaultLight = ScriptDefaultLight,
+            GenerationThreads = GenerationThreads
         };
     }
 }

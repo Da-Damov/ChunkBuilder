@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "beautiful",
+  "name": "Красивый мир",
+  "description": "Горы, реки, озёра, водопады, снег, руды и свет.",
+  "tags": ["рельеф", "природа"],
+  "runtime": "terrain",
+  "seed": 12345,
+  "defaultLight": 1,
+  "terrain": {
+    "mode": "beautiful",
+    "seed": 12345,
+    "baseHeight": 30,
+    "amplitude": 55,
+    "frequency": 0.04,
+    "fadeWidth": 10,
+    "flatHeight": 0,
+    "waterLevel": 0,
+    "riverDepth": 5,
+    "coalPercent": 1,
+    "ironPercent": 1,
+    "goldPercent": 1,
+    "waterfalls": true,
+    "sunLevel": 1
+  }
+}

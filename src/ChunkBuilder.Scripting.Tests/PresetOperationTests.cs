@@ -159,4 +159,87 @@ public class PresetOperationTests
         Assert.Equal(0, overwrite.SkipChunks);
         Assert.False(File.Exists(ChunkFiles.ChunkPath(world, 1, 0, 0)));
     }
+
+    [Fact]
+    public void ToRequest_UsesTerrainSeedAndSun_UnlessOverridden()
+    {
+        var settings = new TerrainPresetSettings { Seed = 111, SunLevel = 7 };
+
+        GenerationRequest fromTerrain = settings.ToRequest(new ChunkSpan(0, 0, 0, 0, 0, 0));
+        Assert.Equal((111, 7), (fromTerrain.Seed, fromTerrain.SunLevel));
+
+        GenerationRequest overridden = settings.ToRequest(new ChunkSpan(0, 0, 0, 0, 0, 0),
+            seed: 5, sunLevel: 2);
+        Assert.Equal((5, 2), (overridden.Seed, overridden.SunLevel));
+    }
+
+    [Fact]
+    public void BuildPlan_Terrain_AppliesTheSoftLimit()
+    {
+        using var fixture = new PresetFixture();
+        string folder = WriteTerrainPreset(fixture);
+        PresetManifest manifest = Load(fixture, folder).Manifest!;
+        var span = new ChunkSpan(0, 0, 0, 9, 0, 0); // ten chunks
+
+        PresetPlan full = PresetOperation.BuildPlan(folder, manifest, span);
+        Assert.False(full.Limited);
+        Assert.Equal(10, full.TotalChunks);
+
+        PresetPlan limited = PresetOperation.BuildPlan(folder, manifest, span, limit: 4);
+        Assert.True(limited.Limited);
+        Assert.Equal(4, limited.Limit);
+        Assert.Equal(4, limited.CreateChunks);
+        Assert.Equal(10, limited.TotalChunks);
+    }
+
+    [Fact]
+    public void TerrainRun_ReportsProgressAndUsesTerrainSeed()
+    {
+        using var fixture = new PresetFixture();
+        string folder = WriteTerrainPreset(fixture);
+        PresetManifest manifest = Load(fixture, folder).Manifest!;
+        string world = World(fixture);
+        var reports = new List<ScriptProgress>();
+
+        OperationResult result = PresetOperation.Run(new PresetRunOptions
+        {
+            PresetRoot = folder,
+            Manifest = manifest,
+            WorldPath = world,
+            Span = new ChunkSpan(0, 0, 0, 0, 0, 0),
+            Progress = new SyncProgress(reports),
+            DataPaths = new DataPaths(fixture.DataRoot)
+        });
+
+        Assert.Equal("ok", result.Status);
+        Assert.NotEmpty(reports);
+        Assert.All(reports, r => Assert.Equal("terrain", r.CurrentLayer));
+
+        GenerationRequest request = manifest.Terrain!.ToRequest(new ChunkSpan(0, 0, 0, 0, 0, 0));
+        Assert.Equal(7, request.Seed);
+        Assert.Equal(4, request.SunLevel);
+    }
+
+    static string WriteTerrainPreset(PresetFixture fixture)
+    {
+        string folder = Path.Combine(fixture.PresetsRoot, "terrain");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"terrain\", \"name\": \"Рельеф\", \"runtime\": \"terrain\", "
+            + "\"seed\": 99, \"defaultLight\": 3, "
+            + "\"terrain\": { \"mode\": \"fields\", \"seed\": 7, \"baseHeight\": 10, \"amplitude\": 2, "
+            + "\"frequency\": 0.1, \"fadeWidth\": 4, \"flatHeight\": 0, \"waterLevel\": 0, "
+            + "\"riverDepth\": 3, \"coalPercent\": 0, \"ironPercent\": 0, \"goldPercent\": 0, "
+            + "\"waterfalls\": false, \"sunLevel\": 4 } }");
+        return folder;
+    }
+
+    sealed class SyncProgress : IProgress<ScriptProgress>
+    {
+        readonly List<ScriptProgress> reports;
+
+        public SyncProgress(List<ScriptProgress> reports) => this.reports = reports;
+
+        public void Report(ScriptProgress value) => reports.Add(value);
+    }
 }

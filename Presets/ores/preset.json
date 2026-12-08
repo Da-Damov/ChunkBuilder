@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "name": "Руды",
+  "id": "ores",
+  "description": "Вкрапления угля, железа и золота.",
+  "tags": ["руды"],
+  "runtime": "scripts",
+  "layers": [
+    {
+      "id": "ores",
+      "name": "Руды",
+      "nodes": [
+        {
+          "id": "ores",
+          "kind": "script",
+          "name": "Руды",
+          "script": "scripts/руды.cubic",
+          "generator": "руды"
+        }
+      ]
+    }
+  ]
+}

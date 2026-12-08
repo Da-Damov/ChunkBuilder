@@ -66,6 +66,14 @@ public sealed class ScriptEngine
             }
         }
 
+        // Isolated writes are a per-chunk overlay for state=chunk generators; keeping them
+        // between chunks would leak blocks from one chunk into the next (P7b).
+        foreach (InstanceState state in states.Values)
+        {
+            if (state.StateMode != "run")
+                state.IsolatedWrites.Clear();
+        }
+
         doneChunks++;
         options.Progress?.Report(new ScriptProgress(options.TotalChunks, doneChunks, currentLayer, currentInstance));
         return store.Get(cx, cy, cz);
@@ -76,7 +84,7 @@ public sealed class ScriptEngine
     {
         if (!states.TryGetValue(instance.Name, out InstanceState? state))
         {
-            state = new InstanceState();
+            state = new InstanceState { StateMode = definition.Descriptor.StateMode };
             states[instance.Name] = state;
         }
 
@@ -166,6 +174,7 @@ public sealed class ScriptEngine
 
     sealed class InstanceState
     {
+        public string StateMode = "chunk";
         public ScriptEnvironment? Environment;
         public InstanceValue? Instance;
         public Dictionary<(int Cx, int Cy, int Cz, int Index), (ushort Id, byte Data)> IsolatedWrites = new();

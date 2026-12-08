@@ -34,7 +34,14 @@ archive, folder = sys.argv[1], sys.argv[2]
 names = sys.argv[3:]
 with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
     for name in names:
-        out.write(os.path.join(folder, name), name)
+        path = os.path.join(folder, name)
+        if os.path.isdir(path):
+            for dirpath, _dirnames, filenames in os.walk(path):
+                for filename in sorted(filenames):
+                    full = os.path.join(dirpath, filename)
+                    out.write(full, os.path.relpath(full, folder))
+        else:
+            out.write(path, name)
 PY
 }
 
@@ -89,6 +96,11 @@ publish_desktop() {
         -o "$out"
     # В self-contained single-file всё нужное уже внутри exe; остальное — мусор публикации.
     prune_except "$out" "$exe"
+    # Встроенные пресеты и шаблоны читаются из папки программы (AppContext.BaseDirectory).
+    cp -r "$root/Presets" "$out/Presets"
+    if [[ -d "$root/Template" ]]; then
+        cp -r "$root/Template" "$out/Template"
+    fi
 }
 
 assert_file_magic() {
@@ -149,11 +161,15 @@ ChunkBuilder — Linux x64, self-contained single-file.
 
 Дополнительно: dotnet не требуется. Для установки ярлыка и иконки можно использовать
 packaging/linux/install-launcher.sh (ожидает билд в artifacts/dist/linux-x64).
+
+Рядом с ChunkBuilderApp лежат папки Presets (встроенные пресеты) и Template (шаблоны миров).
+Свои пресеты и шаблоны кладутся в каталог данных ChunkBuilder.
 EOF
 
     assert_file_magic "$out/ChunkBuilderApp" '\x7fELF'
-    zip_files "$dist/ChunkBuilder-linux-x64.zip" "$out" ChunkBuilderApp ChunkBuilder.png README.txt
-    assert_zip_entries "$dist/ChunkBuilder-linux-x64.zip" ChunkBuilderApp ChunkBuilder.png README.txt
+    zip_files "$dist/ChunkBuilder-linux-x64.zip" "$out" ChunkBuilderApp ChunkBuilder.png README.txt Presets Template
+    assert_zip_contains "$dist/ChunkBuilder-linux-x64.zip" ChunkBuilderApp ChunkBuilder.png README.txt \
+        Presets/surface/preset.json Template/README.txt
     write_checksums
     echo "Готово: $dist/ChunkBuilder-linux-x64.zip"
 }
@@ -169,12 +185,16 @@ ChunkBuilder — Windows x64, self-contained single-file.
   ChunkBuilderApp.exe
 
 Дополнительно: .NET Runtime не требуется. Иконка exe встроена в билд.
+
+Рядом с ChunkBuilderApp.exe лежат папки Presets (встроенные пресеты) и Template (шаблоны миров).
+Свои пресеты и шаблоны кладутся в каталог данных ChunkBuilder.
 EOF
 
     assert_file_magic "$desktop_icon" '\x00\x00\x01\x00'
     assert_file_magic "$out/ChunkBuilderApp.exe" 'MZ'
-    zip_files "$dist/ChunkBuilder-win-x64.zip" "$out" ChunkBuilderApp.exe README.txt
-    assert_zip_entries "$dist/ChunkBuilder-win-x64.zip" ChunkBuilderApp.exe README.txt
+    zip_files "$dist/ChunkBuilder-win-x64.zip" "$out" ChunkBuilderApp.exe README.txt Presets Template
+    assert_zip_contains "$dist/ChunkBuilder-win-x64.zip" ChunkBuilderApp.exe README.txt \
+        Presets/surface/preset.json Template/README.txt
     write_checksums
     echo "Готово: $dist/ChunkBuilder-win-x64.zip"
 }

@@ -36,7 +36,7 @@ public class ScriptPreviewTests
         string[] before = Directory.GetFiles(fixture.Root.Root, "*", SearchOption.AllDirectories)
             .OrderBy(p => p, StringComparer.Ordinal).ToArray();
 
-        Heightmap map = Preview(fixture, folder, new ChunkSpan(0, 0, 0, 0, 0, 0));
+        Heightmap map = Preview(fixture, folder, new ChunkSpan(0, 0, 0, 0, 0, 0), token: TestContext.Current.CancellationToken);
 
         string[] after = Directory.GetFiles(fixture.Root.Root, "*", SearchOption.AllDirectories)
             .OrderBy(p => p, StringComparer.Ordinal).ToArray();
@@ -61,7 +61,7 @@ public class ScriptPreviewTests
                     "функция вода(чанк):\n" +
                     "    чанк.поставить(\"water\", 5, 10, 5)\n");
 
-        Heightmap map = Preview(fixture, folder, new ChunkSpan(0, 0, 0, 0, 0, 0));
+        Heightmap map = Preview(fixture, folder, new ChunkSpan(0, 0, 0, 0, 0, 0), token: TestContext.Current.CancellationToken);
 
         Assert.Equal(10, map.WaterLevel);
         Assert.Equal(WorldGenerator.Water, map.TopBlockId[map.Index(5, 5)]);
@@ -85,7 +85,7 @@ public class ScriptPreviewTests
         string folder = fixture.WritePreset("p");
         var span = new ChunkSpan(0, 0, 0, 1, 0, 1);
 
-        Heightmap map = Preview(fixture, folder, span, step: 4);
+        Heightmap map = Preview(fixture, folder, span, step: 4, token: TestContext.Current.CancellationToken);
 
         Assert.Equal(4, map.Step);
         Assert.Equal(63 / 4 + 1, map.Width);
@@ -128,7 +128,7 @@ public class ScriptPreviewTests
             Step = 3
         });
         GenerationRequest request = load.Manifest!.Terrain!.ToRequest(span, 9, 1);
-        Heightmap direct = WorldGenerator.SampleHeightmap(request, 3);
+        Heightmap direct = WorldGenerator.SampleHeightmap(request, 3, TestContext.Current.CancellationToken);
 
         Assert.Equal(direct.SurfaceY, preset.SurfaceY);
         Assert.Equal(direct.TopBlockId, preset.TopBlockId);

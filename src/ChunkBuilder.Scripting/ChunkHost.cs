@@ -52,6 +52,7 @@ public sealed class ChunkHost : ICubicHost, ICubicObject
     }
 
     public static readonly Dictionary<string, BlockEntry> ResolvedBlocks = new(StringComparer.OrdinalIgnoreCase);
+    static readonly object ResolvedGate = new();
 
     public int DefaultLight { get; }
 
@@ -260,8 +261,14 @@ public sealed class ChunkHost : ICubicHost, ICubicObject
 
     public static BlockEntry ResolveBlock(string name)
     {
-        if (name != null && ResolvedBlocks.TryGetValue(name, out BlockEntry cached))
-            return cached;
+        if (name != null)
+        {
+            lock (ResolvedGate)
+            {
+                if (ResolvedBlocks.TryGetValue(name, out BlockEntry cached))
+                    return cached;
+            }
+        }
 
         BlockEntry? resolved = BlockResolver.ResolveBlock(name ?? "");
         if (resolved == null)
@@ -275,7 +282,11 @@ public sealed class ChunkHost : ICubicHost, ICubicObject
         }
 
         if (name != null)
-            ResolvedBlocks[name] = resolved.Value;
+        {
+            lock (ResolvedGate)
+                ResolvedBlocks[name] = resolved.Value;
+        }
+
         return resolved.Value;
     }
 

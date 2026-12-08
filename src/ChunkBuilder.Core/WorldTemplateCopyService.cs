@@ -48,7 +48,7 @@ public sealed class WorldTemplateCopyService
 
         if (File.Exists(destination))
             plan.Errors.Add("Назначение не является папкой: " + destination);
-        if (IsInside(templates.TemplatesRoot, destination))
+        if (templates.IsInsideAnyRoot(destination))
             plan.Errors.Add("Папка назначения не может быть внутри каталога Template: " + destination);
         if (source != null && IsInside(source, destination))
             plan.Errors.Add("Папка назначения не может быть внутри шаблона: " + destination);
@@ -141,7 +141,7 @@ public sealed class WorldTemplateCopyService
         if (string.IsNullOrWhiteSpace(destinationRoot))
             throw new ArgumentException("Пустая папка назначения.", nameof(destinationRoot));
         string destination = WorldPaths.NormalizeWorld(destinationRoot);
-        if (IsInside(templates.TemplatesRoot, destination))
+        if (templates.IsInsideAnyRoot(destination))
             throw new InvalidOperationException("Папка назначения не может быть внутри каталога Template: " + destination);
         return WorldTransfer.UnpackFromStream(source, destination, overwrite, progress, ct);
     }
@@ -155,7 +155,7 @@ public sealed class WorldTemplateCopyService
         }
 
         string source = Path.GetFullPath(template.SourcePath);
-        if (!IsInside(templates.TemplatesRoot, source))
+        if (!templates.IsInsideAnyRoot(source))
         {
             errors.Add("Папка шаблона вне каталога Template: " + source);
             return null;

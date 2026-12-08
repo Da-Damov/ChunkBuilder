@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 
 namespace ChunkBuilder.Scripting;
@@ -21,6 +22,10 @@ public sealed class ScriptRunOptions
     public bool OverwriteExisting { get; init; }
     public ScriptBackupMode Backup { get; init; } = ScriptBackupMode.Touched;
     public int DefaultLight { get; init; } = 1;
+
+    /// <summary>Worker threads; 0 = auto, 1 = sequential (P7 safe mode decides if parallel is possible).</summary>
+    public int Threads { get; init; } = 1;
+
     public CancellationToken CancellationToken { get; init; }
     public IProgress<ScriptProgress>? Progress { get; init; }
     public bool DryRun { get; init; }
@@ -85,39 +90,34 @@ public sealed class ScriptRunner
             return Compose("error");
         }
 
+        int threads = GenerateOperation.ResolveThreads(options.Threads);
+        bool parallel = threads > 1 && CanRunParallel();
+        if (threads > 1 && !parallel)
+            warnings.Add("Многопоточность недоступна для этого пресета: один поток.");
+
         bool cancelled = false;
-        try
+        if (parallel)
         {
-            foreach ((int cx, int cy, int cz) in EnumerateSpan(options.Span))
+            cancelled = RunParallel(threads);
+        }
+        else
+        {
+            try
             {
-                options.CancellationToken.ThrowIfCancellationRequested();
-                engine.ExecuteChunk(cx, cy, cz, store);
-                Evict(cx, cy, cz);
-                if (pendingFiles.Count >= Math.Max(1, options.BatchFiles))
-                    ExecuteBatch();
+                RunSequential();
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled = true;
+            }
+            catch (ScriptRuntimeException exception)
+            {
+                errors.Add(exception.ToDiagnostic().ToString());
             }
         }
-        catch (OperationCanceledException)
-        {
-            cancelled = true;
+
+        if (cancelled)
             warnings.Add("Прогон отменён: частичный результат сохранён в журнале.");
-        }
-        catch (ScriptRuntimeException exception)
-        {
-            errors.Add(exception.ToDiagnostic().ToString());
-        }
-
-        if (!cancelled && errors.Count == 0)
-        {
-            foreach ((int x, int y, int z) in store.Keys.ToList())
-            {
-                ChunkBuffer? buffer = store.Remove(x, y, z);
-                if (buffer != null)
-                    Flush(buffer);
-            }
-
-            ExecuteBatch();
-        }
 
         if (skippedChunks > 0)
             warnings.Add("Пропущено существующих чанков: " + skippedChunks.ToString(CultureInfo.InvariantCulture) + ".");
@@ -126,6 +126,177 @@ public sealed class ScriptRunner
 
         string status = errors.Count > 0 ? "error" : cancelled ? "cancelled" : options.DryRun ? "dry-run" : "ok";
         return Compose(status);
+    }
+
+    void RunSequential()
+    {
+        foreach ((int cx, int cy, int cz) in EnumerateSpan(options.Span))
+        {
+            options.CancellationToken.ThrowIfCancellationRequested();
+            engine.ExecuteChunk(cx, cy, cz, store);
+            Evict(cx, cy, cz);
+            if (pendingFiles.Count >= Math.Max(1, options.BatchFiles))
+                ExecuteBatch();
+        }
+
+        foreach ((int x, int y, int z) in store.Keys.ToList())
+        {
+            ChunkBuffer? buffer = store.Remove(x, y, z);
+            if (buffer != null)
+                Flush(buffer);
+        }
+
+        ExecuteBatch();
+    }
+
+    /// <summary>
+    /// Safe mode (P7b): all instances must have radius=0 and state=chunk, so one worker owns
+    /// exactly one chunk. Workers have their own engine and store; the coordinator merges the
+    /// outcomes in span order (chunks, chests, signs, prints, errors), which keeps the result
+    /// byte-identical to a single-threaded run.
+    /// </summary>
+    bool RunParallel(int threads)
+    {
+        List<(int X, int Y, int Z)> chunks = EnumerateSpan(options.Span).ToList();
+        int count = chunks.Count;
+        int next = -1;
+        int running = threads;
+        var queue = new BlockingCollection<Outcome>(Math.Max(1, threads * 2));
+        Exception? workerError = null;
+        var gate = new object();
+        var workers = new Task[threads];
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(options.CancellationToken);
+
+        for (int w = 0; w < threads; w++)
+        {
+            workers[w] = Task.Run(() =>
+            {
+                try
+                {
+                    while (true)
+                    {
+                        int index = Interlocked.Increment(ref next);
+                        if (index >= count)
+                            break;
+                        options.CancellationToken.ThrowIfCancellationRequested();
+                        (int cx, int cy, int cz) = chunks[index];
+                        queue.Add(ProcessOne(index, cx, cy, cz), stop.Token);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (Exception exception)
+                {
+                    lock (gate)
+                        workerError ??= exception;
+                }
+                finally
+                {
+                    if (Interlocked.Decrement(ref running) == 0)
+                        queue.CompleteAdding();
+                }
+            });
+        }
+
+        var pending = new SortedDictionary<int, Outcome>();
+        int written = 0;
+        bool cancelled = false;
+        try
+        {
+            foreach (Outcome outcome in queue.GetConsumingEnumerable(stop.Token))
+            {
+                pending[outcome.Index] = outcome;
+                while (pending.Remove(written, out Outcome? ready))
+                {
+                    Apply(ready);
+                    written++;
+                    options.Progress?.Report(new ScriptProgress(count, written, "", ""));
+                }
+            }
+
+            ExecuteBatch();
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+        }
+        finally
+        {
+            stop.Cancel();
+            queue.CompleteAdding();
+            try
+            {
+                Task.WaitAll(workers);
+            }
+            catch (AggregateException)
+            {
+            }
+        }
+
+        if (workerError is ScriptRuntimeException runtime)
+            throw runtime;
+        if (workerError != null)
+            throw new InvalidOperationException("Ошибка воркера: " + workerError.Message, workerError);
+        return cancelled;
+    }
+
+    /// <summary>One chunk in its own engine/store: only the worker touches them.</summary>
+    Outcome ProcessOne(int index, int cx, int cy, int cz)
+    {
+        var localStore = new ChunkStore();
+        var prints = new List<string>();
+        var localErrors = new List<string>();
+        var localEngine = new ScriptEngine(new ScriptEngineOptions
+        {
+            Unit = unit,
+            Seed = options.Seed,
+            TotalChunks = (int)Math.Min(int.MaxValue, options.Span.Count),
+            DefaultLight = options.DefaultLight,
+            Print = prints.Add,
+            CreateBuild = CreateBuild,
+            CancellationToken = options.CancellationToken
+        });
+
+        try
+        {
+            localEngine.ExecuteChunk(cx, cy, cz, localStore);
+        }
+        catch (ScriptRuntimeException exception)
+        {
+            localErrors.Add(exception.ToDiagnostic().ToString());
+        }
+
+        ChunkBuffer? buffer = localStore.Remove(cx, cy, cz);
+        localStore.Clear();
+        return new Outcome(index, buffer, prints, localErrors);
+    }
+
+    void Apply(Outcome outcome)
+    {
+        foreach (string line in outcome.Prints)
+            options.Print?.Invoke(line);
+        errors.AddRange(outcome.Errors);
+        if (outcome.Buffer != null)
+            Flush(outcome.Buffer);
+        if (pendingFiles.Count >= Math.Max(1, options.BatchFiles))
+            ExecuteBatch();
+    }
+
+    sealed record Outcome(int Index, ChunkBuffer? Buffer, List<string> Prints, List<string> Errors);
+
+    /// <summary>Parallel scripts are allowed only with radius=0 and state=chunk for every instance.</summary>
+    bool CanRunParallel()
+    {
+        foreach (ScriptInstance instance in unit.Instances)
+        {
+            if (!unit.Definitions.TryGetValue(instance.Generator, out GeneratorDefinition? definition))
+                return false;
+            if (definition.Descriptor.Radius != 0 || definition.Descriptor.StateMode != "chunk")
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>Chunk order of the spec: X → Z → Y.</summary>

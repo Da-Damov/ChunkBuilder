@@ -17,6 +17,7 @@ public static class PresetValidator
     public static IReadOnlyList<PresetDiagnostic> Validate(PresetManifest manifest, string presetRoot)
     {
         ArgumentNullException.ThrowIfNull(manifest);
+        manifest.Normalize();
         presetRoot ??= "";
         var result = new List<PresetDiagnostic>();
 

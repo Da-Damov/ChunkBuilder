@@ -29,7 +29,7 @@ public sealed class WorldTemplatesService
         AllowTrailingCommas = true
     };
 
-    readonly string root;
+    readonly IReadOnlyList<string> roots;
     List<TemplateInfo> cache;
 
     /// <summary>Raised by Refresh() when the catalog contents change (world/operation switch).</summary>
@@ -39,13 +39,48 @@ public sealed class WorldTemplatesService
         string? templatesRoot = null)
     {
         ConfigPaths effective = config ?? ConfigPaths.FromEnvironment();
-        root = ResolveRoot(effective, templatesRoot);
+        roots = ResolveRoots(effective, templatesRoot);
         cache = ReadCatalog();
         if (settings != null)
             settings.SettingsChanged += _ => Refresh();
     }
 
-    public string TemplatesRoot => root;
+    /// <summary>Explicit roots, in priority order (later roots win on the same template name).</summary>
+    public WorldTemplatesService(IEnumerable<string> roots, SettingsService? settings = null)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
+        this.roots = roots.Select(root => Path.GetFullPath(root)).ToList();
+        cache = ReadCatalog();
+        if (settings != null)
+            settings.SettingsChanged += _ => Refresh();
+    }
+
+    /// <summary>All catalog roots: the built-in folder next to the program first, the data root last.</summary>
+    public IReadOnlyList<string> Roots => roots;
+
+    /// <summary>Writable user root (last). Kept for "open folder" callers; reads use <see cref="Roots"/>.</summary>
+    public string TemplatesRoot => roots.Count == 0 ? "" : roots[^1];
+
+    /// <summary>True when the path is one of the template roots or lies below one.</summary>
+    public bool IsInsideAnyRoot(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+        string full = Path.GetFullPath(path);
+        StringComparison comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        foreach (string root in roots)
+        {
+            string normalized = Path.GetFullPath(root)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (full.Equals(normalized, comparison)
+                || full.StartsWith(normalized + Path.DirectorySeparatorChar, comparison))
+                return true;
+        }
+
+        return false;
+    }
 
     /// <summary>Fresh, independent copy of the current catalog.</summary>
     public List<TemplateInfo> ListTemplates() => Copy(ReadCatalog());
@@ -61,20 +96,47 @@ public sealed class WorldTemplatesService
         return Copy(next);
     }
 
-    static string ResolveRoot(ConfigPaths config, string? explicitRoot)
+    static IReadOnlyList<string> ResolveRoots(ConfigPaths config, string? explicitRoot)
     {
         if (!string.IsNullOrWhiteSpace(explicitRoot))
-            return Path.GetFullPath(explicitRoot.Trim());
+            return new[] { Path.GetFullPath(explicitRoot.Trim()) };
 
         string? configured = Environment.GetEnvironmentVariable("CHUNK_BUILDER_TEMPLATES");
         if (!string.IsNullOrWhiteSpace(configured))
-            return Path.GetFullPath(BlockResolver.CleanPath(configured));
+            return new[] { Path.GetFullPath(BlockResolver.CleanPath(configured)) };
 
-        string bundled = Path.Combine(AppContext.BaseDirectory, CatalogFolderName);
-        return Directory.Exists(bundled) ? bundled : Path.Combine(config.Root, CatalogFolderName);
+        // Two roots: the shipped read-only folder next to the program and the user folder
+        // under the data root. The settings folder is no longer a fallback.
+        return new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, CatalogFolderName),
+            Path.Combine(DataPaths.FromEnvironment().Root, CatalogFolderName)
+        };
     }
 
     List<TemplateInfo> ReadCatalog()
+    {
+        var merged = new List<TemplateInfo>();
+        var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (string root in roots)
+        {
+            foreach (TemplateInfo info in ReadRoot(root))
+            {
+                if (index.TryGetValue(info.Name, out int at))
+                    merged[at] = info; // a user template wins over the built-in one
+                else
+                {
+                    index[info.Name] = merged.Count;
+                    merged.Add(info);
+                }
+            }
+        }
+
+        merged.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.Ordinal));
+        return merged;
+    }
+
+    List<TemplateInfo> ReadRoot(string root)
     {
         var result = new List<TemplateInfo>();
         if (!Directory.Exists(root))

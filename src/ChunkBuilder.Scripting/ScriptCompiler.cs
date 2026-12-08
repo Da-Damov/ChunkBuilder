@@ -53,7 +53,7 @@ public static class ScriptCompiler
 
         if (options.Recipe != null && !string.IsNullOrWhiteSpace(options.RecipePath))
         {
-            diagnostics.Add(Error(options.ScriptRoot, PresetDiagnosticCodes.RecipeConflict,
+            diagnostics.Add(Error(root, PresetDiagnosticCodes.RecipeConflict,
                 "Рецепт задан и файлом, и готовым AST: выберите что-то одно."));
             return new ScriptCompileResult { Diagnostics = diagnostics };
         }

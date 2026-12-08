@@ -627,14 +627,7 @@ public sealed class CreateViewModel : ViewModelBase
         if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
             return false;
 
-        string root = Path.GetFullPath(services.Templates.TemplatesRoot);
-        string full = Path.GetFullPath(path);
-        StringComparison comparison = OperatingSystem.IsWindows()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
-        return full.Equals(root, comparison)
-               || full.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar)
-                                  + Path.DirectorySeparatorChar, comparison);
+        return services.Templates.IsInsideAnyRoot(path);
     }
 
     string? FindTemplateFolder(TemplateInfo template)
@@ -642,25 +635,28 @@ public sealed class CreateViewModel : ViewModelBase
         if (!string.IsNullOrWhiteSpace(template.SourcePath) && Directory.Exists(template.SourcePath))
             return Path.GetFullPath(template.SourcePath);
 
-        string root = services.Templates.TemplatesRoot;
         string name = Path.GetFileName(template.Name.Trim());
         if (name.Length == 0 || name is "." or "..")
             return null;
-        string direct = Path.Combine(root, name);
-        if (Directory.Exists(direct))
-            return Path.GetFullPath(direct);
 
-        try
+        foreach (string root in services.Templates.Roots)
         {
-            foreach (string dir in Directory.EnumerateDirectories(root))
+            string direct = Path.Combine(root, name);
+            if (Directory.Exists(direct))
+                return Path.GetFullPath(direct);
+
+            try
             {
-                if (string.Equals(Path.GetFileName(dir), name, StringComparison.OrdinalIgnoreCase))
-                    return Path.GetFullPath(dir);
+                foreach (string dir in Directory.EnumerateDirectories(root))
+                {
+                    if (string.Equals(Path.GetFileName(dir), name, StringComparison.OrdinalIgnoreCase))
+                        return Path.GetFullPath(dir);
+                }
             }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Status = "Не удалось прочитать каталог шаблонов: " + ex.Message;
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Status = "Не удалось прочитать каталог шаблонов: " + ex.Message;
+            }
         }
 
         return null;

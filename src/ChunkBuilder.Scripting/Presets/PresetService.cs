@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 
 namespace ChunkBuilder.Scripting;
@@ -7,6 +8,38 @@ public sealed class PresetSaveResult
 {
     public string FolderPath { get; init; } = "";
     public string ManifestPath { get; init; } = "";
+    public IReadOnlyList<PresetDiagnostic> Diagnostics { get; init; } = Array.Empty<PresetDiagnostic>();
+    public bool Ok => Diagnostics.All(d => d.Severity != PresetSeverity.Error);
+}
+
+/// <summary>What to do when an imported preset id already exists in the user root.</summary>
+public enum PresetImportConflict
+{
+    /// <summary>Change nothing and return <see cref="PresetImportResult.ConflictId"/> to the caller.</summary>
+    Ask,
+    Skip,
+    Overwrite,
+    Rename
+}
+
+/// <summary>Result of importing a preset folder/archive into the user root.</summary>
+public sealed class PresetImportResult
+{
+    public PresetEntry? Entry { get; init; }
+    public IReadOnlyList<PresetDiagnostic> Diagnostics { get; init; } = Array.Empty<PresetDiagnostic>();
+
+    /// <summary>Set when the id already exists and the caller has to choose a conflict policy.</summary>
+    public string? ConflictId { get; init; }
+
+    public bool Ok => Entry != null && Diagnostics.All(d => d.Severity != PresetSeverity.Error);
+}
+
+/// <summary>Result of exporting a preset folder to .zip.</summary>
+public sealed class PresetExportResult
+{
+    public string OutPath { get; init; } = "";
+    public int Files { get; init; }
+    public long Bytes { get; init; }
     public IReadOnlyList<PresetDiagnostic> Diagnostics { get; init; } = Array.Empty<PresetDiagnostic>();
     public bool Ok => Diagnostics.All(d => d.Severity != PresetSeverity.Error);
 }
@@ -137,7 +170,7 @@ public sealed class PresetService
             return null;
         }
 
-        copied.Manifest.Id = newId;
+        copied.Manifest.Id = newId ?? "";
         if (!string.IsNullOrWhiteSpace(newName))
             copied.Manifest.Name = newName;
         PresetJson.Save(Path.Combine(target, PresetJson.FileName), copied.Manifest);
@@ -266,6 +299,317 @@ public sealed class PresetService
         return true;
     }
 
+    // ---------------------------------------------------------------- import / export
+
+    /// <summary>Staging folder of archive imports (cleaned before and after every import).</summary>
+    public string ImportStagingDir => Path.Combine(paths.DataRoot, ".import");
+
+    /// <summary>Upper bound of an unpacked preset archive.</summary>
+    public const long MaxArchiveBytes = 512L * 1024 * 1024;
+
+    /// <summary>
+    /// Imports a preset folder into the user root. All copying is done here; the conflict
+    /// policy is the caller's decision (<see cref="PresetImportConflict.Ask"/> returns the id).
+    /// </summary>
+    public PresetImportResult ImportFolder(string sourceFolder,
+        PresetImportConflict conflict = PresetImportConflict.Ask)
+    {
+        var messages = new List<PresetDiagnostic>();
+        if (string.IsNullOrWhiteSpace(sourceFolder) || !Directory.Exists(sourceFolder))
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.ManifestMissing, PresetSeverity.Error,
+                "Папка пресета не найдена: " + sourceFolder));
+            return new PresetImportResult { Diagnostics = messages };
+        }
+
+        string sourceFull = Path.GetFullPath(sourceFolder);
+        PresetLoadResult source = PresetCatalog.LoadFolder(sourceFull, PresetSource.User);
+        messages.AddRange(source.Diagnostics);
+        if (source.Manifest == null)
+            return new PresetImportResult { Diagnostics = messages };
+
+        string id = source.Manifest.Id ?? "";
+        if (!PresetValidator.IdPattern.IsMatch(id))
+            id = SuggestId(Path.GetFileName(sourceFull));
+        string name = string.IsNullOrWhiteSpace(source.Manifest.Name)
+            ? Path.GetFileName(sourceFull)
+            : source.Manifest.Name;
+
+        if (!PresetPaths.TryResolveInside(paths.UserRoot, id, out string target, out string error))
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error, error,
+                paths.UserRoot));
+            return new PresetImportResult { Diagnostics = messages };
+        }
+
+        if (string.Equals(sourceFull, target, StringComparison.Ordinal)
+            || PresetPaths.IsInside(target, sourceFull))
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
+                "Источник импорта совпадает с целью или лежит внутри неё: " + sourceFolder, target));
+            return new PresetImportResult { Diagnostics = messages };
+        }
+
+        if (Directory.Exists(target))
+        {
+            switch (conflict)
+            {
+                case PresetImportConflict.Ask:
+                    return new PresetImportResult { ConflictId = id, Diagnostics = messages };
+                case PresetImportConflict.Skip:
+                    return new PresetImportResult { Diagnostics = messages };
+                case PresetImportConflict.Overwrite:
+                {
+                    PresetEntry existing = PresetCatalog.LoadFolder(target, PresetSource.User).Entry;
+                    if (!Delete(existing, out error))
+                    {
+                        messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
+                            "Не удалось убрать старый пресет: " + error, target));
+                        return new PresetImportResult { Diagnostics = messages };
+                    }
+
+                    break;
+                }
+
+                default:
+                    id = FreeId(id);
+                    if (!PresetPaths.TryResolveInside(paths.UserRoot, id, out target, out error))
+                    {
+                        messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
+                            error, paths.UserRoot));
+                        return new PresetImportResult { Diagnostics = messages };
+                    }
+
+                    break;
+            }
+        }
+
+        PresetEntry? imported = Duplicate(source.Entry, id, name, out IReadOnlyList<PresetDiagnostic> copied);
+        messages.AddRange(copied);
+        return new PresetImportResult { Entry = imported, Diagnostics = messages };
+    }
+
+    /// <summary>Unpacks a preset .zip into a staging folder and imports the preset inside it.</summary>
+    public PresetImportResult ImportArchive(Stream archive,
+        PresetImportConflict conflict = PresetImportConflict.Ask)
+    {
+        ArgumentNullException.ThrowIfNull(archive);
+        var messages = new List<PresetDiagnostic>();
+        string staging = ImportStagingDir;
+        try
+        {
+            if (Directory.Exists(staging))
+                Directory.Delete(staging, recursive: true);
+            Directory.CreateDirectory(staging);
+
+            using (var zip = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen: true))
+            {
+                long total = 0;
+                foreach (ZipArchiveEntry entry in zip.Entries)
+                {
+                    string name = entry.FullName.Replace('\\', '/');
+                    if (name.EndsWith('/'))
+                        continue;
+                    if (!PresetPaths.TryResolveInside(staging, name, out string target, out string error))
+                    {
+                        messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid,
+                            PresetSeverity.Warning, "Запись архива пропущена: " + error, name));
+                        continue;
+                    }
+
+                    total += entry.Length;
+                    if (total > MaxArchiveBytes)
+                    {
+                        messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Error,
+                            "Архив больше лимита " + MaxArchiveBytes + " байт.", staging));
+                        return new PresetImportResult { Diagnostics = messages };
+                    }
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    using Stream input = entry.Open();
+                    AtomicFile.WriteFrom(target, input);
+                }
+            }
+
+            string? presetFolder = FindPresetFolder(staging);
+            if (presetFolder == null)
+            {
+                messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.ManifestMissing, PresetSeverity.Error,
+                    "В архиве нет папки с preset.json.", staging));
+                return new PresetImportResult { Diagnostics = messages };
+            }
+
+            PresetImportResult imported = ImportFolder(presetFolder, conflict);
+            return new PresetImportResult
+            {
+                Entry = imported.Entry,
+                ConflictId = imported.ConflictId,
+                Diagnostics = messages.Concat(imported.Diagnostics).ToList()
+            };
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException
+                                          or UnauthorizedAccessException)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.JsonInvalid, PresetSeverity.Error,
+                "Архив не читается: " + exception.Message));
+            return new PresetImportResult { Diagnostics = messages };
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(staging))
+                    Directory.Delete(staging, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Left for the next import / startup cleanup.
+            }
+        }
+    }
+
+    /// <summary>Root of the archive or the single nested folder that has preset.json.</summary>
+    static string? FindPresetFolder(string root)
+    {
+        if (File.Exists(Path.Combine(root, PresetJson.FileName)))
+            return root;
+        string? found = null;
+        foreach (string folder in Directory.EnumerateDirectories(root))
+        {
+            if (!File.Exists(Path.Combine(folder, PresetJson.FileName)))
+                continue;
+            if (found != null)
+                return null; // several presets: do not guess
+            found = folder;
+        }
+
+        return found;
+    }
+
+    /// <summary>Exports a preset folder to a deterministic .zip (ordinal file order, fixed timestamps).</summary>
+    public PresetExportResult Export(PresetEntry entry, string destinationArchive)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (string.IsNullOrWhiteSpace(destinationArchive))
+        {
+            return new PresetExportResult
+            {
+                Diagnostics = new[]
+                {
+                    new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
+                        "Не задан путь архива.")
+                }
+            };
+        }
+
+        string full = Path.GetFullPath(destinationArchive);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        string temp = full + AtomicFile.TempSuffix;
+        try
+        {
+            PresetExportResult inner;
+            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                inner = Export(entry, stream);
+            }
+
+            if (!inner.Ok)
+                return inner;
+            File.Move(temp, full, overwrite: true);
+            return new PresetExportResult
+            {
+                OutPath = full,
+                Files = inner.Files,
+                Bytes = inner.Bytes,
+                Diagnostics = inner.Diagnostics
+            };
+        }
+        finally
+        {
+            if (File.Exists(temp))
+                File.Delete(temp);
+        }
+    }
+
+    /// <summary>Writes the preset zip into an open stream (the stream stays open).</summary>
+    public PresetExportResult Export(PresetEntry entry, Stream destination)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(destination);
+        var messages = new List<PresetDiagnostic>();
+        string folder;
+        try
+        {
+            folder = Path.GetFullPath(entry.FolderPath);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
+                "Некорректный путь пресета: " + exception.Message));
+            return new PresetExportResult { Diagnostics = messages };
+        }
+
+        if (!Directory.Exists(folder))
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.ManifestMissing, PresetSeverity.Error,
+                "Папка пресета не найдена: " + entry.FolderPath, folder));
+            return new PresetExportResult { Diagnostics = messages };
+        }
+
+        // 1980-01-01 is the minimum of the zip format and keeps exports byte-identical.
+        var stamp = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        int files = 0;
+        long bytes = 0;
+        using (var zip = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (string file in PresetPaths.EnumerateFiles(folder))
+            {
+                string relative = Path.GetRelativePath(folder, file).Replace('\\', '/');
+                if (!PresetPaths.TryResolveInside(folder, relative, out string full, out string error))
+                {
+                    messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid,
+                        PresetSeverity.Warning, "Файл пропущен при экспорте: " + error, file));
+                    continue;
+                }
+
+                byte[] content = File.ReadAllBytes(full);
+                ZipArchiveEntry zipEntry = zip.CreateEntry(relative, CompressionLevel.Optimal);
+                zipEntry.LastWriteTime = stamp;
+                using Stream output = zipEntry.Open();
+                output.Write(content, 0, content.Length);
+                files++;
+                bytes += content.Length;
+            }
+        }
+
+        if (files == 0)
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.Empty, PresetSeverity.Error,
+                "В пресете нет файлов для экспорта.", folder));
+        return new PresetExportResult { Files = files, Bytes = bytes, Diagnostics = messages };
+    }
+
+    /// <summary>Free id in the user root: surface-copy, surface-copy-2, ...</summary>
+    public string FreeId(string id)
+    {
+        string baseId = !string.IsNullOrEmpty(id) && PresetValidator.IdPattern.IsMatch(id) ? id : "preset";
+        string candidate = baseId + "-copy";
+        for (int i = 2; Directory.Exists(Path.Combine(paths.UserRoot, candidate)); i++)
+            candidate = baseId + "-copy-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return candidate;
+    }
+
+    static string SuggestId(string folderName)
+    {
+        string text = (folderName ?? "").Trim().ToLowerInvariant();
+        var builder = new StringBuilder(text.Length);
+        foreach (char c in text)
+            builder.Append(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' ? c : '-');
+        string result = builder.ToString().Trim('-', '.', '_');
+        if (result.Length == 0 || !char.IsAsciiLetterOrDigit(result[0]))
+            result = "preset-" + result;
+        return result.Length > 64 ? result[..64] : result;
+    }
+
     // ---------------------------------------------------------------- draft
 
     /// <summary>Unsaved editor state lives in &lt;data-root&gt;/.draft.</summary>
@@ -287,6 +631,76 @@ public sealed class PresetService
     {
         string manifestPath = Path.Combine(paths.DraftDir, PresetJson.FileName);
         return File.Exists(manifestPath) ? PresetCatalog.LoadFolder(paths.DraftDir, PresetSource.User) : null;
+    }
+
+    /// <summary>
+    /// "Сохранить как…": moves the draft folder into the user root under a new id (same volume,
+    /// so assets are not copied). Overwrite sends the old preset to .trash.
+    /// </summary>
+    public PresetEntry? PromoteDraft(PresetManifest manifest, string newId, string newName,
+        bool overwrite, out IReadOnlyList<PresetDiagnostic> diagnostics)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        var messages = new List<PresetDiagnostic>();
+        string id = newId ?? "";
+        if (!PresetValidator.IdPattern.IsMatch(id))
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.IdInvalid, PresetSeverity.Error,
+                "id должен соответствовать ^[a-z0-9][a-z0-9._-]{0,63}$: «" + newId + "»."));
+            diagnostics = messages;
+            return null;
+        }
+
+        if (!PresetPaths.TryResolveInside(paths.UserRoot, id, out string target, out string error))
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error, error,
+                paths.UserRoot));
+            diagnostics = messages;
+            return null;
+        }
+
+        if (Directory.Exists(target))
+        {
+            if (!overwrite)
+            {
+                messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.IdDuplicate, PresetSeverity.Error,
+                    "Пресет с таким id уже есть: " + id, target));
+                diagnostics = messages;
+                return null;
+            }
+
+            PresetEntry existing = PresetCatalog.LoadFolder(target, PresetSource.User).Entry;
+            if (!Delete(existing, out error))
+            {
+                messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
+                    "Не удалось убрать старый пресет: " + error, target));
+                diagnostics = messages;
+                return null;
+            }
+        }
+
+        manifest.Id = id;
+        if (!string.IsNullOrWhiteSpace(newName))
+            manifest.Name = newName;
+        SaveDraft(manifest);
+
+        Directory.CreateDirectory(paths.UserRoot);
+        try
+        {
+            Directory.Move(paths.DraftDir, target);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Error,
+                "Черновик не перенесён: " + exception.Message, target));
+            diagnostics = messages;
+            return null;
+        }
+
+        PresetLoadResult promoted = PresetCatalog.LoadFolder(target, PresetSource.User);
+        messages.AddRange(promoted.Diagnostics);
+        diagnostics = messages;
+        return promoted.Entry;
     }
 
     public void ClearDraft()

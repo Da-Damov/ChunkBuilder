@@ -126,6 +126,36 @@ public sealed class PresetManifest
 
     [JsonIgnore]
     public bool HasTerrain => Terrain != null;
+
+    /// <summary>
+    /// Repairs null collections of hand-written JSON ("tags": null, "layers": [null],
+    /// "nodes": null, ...) so the catalog and the validator never see a null list.
+    /// </summary>
+    public void Normalize()
+    {
+        Id ??= "";
+        Name ??= "";
+        Description ??= "";
+        Author ??= "";
+        Tags = (Tags ?? new List<string>()).Where(tag => tag != null).ToList();
+        Layers = (Layers ?? new List<PresetLayer>()).Where(layer => layer != null).ToList();
+        BuildPool = (BuildPool ?? new List<string>()).Where(build => build != null).ToList();
+        Run ??= new PresetRunSettings();
+
+        foreach (PresetLayer layer in Layers)
+        {
+            layer.Id ??= "";
+            layer.Name ??= "";
+            layer.Builds = (layer.Builds ?? new List<string>()).Where(build => build != null).ToList();
+            layer.Nodes = (layer.Nodes ?? new List<PresetNode>()).Where(node => node != null).ToList();
+            foreach (PresetNode node in layer.Nodes)
+            {
+                node.Id ??= "";
+                node.Name ??= "";
+                node.Parameters ??= new Dictionary<string, object?>(StringComparer.Ordinal);
+            }
+        }
+    }
 }
 
 /// <summary>Ordered group of nodes. Array order is execution order.</summary>
@@ -191,13 +221,17 @@ public sealed class TerrainPresetSettings
     public bool Waterfalls { get; set; } = true;
     public int SunLevel { get; set; } = 1;
 
-    /// <summary>Builds the terrain request of a run; values are a verbatim port of the old UI.</summary>
-    public GenerationRequest ToRequest(ChunkSpan span, int seed, int sunLevel,
+    /// <summary>
+    /// Builds the terrain request of a run; values are a verbatim port of the old UI.
+    /// Explicit seed/sun overrides (CLI or editor) win over <see cref="Seed"/> and
+    /// <see cref="SunLevel"/>; manifest.seed/defaultLight are only UI starter values.
+    /// </summary>
+    public GenerationRequest ToRequest(ChunkSpan span, int? seed = null, int? sunLevel = null,
         bool overwriteExisting = false, bool deleteExisting = false) => new()
     {
         Span = span,
         Mode = Mode,
-        Seed = seed,
+        Seed = seed ?? Seed,
         BaseHeight = BaseHeight,
         Amplitude = Amplitude,
         Frequency = Frequency,
@@ -209,7 +243,7 @@ public sealed class TerrainPresetSettings
         IronPercent = IronPercent,
         GoldPercent = GoldPercent,
         Waterfalls = Waterfalls,
-        SunLevel = sunLevel,
+        SunLevel = sunLevel ?? SunLevel,
         OverwriteExisting = overwriteExisting,
         DeleteExisting = deleteExisting
     };

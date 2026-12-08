@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "fields",
+  "name": "Поля",
+  "description": "Плоский мир с рудами.",
+  "tags": ["рельеф", "руды"],
+  "runtime": "terrain",
+  "seed": 12345,
+  "defaultLight": 1,
+  "terrain": {
+    "mode": "fields",
+    "seed": 12345,
+    "baseHeight": 10,
+    "amplitude": 2,
+    "frequency": 0.1,
+    "fadeWidth": 4,
+    "flatHeight": 0,
+    "waterLevel": 0,
+    "riverDepth": 3,
+    "coalPercent": 30,
+    "ironPercent": 20,
+    "goldPercent": 10,
+    "waterfalls": true,
+    "sunLevel": 1
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "terrain",
+  "name": "Рельеф",
+  "description": "Горный рельеф встроенного генератора.",
+  "tags": ["рельеф"],
+  "runtime": "terrain",
+  "seed": 12345,
+  "defaultLight": 1,
+  "terrain": {
+    "mode": "terrain",
+    "seed": 12345,
+    "baseHeight": 20,
+    "amplitude": 15,
+    "frequency": 0.05,
+    "fadeWidth": 8,
+    "flatHeight": 0,
+    "waterLevel": 0,
+    "riverDepth": 5,
+    "coalPercent": 30,
+    "ironPercent": 20,
+    "goldPercent": 10,
+    "waterfalls": true,
+    "sunLevel": 1
+  }
+}

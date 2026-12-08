@@ -106,6 +106,24 @@ public static partial class SelfTest
         service.Refresh();
         if (notified != null)
             return "template event without changes";
+
+        // Two roots: the user template wins over the built-in one with the same name.
+        using TestWorld userCatalog = TestWorld.Create("templates-user", seed: null);
+        string userForest = Path.Combine(userCatalog.Root, "Лесной");
+        Directory.CreateDirectory(userForest);
+        File.WriteAllText(Path.Combine(userForest, "template.json"),
+            "{\"name\":\"Лесной\",\"description\":\"Пользовательский лес\",\"mode\":\"Hardcore\"}");
+        var merged = new WorldTemplatesService(new[] { catalog.Root, userCatalog.Root });
+        List<TemplateInfo> mergedList = merged.ListTemplates();
+        TemplateInfo? winner = mergedList.FirstOrDefault(t => t.Name == "Лесной");
+        if (winner is not { Description: "Пользовательский лес", Mode: "Hardcore" })
+            return "template two roots " + (winner?.ToString() ?? "нет");
+        if (mergedList.All(t => t.Name != "Plain"))
+            return "template two roots: встроенный шаблон потерян";
+        if (!merged.IsInsideAnyRoot(userForest)
+            || merged.IsInsideAnyRoot(Path.Combine(Path.GetTempPath(), "chunkbuilder-outside-template")))
+            return "template roots check";
+
         return "ok";
     }
 

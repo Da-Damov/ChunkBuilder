@@ -173,6 +173,33 @@ public class PresetCatalogTests
     }
 
     [Fact]
+    public void NullCollections_DoNotBreakTheScan()
+    {
+        using var fixture = new PresetFixture();
+        string folder = Path.Combine(fixture.PresetsRoot, "manual");
+        Directory.CreateDirectory(Path.Combine(folder, "scripts"));
+        File.WriteAllText(Path.Combine(folder, "scripts", "г.cubic"), PresetTestData.GeneratorScript);
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"manual\", \"name\": \"Ручной\", \"tags\": null, "
+            + "\"layers\": [ null, { \"id\": \"l\", \"name\": \"L\", \"builds\": null, \"nodes\": [ null, "
+            + "{ \"id\": \"n\", \"kind\": \"script\", \"script\": \"scripts/г.cubic\", \"parameters\": null } ] } ], "
+            + "\"buildPool\": null, \"run\": null }");
+
+        var catalog = new PresetCatalog(new[] { fixture.PresetsRoot });
+
+        PresetEntry entry = Assert.Single(catalog.Entries);
+        Assert.Equal("manual", entry.Id);
+        Assert.False(entry.IsBroken);
+        PresetLoadResult load = catalog.Load(entry);
+        Assert.NotNull(load.Manifest);
+        Assert.Empty(load.Manifest!.Tags);
+        Assert.NotNull(load.Manifest.Run);
+        Assert.Single(load.Manifest.Layers);
+        Assert.Single(load.Manifest.Layers[0].Nodes);
+        Assert.NotNull(load.Manifest.Layers[0].Nodes[0].Parameters);
+    }
+
+    [Fact]
     public void FiveHundredEntries_AreIndexed()
     {
         using var fixture = new PresetFixture();
