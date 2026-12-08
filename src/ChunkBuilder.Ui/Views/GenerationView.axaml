@@ -85,19 +85,13 @@
                 <StackPanel Spacing="10">
                     <TextBlock Classes="h2" Text="Запуск" />
                     <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding RunSummary}" />
-
-                    <StackPanel Spacing="8" IsVisible="{Binding ShowTerrainRunOptions}">
-                        <CheckBox Content="Пересоздать существующие (удалить и создать заново)"
-                                  IsChecked="{Binding RebuildExisting}" />
-                        <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ConflictHint}" />
-                    </StackPanel>
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ConflictHint}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ThreadsText}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ThreadsHint}" />
 
                     <WrapPanel Orientation="Horizontal">
                         <Button Classes="primary" Content="Запустить" Margin="0,0,10,10"
                                 Command="{Binding RunCommand}" />
-                        <Button Classes="danger" Content="Пересоздать с освещением" Margin="0,0,10,10"
-                                IsVisible="{Binding ShowTerrainRunOptions}"
-                                Command="{Binding RebuildWithLightCommand}" />
                         <Button Classes="danger" Content="Отмена" Margin="0,0,10,10"
                                 Command="{Binding CancelCommand}" />
                     </WrapPanel>

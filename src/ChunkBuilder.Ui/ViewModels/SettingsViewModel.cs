@@ -23,6 +23,7 @@ public sealed class SettingsViewModel : ViewModelBase
     private int scriptWarningThreshold = 8192;
     private string scriptBackupMode = "touched";
     private int scriptDefaultLight = 1;
+    private int generationThreads;
     private decimal? sidebarIconSize = (decimal)UiPreferencesService.DefaultSidebarIconSize;
     private decimal? sidebarFontSize = (decimal)UiPreferencesService.DefaultSidebarFontSize;
     private decimal? sectionIconSize = (decimal)UiPreferencesService.DefaultSectionIconSize;
@@ -185,6 +186,32 @@ public sealed class SettingsViewModel : ViewModelBase
     public decimal UiSizeMinimum => (decimal)UiPreferencesService.MinSize;
     public decimal UiSizeMaximum => (decimal)UiPreferencesService.MaxSize;
 
+    // ---------------------------------------------------------------- генерация
+
+    /// <summary>Потоки генерации: «Авто» (0) или фиксированное число 1/2/4/8.</summary>
+    public IReadOnlyList<ThreadOption> GenerationThreadOptions { get; } = new[]
+    {
+        new ThreadOption("Авто", 0),
+        new ThreadOption("1", 1),
+        new ThreadOption("2", 2),
+        new ThreadOption("4", 4),
+        new ThreadOption("8", 8)
+    };
+
+    public ThreadOption? GenerationThreads
+    {
+        get => GenerationThreadOptions.FirstOrDefault(option => option.Value == generationThreads)
+               ?? GenerationThreadOptions[0];
+        set
+        {
+            if (value is null || generationThreads == value.Value)
+                return;
+            generationThreads = value.Value;
+            OnPropertyChanged();
+            Apply(s => s.GenerationThreads = value.Value);
+        }
+    }
+
     // ---------------------------------------------------------------- скрипты
 
     public IReadOnlyList<ScriptBackupOption> ScriptBackupOptions { get; } = new[]
@@ -285,6 +312,8 @@ public sealed class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(ScriptBackup));
         scriptDefaultLight = Math.Clamp(current.ScriptDefaultLight, 0, 15);
         OnPropertyChanged(nameof(ScriptDefaultLight));
+        generationThreads = Math.Clamp(current.GenerationThreads, 0, 8);
+        OnPropertyChanged(nameof(GenerationThreads));
         sidebarIconSize = (decimal?)services.UiPreferences.SidebarIconSize;
         sidebarFontSize = (decimal?)services.UiPreferences.SidebarFontSize;
         sectionIconSize = (decimal?)services.UiPreferences.SectionIconSize;

@@ -397,6 +397,12 @@ public sealed class PresetEditorViewModel : ViewModelBase
         set => SetTerrain(terrain => terrain.RiverDepth = value);
     }
 
+    public int TerrainSeed
+    {
+        get => TerrainModel.Seed;
+        set => SetTerrain(terrain => terrain.Seed = value);
+    }
+
     public int TerrainCoalPercent
     {
         get => TerrainModel.CoalPercent;
@@ -421,6 +427,12 @@ public sealed class PresetEditorViewModel : ViewModelBase
         set => SetTerrain(terrain => terrain.Waterfalls = value);
     }
 
+    public int TerrainSunLevel
+    {
+        get => TerrainModel.SunLevel;
+        set => SetTerrain(terrain => terrain.SunLevel = value);
+    }
+
     void NotifyTerrainFields()
     {
         OnPropertyChanged(nameof(TerrainMode));
@@ -430,11 +442,13 @@ public sealed class PresetEditorViewModel : ViewModelBase
         OnPropertyChanged(nameof(TerrainFadeWidth));
         OnPropertyChanged(nameof(TerrainFlatHeight));
         OnPropertyChanged(nameof(TerrainWaterLevel));
+        OnPropertyChanged(nameof(TerrainSeed));
         OnPropertyChanged(nameof(TerrainRiverDepth));
         OnPropertyChanged(nameof(TerrainCoalPercent));
         OnPropertyChanged(nameof(TerrainIronPercent));
         OnPropertyChanged(nameof(TerrainGoldPercent));
         OnPropertyChanged(nameof(TerrainWaterfalls));
+        OnPropertyChanged(nameof(TerrainSunLevel));
         OnPropertyChanged(nameof(ShowTerrainAmplitude));
         OnPropertyChanged(nameof(ShowTerrainWaterfalls));
         OnPropertyChanged(nameof(ShowTerrainFlatHeight));

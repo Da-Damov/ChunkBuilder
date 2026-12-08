@@ -19,7 +19,7 @@ namespace ChunkBuilder.Ui.Tests;
 
 /// <summary>
 /// Headless-приёмка раздела «Генерация»: terrain-форма, превью с областью, лимит 8192,
-/// план и подтверждения. Пиксели и вёрстка не проверяются.
+/// план и подтверждения через PresetOperation. Пиксели и вёрстка не проверяются.
 /// </summary>
 public class GenerationHeadlessTests
 {
@@ -28,7 +28,7 @@ public class GenerationHeadlessTests
     {
         using var f = new PresetGenerationFixture();
         f.WriteTerrainPreset("terrain", "Рельеф");
-        f.Select(f.Services.PresetPaths.UserRoot + "/terrain");
+        f.Select(Path.Combine(f.UserPresets, "terrain"));
         PresetEditorViewModel editor = f.Generation.Editor;
 
         editor.TerrainMode = GenerationMode.Beautiful;
@@ -46,16 +46,16 @@ public class GenerationHeadlessTests
     }
 
     [AvaloniaFact]
-    public void FieldsMode_BuildsRequestWithZeroAmplitude()
+    public async Task FieldsMode_PlanUsesZeroAmplitude()
     {
         using var f = new PresetGenerationFixture();
-        f.WriteTerrainPreset("terrain", "Рельеф");
-        f.Select(f.Services.PresetPaths.UserRoot + "/terrain");
-        f.Generation.Editor.TerrainAmplitude = 42;
-        f.Generation.Editor.TerrainMode = GenerationMode.Fields;
+        f.WriteTerrainPreset("terrain", "Рельеф", GenerationMode.Fields,
+            edit: manifest => manifest.Terrain!.Amplitude = 42);
+        f.Select(Path.Combine(f.UserPresets, "terrain"));
 
-        GenerationRequest request = f.Generation.BuildTerrainRequest(rebuild: false);
+        await f.Generation.BuildPlanAsync();
 
+        GenerationRequest request = f.Generation.LastPresetPlan!.TerrainRequest!;
         Assert.Equal(GenerationMode.Fields, request.Mode);
         Assert.Equal(0, request.EffectiveAmplitude);
     }
@@ -65,23 +65,19 @@ public class GenerationHeadlessTests
     {
         using var f = new PresetGenerationFixture();
         f.WriteTerrainPreset("terrain", "Рельеф", GenerationMode.Beautiful);
-        f.Select(f.Services.PresetPaths.UserRoot + "/terrain");
-        f.Generation.Editor.Seed = 777;
+        f.Select(Path.Combine(f.UserPresets, "terrain"));
 
         TerrainPreset preset = TerrainPresets.Find("Острова")!;
         f.Generation.Editor.SelectedTerrainPreset = preset;
-        GenerationRequest request = f.Generation.BuildTerrainRequest(rebuild: false);
 
-        Assert.Equal(preset.BaseHeight, request.BaseHeight);
-        Assert.Equal(preset.Amplitude, request.Amplitude);
-        Assert.Equal(preset.Frequency, request.Frequency);
-        Assert.Equal(preset.FadeWidth, request.FadeWidth);
-        Assert.Equal(preset.WaterLevel, request.WaterLevel);
-        Assert.Equal(preset.CoalPercent, request.CoalPercent);
-        Assert.Equal(preset.IronPercent, request.IronPercent);
-        Assert.Equal(preset.GoldPercent, request.GoldPercent);
-        Assert.Equal(preset.RiverDepth, request.RiverDepth);
-        Assert.Equal(777, request.Seed);
+        Assert.Equal(preset.BaseHeight, f.Generation.Editor.TerrainBaseHeight);
+        Assert.Equal(preset.Amplitude, f.Generation.Editor.TerrainAmplitude);
+        Assert.Equal(preset.FadeWidth, f.Generation.Editor.TerrainFadeWidth);
+        Assert.Equal(preset.WaterLevel, f.Generation.Editor.TerrainWaterLevel);
+        Assert.Equal(preset.CoalPercent, f.Generation.Editor.TerrainCoalPercent);
+        Assert.Equal(preset.IronPercent, f.Generation.Editor.TerrainIronPercent);
+        Assert.Equal(preset.GoldPercent, f.Generation.Editor.TerrainGoldPercent);
+        Assert.Equal(preset.RiverDepth, f.Generation.Editor.TerrainRiverDepth);
     }
 
     [AvaloniaFact]
@@ -89,18 +85,18 @@ public class GenerationHeadlessTests
     {
         using var f = new PresetGenerationFixture();
         f.WriteTerrainPreset("terrain", "Рельеф");
-        f.Select(f.Services.PresetPaths.UserRoot + "/terrain");
+        f.Select(Path.Combine(f.UserPresets, "terrain"));
         f.SetRange(0, 0, 0, 640, 608, 608); // 21×20×20 = 8400 чанков
         f.Dialogs.LimitResult = LimitChoice.ProcessAll;
 
         await f.Generation.BuildPlanAsync();
 
-        GeneratePlan plan = f.Generation.LastTerrainPlan!;
-        Assert.Equal(8400, plan.Planned);
+        PresetPlan plan = f.Generation.LastPresetPlan!;
+        Assert.Equal(8400, plan.TotalChunks);
         Assert.False(plan.Limited);
         Assert.Equal(0, plan.Limit);
-        Assert.Equal(8400, plan.Processed);
-        Assert.Equal(8400, f.Generation.LastTerrainRequest!.Span.Count);
+        Assert.Equal(8400, plan.CreateChunks);
+        Assert.Equal(8400, plan.TerrainRequest!.Span.Count);
     }
 
     [AvaloniaFact]
@@ -108,69 +104,63 @@ public class GenerationHeadlessTests
     {
         using var f = new PresetGenerationFixture();
         f.WriteTerrainPreset("terrain", "Рельеф");
-        f.Select(f.Services.PresetPaths.UserRoot + "/terrain");
+        f.Select(Path.Combine(f.UserPresets, "terrain"));
         f.SetRange(0, 0, 0, 640, 608, 608); // 8400 чанков
         f.Dialogs.LimitResult = LimitChoice.Limit;
 
         await f.Generation.BuildPlanAsync();
 
-        GeneratePlan plan = f.Generation.LastTerrainPlan!;
-        Assert.Equal(8400, plan.Planned);
+        PresetPlan plan = f.Generation.LastPresetPlan!;
+        Assert.Equal(8400, plan.TotalChunks);
         Assert.True(plan.Limited);
         Assert.Equal(8192, plan.Limit);
-        Assert.Equal(8192, plan.Processed);
+        Assert.Equal(8192, plan.CreateChunks);
         // Исходный Span остаётся для fade.
-        Assert.Equal(8400, f.Generation.LastTerrainRequest!.Span.Count);
+        Assert.Equal(8400, plan.TerrainRequest!.Span.Count);
         Assert.Contains("limited=true", f.Generation.PlanText);
         Assert.Contains("processed=8192", f.Generation.PlanText);
     }
 
     [AvaloniaFact]
-    public async Task Plan_ShowsCreateSkipOverwriteDelete()
+    public async Task Plan_ShowsCreateSkipOverwrite()
     {
         using var f = new PresetGenerationFixture();
         f.WriteTerrainPreset("terrain", "Рельеф");
-        f.Select(f.Services.PresetPaths.UserRoot + "/terrain");
+        f.Select(Path.Combine(f.UserPresets, "terrain"));
         f.SetRange(0, 0, 0, 32, 0, 0); // 2 чанка
         ChunkFiles.WriteFilled(f.World, 0, 0, 0, WorldGenerator.Stone, 0);
 
         await f.Generation.BuildPlanAsync();
-        Assert.Single(f.Generation.LastTerrainPlan!.Skip);
-        Assert.Single(f.Generation.LastTerrainPlan.Create);
+        PresetPlan plan = f.Generation.LastPresetPlan!;
+        Assert.Equal(1, plan.SkipChunks);
+        Assert.Equal(1, plan.CreateChunks);
         Assert.Contains("Создать: 1", f.Generation.PlanText);
         Assert.Contains("Пропустить: 1", f.Generation.PlanText);
         Assert.Contains("Перезаписать: 0", f.Generation.PlanText);
-        Assert.Contains("Удалить: 0", f.Generation.PlanText);
 
         f.Generation.Editor.OverwriteExisting = true;
         await f.Generation.BuildPlanAsync();
-        Assert.Single(f.Generation.LastTerrainPlan!.Overwrite);
-        Assert.Single(f.Generation.LastTerrainPlan.Create);
+        plan = f.Generation.LastPresetPlan!;
+        Assert.Equal(1, plan.OverwriteChunks);
+        Assert.Equal(1, plan.CreateChunks);
         Assert.Contains("Перезаписать: 1", f.Generation.PlanText);
-
-        f.Generation.Editor.OverwriteExisting = false;
-        f.Generation.RebuildExisting = true;
-        await f.Generation.BuildPlanAsync();
-        Assert.Single(f.Generation.LastTerrainPlan!.Delete);
-        Assert.Equal(2, f.Generation.LastTerrainPlan.Create.Count());
-        Assert.Contains("Удалить: 1", f.Generation.PlanText);
     }
 
     [AvaloniaFact]
-    public async Task Rebuild_CancelConfirmation_DoesNotRun()
+    public async Task Run_CancelConfirmation_DoesNotRun()
     {
         using var f = new PresetGenerationFixture();
         f.WriteTerrainPreset("terrain", "Рельеф");
-        f.Select(f.Services.PresetPaths.UserRoot + "/terrain");
+        f.Select(Path.Combine(f.UserPresets, "terrain"));
         f.SetRange(0, 0, 0, 0, 0, 0);
         ChunkFiles.WriteFilled(f.World, 0, 0, 0, WorldGenerator.Stone, 0);
-        f.Generation.RebuildExisting = true;
+        f.Generation.Editor.OverwriteExisting = true;
         f.Dialogs.ConfirmResult = false;
 
         await f.Generation.RunAsync();
 
         Assert.True(f.Dialogs.ConfirmCalls > 0);
-        Assert.Contains(f.Dialogs.Confirmations, c => c.Title == "Пересоздание");
+        Assert.Contains(f.Dialogs.Confirmations, c => c.Title == "Запуск пресета");
         Assert.Null(f.Generation.LastReport);
         Assert.True(File.Exists(ChunkFiles.ChunkPath(f.World, 0, 0, 0)));
     }
@@ -180,7 +170,7 @@ public class GenerationHeadlessTests
     {
         using var f = new PresetGenerationFixture();
         f.WriteTerrainPreset("terrain", "Рельеф");
-        f.Select(f.Services.PresetPaths.UserRoot + "/terrain");
+        f.Select(Path.Combine(f.UserPresets, "terrain"));
         f.SetRange(0, 0, 0, 96, 0, 0); // 4×1 чанков
 
         f.Generation.Preview.PreviewChunkSize = 1;
@@ -213,6 +203,22 @@ public class GenerationHeadlessTests
         ChunkSpan clipped = ScriptPreviewViewModel.AreaSpan(new ChunkSpan(0, 0, 0, 1, 0, 1), 4);
         Assert.Equal(0, clipped.Cx0);
         Assert.Equal(1, clipped.Cx1);
+    }
+
+    [AvaloniaFact]
+    public void Settings_GenerationThreads_RoundTripAndReachRunSummary()
+    {
+        using var f = new PresetGenerationFixture();
+        var settings = new SettingsViewModel(f.Services);
+
+        settings.GenerationThreads = settings.GenerationThreadOptions.Single(option => option.Value == 4);
+        Assert.Equal(4, f.Services.Settings.GetCurrent().GenerationThreads);
+        Assert.Equal(4, f.Generation.Threads);
+        Assert.Contains("Потоков: 4", f.Generation.ThreadsText);
+
+        settings.GenerationThreads = settings.GenerationThreadOptions.Single(option => option.Value == 0);
+        Assert.Equal(0, f.Services.Settings.GetCurrent().GenerationThreads);
+        Assert.Contains("Авто", f.Generation.ThreadsText);
     }
 
     [AvaloniaFact]
@@ -270,12 +276,12 @@ public class GenerationHeadlessTests
         {
             // Terrain-форма.
             f.WriteTerrainPreset("terrain", "Рельеф");
-            f.Select(f.Services.PresetPaths.UserRoot + "/terrain");
+            f.Select(Path.Combine(f.UserPresets, "terrain"));
             Mount(f.Generation);
 
             // Scripts: слои, узлы, параметры, редактор скрипта.
             f.WriteScriptPreset("surface", "Поверхность");
-            f.Select(f.Services.PresetPaths.UserRoot + "/surface");
+            f.Select(Path.Combine(f.UserPresets, "surface"));
             f.Generation.Editor.SelectedNode = f.Generation.Editor.Layers[0].Nodes[0];
             f.Generation.Editor.SelectedFile = f.Generation.Editor.Files[0];
             Mount(f.Generation);

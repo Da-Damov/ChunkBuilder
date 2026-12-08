@@ -42,6 +42,7 @@ public sealed class PresetBrowserViewModel : ViewModelBase
         CreateOwnCommand = new AsyncRelayCommand(CreateOwnAsync);
         DuplicateCommand = new AsyncRelayCommand(DuplicateAsync, () => CanDuplicate);
         DeleteCommand = new AsyncRelayCommand(DeleteAsync, () => CanDelete);
+        ExportCommand = new AsyncRelayCommand(ExportAsync, () => HasSelection);
         ImportFolderCommand = new AsyncRelayCommand(ImportFolderAsync, () => !IsBusy);
         ImportArchiveCommand = new AsyncRelayCommand(ImportArchiveAsync, () => !IsBusy);
         OpenFolderCommand = new RelayCommand(OpenFolder, () => IsDesktop && HasSelection);
@@ -493,6 +494,7 @@ public sealed class PresetBrowserViewModel : ViewModelBase
     public ICommand CreateOwnCommand { get; }
     public ICommand DuplicateCommand { get; }
     public ICommand DeleteCommand { get; }
+    public ICommand ExportCommand { get; }
     public ICommand ImportFolderCommand { get; }
     public ICommand ImportArchiveCommand { get; }
     public ICommand OpenFolderCommand { get; }
@@ -554,9 +556,31 @@ public sealed class PresetBrowserViewModel : ViewModelBase
         SelectPreset(copy.FolderPath);
     }
 
-    public async Task DeleteAsync()
+    /// <summary>Экспорт выбранного пресета в .zip через PresetService.Export (SAF-поток на Android).</summary>
+    public async Task ExportAsync()
     {
-        if (selectedItem == null || IsSelectedBuiltIn)
+        if (selectedItem == null)
+            return;
+
+        string suggested = (string.IsNullOrWhiteSpace(selectedItem.Id) ? "preset" : selectedItem.Id) + ".zip";
+        Stream? stream = await dialogs.SavePresetArchiveStreamAsync(suggested, CancellationToken.None);
+        if (stream == null)
+            return;
+
+        await using (stream)
+        {
+            PresetListItem item = selectedItem;
+            PresetExportResult result = await Task.Run(() => services.PresetService.Export(item.Entry, stream));
+            StatusText = result.Ok
+                ? "Экспортировано: " + result.Files.ToString(CultureInfo.InvariantCulture) + " файлов, "
+                  + result.Bytes.ToString(CultureInfo.InvariantCulture) + " Б."
+                : "Экспорт не удался: "
+                  + (result.Diagnostics.FirstOrDefault()?.Message ?? "неизвестная ошибка");
+        }
+    }
+
+    public async Task DeleteAsync()
+    {        if (selectedItem == null || IsSelectedBuiltIn)
             return;
         bool confirmed = await dialogs.ConfirmAsync(
             "Удалить пресет",
@@ -652,6 +676,7 @@ public sealed class PresetBrowserViewModel : ViewModelBase
         ((RelayCommand)ToggleFavoriteCommand).NotifyCanExecuteChanged();
         ((AsyncRelayCommand)DuplicateCommand).NotifyCanExecuteChanged();
         ((AsyncRelayCommand)DeleteCommand).NotifyCanExecuteChanged();
+        ((AsyncRelayCommand)ExportCommand).NotifyCanExecuteChanged();
         ((AsyncRelayCommand)ImportFolderCommand).NotifyCanExecuteChanged();
         ((AsyncRelayCommand)ImportArchiveCommand).NotifyCanExecuteChanged();
         ((RelayCommand)OpenFolderCommand).NotifyCanExecuteChanged();

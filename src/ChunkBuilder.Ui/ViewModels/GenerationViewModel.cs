@@ -12,6 +12,7 @@ namespace ChunkBuilder.ViewModels;
 /// Раздел «Генерация»: мир, браузер пресетов, редактор пресета, превью с настраиваемой областью,
 /// план и запуск. UI не читает и не пишет .chunk, preset.json, .cubic и .bsbuild сам и не
 /// исполняет скрипты: всё идёт через сервисы ChunkBuilder.Core/Scripting и OperationRunner.
+/// Оба runtime (рельеф и скрипты) планируются и запускаются через PresetOperation.
 /// </summary>
 public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
 {
@@ -24,15 +25,12 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     LimitChoice? limitDecision;
 
     bool isBusy;
-    bool rebuildExisting;
     string planText = "Настройте пресет и диапазон — план появится здесь.";
     string statusText = "Готово.";
     int progressCurrent;
     int progressTotal;
     double progressPercent;
     string currentStep = "";
-    GeneratePlan? lastTerrainPlan;
-    GenerationRequest? lastTerrainRequest;
     PresetPlan? lastPresetPlan;
     OperationReportUi? lastReport;
 
@@ -49,7 +47,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         BuildPlanCommand = new AsyncRelayCommand(BuildPlanAsync, () => CanBuildPlan);
         ExactPlanCommand = new AsyncRelayCommand(ExactPlanAsync, () => CanBuildPlan);
         RunCommand = new AsyncRelayCommand(RunAsync, () => CanRun);
-        RebuildWithLightCommand = new AsyncRelayCommand(RebuildWithLightAsync, () => CanRun && Editor.IsTerrain);
         CancelCommand = new RelayCommand(() => runCts?.Cancel(), () => IsBusy);
 
         Browser.SelectionChanged += OnPresetSelected;
@@ -64,6 +61,11 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             UpdateRunSummary();
         };
         home.PropertyChanged += OnHomePropertyChanged;
+        services.Settings.SettingsChanged += _ =>
+        {
+            OnPropertyChanged(nameof(Threads));
+            OnPropertyChanged(nameof(ThreadsText));
+        };
 
         if (Browser.SelectedEntry != null)
             Editor.Load(Browser.SelectedEntry);
@@ -185,7 +187,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         if (manifest == null || entry == null)
             return null;
         return new PreviewRequest(entry.FolderPath, manifest, home.CurrentSpan,
-            Editor.Seed, Editor.DefaultLight);
+            PresetOperation.EffectiveSeed(manifest, null),
+            PresetOperation.EffectiveLight(manifest, null));
     }
 
     /// <summary>Перечитывает каталог пресетов: после операции или смены мира.</summary>
@@ -195,22 +198,23 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         UpdateRunSummary();
     }
 
+    // ---------------------------------------------------------------- потоки
+
+    /// <summary>Из Settings.GenerationThreads: 0 = «Авто», иначе 1..8.</summary>
+    public int Threads => services.Settings.GetCurrent().GenerationThreads;
+
+    public string ThreadsText => Threads == 0
+        ? "Потоков: Авто"
+        : "Потоков: " + Threads.ToString(CultureInfo.InvariantCulture);
+
+    public string ThreadsHint => Editor.IsScripts
+        ? "Скрипты используют несколько потоков только при радиус=0 и состоянии «чанк»; иначе один поток. Результат не зависит от числа потоков."
+        : "Рельеф параллелится по чанкам; результат не зависит от числа потоков.";
+
     // ---------------------------------------------------------------- план
 
     public bool CanBuildPlan => !IsBusy && HasWorld && Editor.HasManifest;
     public bool CanRun => CanBuildPlan && !Editor.HasErrors;
-
-    public GeneratePlan? LastTerrainPlan
-    {
-        get => lastTerrainPlan;
-        private set => SetProperty(ref lastTerrainPlan, value);
-    }
-
-    public GenerationRequest? LastTerrainRequest
-    {
-        get => lastTerrainRequest;
-        private set => SetProperty(ref lastTerrainRequest, value);
-    }
 
     public PresetPlan? LastPresetPlan
     {
@@ -236,27 +240,9 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         private set => SetProperty(ref statusText, value);
     }
 
-    public bool RebuildExisting
-    {
-        get => rebuildExisting;
-        set
-        {
-            if (SetProperty(ref rebuildExisting, value))
-            {
-                ResetLimitDecision();
-                UpdateRunSummary();
-                OnPropertyChanged(nameof(ConflictHint));
-            }
-        }
-    }
-
-    public bool ShowTerrainRunOptions => Editor.IsTerrain;
-
-    public string ConflictHint => RebuildExisting
-        ? "Пересоздание: существующие чанки будут удалены и созданы заново (постройки уничтожаются)."
-        : Editor.OverwriteExisting
-            ? "Перезапись: существующие чанки будут заменены новыми."
-            : "По умолчанию существующие чанки пропускаются (skip).";
+    public string ConflictHint => Editor.OverwriteExisting
+        ? "Перезапись: существующие чанки будут заменены новыми."
+        : "По умолчанию существующие чанки пропускаются (skip).";
 
     void ResetLimitDecision()
     {
@@ -304,10 +290,9 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         try
         {
             StatusText = "Построение плана…";
-            if (Editor.IsTerrain)
-                await BuildTerrainPlanAsync(CancellationToken.None, RebuildExisting);
-            else
-                await BuildScriptPlanAsync(manifest, CancellationToken.None);
+            (PresetPlan? plan, _) = await BuildPresetPlanAsync(manifest, CancellationToken.None);
+            if (plan != null)
+                StatusText = plan.Ok ? "План готов." : "План содержит ошибки.";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                                           or InvalidOperationException or ArgumentException
@@ -317,48 +302,51 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
     }
 
-    async Task<GeneratePlan?> BuildTerrainPlanAsync(CancellationToken ct, bool rebuild = false)
-    {
-        GenerationRequest request = BuildTerrainRequest(rebuild);
-        (bool proceed, long? limit) = await ResolveLimitAsync(request.Span.Count, ct);
-        if (!proceed)
-        {
-            StatusText = "План не построен: выбор лимита отменён.";
-            return null;
-        }
-
-        GeneratePlan plan = await Task.Run(() => GenerateOperation.BuildPlan(home.WorldPath, request, limit));
-        LastTerrainRequest = request;
-        LastTerrainPlan = plan;
-        LastPresetPlan = null;
-        PlanText = FormatGeneratePlan(plan);
-        StatusText = plan.Ok ? "План готов." : "План содержит ошибки.";
-        return plan;
-    }
-
-    async Task<PresetPlan?> BuildScriptPlanAsync(PresetManifest manifest, CancellationToken ct)
+    /// <summary>Read-only план через PresetOperation: оба runtime, мягкий лимит только для рельефа.</summary>
+    async Task<(PresetPlan? Plan, long? Limit)> BuildPresetPlanAsync(PresetManifest manifest, CancellationToken ct)
     {
         PresetEntry? entry = Editor.CurrentEntry;
         if (entry == null)
-            return null;
+            return (null, null);
+
+        long? limit = null;
+        if (manifest.Runtime == PresetRuntime.Terrain)
+        {
+            (bool proceed, long? resolved) = await ResolveLimitAsync(home.CurrentSpan.Count, ct);
+            if (!proceed)
+            {
+                StatusText = "План не построен: выбор лимита отменён.";
+                return (null, null);
+            }
+
+            limit = resolved;
+        }
+
         PresetPlan plan = await Task.Run(() => PresetOperation.BuildPlan(entry.FolderPath, manifest,
-            home.CurrentSpan, home.WorldPath, Editor.OverwriteExisting));
+            home.CurrentSpan, home.WorldPath, Editor.OverwriteExisting, limit));
         LastPresetPlan = plan;
-        LastTerrainPlan = null;
-        LastTerrainRequest = null;
         PlanText = FormatPresetPlan(plan);
-        StatusText = plan.Ok ? "План готов." : "План содержит ошибки.";
-        return plan;
+        return (plan, limit);
     }
 
     static string FormatPresetPlan(PresetPlan plan)
     {
         var builder = new StringBuilder();
         builder.AppendLine("Пресет: " + plan.PresetId + " (" + (plan.Runtime == PresetRuntime.Terrain ? "рельеф" : "скрипты") + ")");
+        if (plan.TerrainRequest is { } terrain)
+            builder.AppendLine("Режим рельефа: " + ModeTitle(terrain.Mode));
         builder.AppendLine("Чанков в диапазоне: " + plan.TotalChunks.ToString(CultureInfo.InvariantCulture));
         builder.AppendLine("Создать: " + plan.CreateChunks.ToString(CultureInfo.InvariantCulture));
         builder.AppendLine("Перезаписать: " + plan.OverwriteChunks.ToString(CultureInfo.InvariantCulture));
         builder.AppendLine("Пропустить: " + plan.SkipChunks.ToString(CultureInfo.InvariantCulture));
+        if (plan.Runtime == PresetRuntime.Terrain)
+        {
+            long processed = plan.CreateChunks + plan.OverwriteChunks + plan.SkipChunks;
+            builder.AppendLine(plan.Limited
+                ? $"Лимит: limited=true, limit={plan.Limit}, planned={plan.TotalChunks}, processed={processed}"
+                : $"Лимит: limited=false, planned={plan.TotalChunks}, processed={processed}");
+        }
+
         builder.AppendLine("Слоёв: " + plan.Layers.Count.ToString(CultureInfo.InvariantCulture)
             + ", экземпляров: " + plan.Instances.Count.ToString(CultureInfo.InvariantCulture));
         if (plan.Layers.Count > 0)
@@ -374,24 +362,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         builder.AppendLine("Диагностика:");
         foreach (PresetDiagnostic diagnostic in diagnostics)
             builder.AppendLine("• " + diagnostic);
-    }
-
-    public static string FormatGeneratePlan(GeneratePlan plan)
-    {
-        var builder = new StringBuilder();
-        builder.AppendLine("Режим: " + ModeTitle(plan.Request.Mode));
-        builder.AppendLine("Чанков в диапазоне: " + plan.Planned.ToString(CultureInfo.InvariantCulture));
-        builder.AppendLine("К обработке: " + plan.Processed.ToString(CultureInfo.InvariantCulture));
-        builder.AppendLine(plan.Limited
-            ? $"Лимит: limited=true, limit={plan.Limit}, planned={plan.Planned}, processed={plan.Processed}"
-            : $"Лимит: limited=false, planned={plan.Planned}, processed={plan.Processed}");
-        builder.AppendLine("Создать: " + plan.Create.Count.ToString(CultureInfo.InvariantCulture));
-        builder.AppendLine("Перезаписать: " + plan.Overwrite.Count.ToString(CultureInfo.InvariantCulture));
-        builder.AppendLine("Удалить: " + plan.Delete.Count.ToString(CultureInfo.InvariantCulture));
-        builder.AppendLine("Пропустить: " + plan.Skip.Count.ToString(CultureInfo.InvariantCulture));
-        AppendList(builder, "Предупреждения", plan.Warnings);
-        AppendList(builder, "Ошибки", plan.Errors);
-        return builder.ToString().TrimEnd();
     }
 
     static void AppendList(StringBuilder builder, string title, IReadOnlyList<string> items)
@@ -410,39 +380,16 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         _ => "Рельеф"
     };
 
-    static string PlanSummary(GeneratePlan plan)
-        => $"Чанков: {plan.Planned}, к обработке: {plan.Processed}\n"
-           + $"Создать: {plan.Create.Count}, перезаписать: {plan.Overwrite.Count}, "
-           + $"удалить: {plan.Delete.Count}, пропустить: {plan.Skip.Count}"
+    static string PlanSummary(PresetPlan plan)
+        => "Пресет: " + plan.PresetId + "\n"
+           + "Диапазон: " + plan.TotalChunks.ToString(CultureInfo.InvariantCulture) + " чанков.\n"
+           + "Создать: " + plan.CreateChunks.ToString(CultureInfo.InvariantCulture)
+           + ", перезаписать: " + plan.OverwriteChunks.ToString(CultureInfo.InvariantCulture)
+           + ", пропустить: " + plan.SkipChunks.ToString(CultureInfo.InvariantCulture)
            + (plan.Limited
-               ? $"\nЛимит: обрабатываются первые {plan.Processed} из {plan.Planned} (limit={plan.Limit})."
-               : string.Empty);
-
-    /// <summary>Запрос terrain-пресета из формы редактора; семантика старого UI сохранена.</summary>
-    public GenerationRequest BuildTerrainRequest(bool rebuild)
-    {
-        TerrainPresetSettings source = Editor.Manifest?.Terrain ?? new TerrainPresetSettings();
-        bool overwrite = rebuild || Editor.OverwriteExisting;
-        var normalized = new TerrainPresetSettings
-        {
-            Mode = source.Mode,
-            Seed = source.Seed,
-            BaseHeight = source.BaseHeight,
-            Amplitude = source.Amplitude,
-            Frequency = source.Frequency,
-            FadeWidth = source.FadeWidth,
-            // В «Красивом мире» плоской высоты нет (как в старом UI), в «Полях» нет водопадов.
-            FlatHeight = source.Mode == GenerationMode.Beautiful ? 0 : source.FlatHeight,
-            WaterLevel = source.WaterLevel,
-            RiverDepth = source.RiverDepth,
-            CoalPercent = source.CoalPercent,
-            IronPercent = source.IronPercent,
-            GoldPercent = source.GoldPercent,
-            Waterfalls = source.Mode != GenerationMode.Fields && source.Waterfalls,
-            SunLevel = source.SunLevel
-        };
-        return normalized.ToRequest(home.CurrentSpan, Editor.Seed, Editor.DefaultLight, overwrite, rebuild);
-    }
+               ? "\nЛимит: обрабатываются первые " + plan.Limit.ToString(CultureInfo.InvariantCulture)
+                 + " из " + plan.TotalChunks.ToString(CultureInfo.InvariantCulture) + "."
+               : "");
 
     // ---------------------------------------------------------------- выполнение
 
@@ -498,7 +445,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         if (!HasWorld || IsBusy)
             return;
         PresetManifest? manifest = Editor.Manifest;
-        if (manifest == null)
+        PresetEntry? entry = Editor.CurrentEntry;
+        if (manifest == null || entry == null)
         {
             StatusText = "Выберите пресет.";
             return;
@@ -510,10 +458,73 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         try
         {
             IsBusy = true;
-            if (Editor.IsTerrain)
-                await RunTerrainAsync(manifest, ct);
-            else
-                await RunScriptsAsync(manifest, ct);
+            (PresetPlan? plan, long? limit) = await BuildPresetPlanAsync(manifest, ct);
+            if (plan == null)
+                return;
+            if (!plan.Ok)
+            {
+                StatusText = "План содержит ошибки: операция не запущена.";
+                return;
+            }
+
+            if (plan.CreateChunks + plan.OverwriteChunks == 0)
+            {
+                StatusText = "Нечего делать: все чанки диапазона уже существуют (skip).";
+                return;
+            }
+
+            ScriptBackupMode backup = Editor.SelectedBackupOption?.Mode == PresetBackupMode.None
+                ? ScriptBackupMode.None
+                : ScriptBackupMode.Touched;
+            if (manifest.Runtime == PresetRuntime.Scripts)
+            {
+                int threshold = services.Settings.GetCurrent().ScriptChunkWarningThreshold;
+                if (threshold > 0 && plan.TotalChunks > threshold)
+                {
+                    ScriptBackupMode? choice = await dialogs.ConfirmScriptBackupAsync(plan.TotalChunks, threshold, ct);
+                    if (choice is null)
+                    {
+                        StatusText = "Операция отменена.";
+                        return;
+                    }
+
+                    backup = choice.Value;
+                }
+            }
+
+            bool confirmed = await ConfirmRunAsync(plan, manifest, ct);
+            if (!confirmed)
+            {
+                StatusText = "Операция отменена пользователем.";
+                return;
+            }
+
+            StartProgress(plan.TotalChunks);
+            var options = new PresetRunOptions
+            {
+                PresetRoot = entry.FolderPath,
+                Manifest = manifest,
+                WorldPath = home.WorldPath,
+                Span = home.CurrentSpan,
+                // null = значения пресета: terrain.seed/sunLevel или manifest.seed/defaultLight.
+                Seed = null,
+                DefaultLight = null,
+                Limit = limit,
+                Threads = Threads,
+                OverwriteExisting = Editor.OverwriteExisting,
+                Backup = backup,
+                CancellationToken = ct,
+                Progress = new Progress<ScriptProgress>(ReportScriptProgress),
+                DryRun = false,
+                DataPaths = services.DataPaths
+            };
+
+            OperationResult result = await Task.Run(() => PresetOperation.Run(options), ct);
+            LastReport = BuildPresetReport(plan, result);
+            StatusText = "Пресет: " + result.Status;
+            FinishProgress();
+            OperationCompleted?.Invoke();
+            await dialogs.ShowReportAsync(LastReport, CancellationToken.None);
         }
         catch (OperationCanceledException)
         {
@@ -533,155 +544,22 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
     }
 
-    async Task RunTerrainAsync(PresetManifest manifest, CancellationToken ct)
-    {
-        GeneratePlan? plan = await BuildTerrainPlanAsync(ct, RebuildExisting);
-        if (plan == null)
-            return;
-        if (!plan.Ok)
-        {
-            StatusText = "План содержит ошибки: операция не запущена.";
-            return;
-        }
-
-        if (plan.Create.Count == 0 && plan.Overwrite.Count == 0 && plan.Delete.Count == 0)
-        {
-            StatusText = "Нечего делать: все чанки диапазона уже существуют (skip).";
-            return;
-        }
-
-        GenerationRequest request = LastTerrainRequest!;
-        bool confirmed = await ConfirmTerrainAsync(plan, request, ct);
-        if (!confirmed)
-        {
-            StatusText = "Операция отменена пользователем.";
-            return;
-        }
-
-        int total = plan.Create.Count + plan.Overwrite.Count + plan.Delete.Count;
-        StartProgress(Math.Max(1, total));
-        OperationPlan operation = GenerateOperation.BuildOperation(home.WorldPath, request, plan);
-        var progress = new Progress<OperationProgress>(ReportOperationProgress);
-        OperationResult result = await Task.Run(() => services.Runner.Run(operation, new OperationOptions
-        {
-            CancellationToken = ct,
-            Progress = progress,
-            ContinueOnError = true
-        }), ct);
-
-        LastReport = BuildGenerateReport(plan, result);
-        StatusText = "Генерация: " + result.Status;
-        FinishProgress();
-        OperationCompleted?.Invoke();
-        await dialogs.ShowReportAsync(LastReport, CancellationToken.None);
-    }
-
-    async Task<bool> ConfirmTerrainAsync(GeneratePlan plan, GenerationRequest request, CancellationToken ct)
+    async Task<bool> ConfirmRunAsync(PresetPlan plan, PresetManifest manifest, CancellationToken ct)
     {
         string summary = PlanSummary(plan);
-        if (request.Mode == GenerationMode.Beautiful)
+        if (manifest.Runtime == PresetRuntime.Terrain && manifest.Terrain?.Mode == GenerationMode.Beautiful)
         {
-            bool beautiful = await dialogs.ConfirmAsync(
+            return await dialogs.ConfirmAsync(
                 "Красивый мир",
                 "КРАСИВЫЙ МИР?\nГоры, реки, озёра, водопады, снег, руды + свет.\n"
                 + "Существующие чанки не тронуты!\n\n" + summary,
                 ct, "Сгенерировать");
-            if (!beautiful)
-                return false;
         }
 
-        if (RebuildExisting || request.DeleteExisting)
-        {
-            return await dialogs.ConfirmAsync(
-                "Пересоздание",
-                "⚠️ ПЕРЕСОЗДАТЬ?\nВсе постройки в диапазоне будут УНИЧТОЖЕНЫ!\n\n" + summary,
-                ct, "Пересоздать", danger: true);
-        }
-
-        if (request.Mode != GenerationMode.Beautiful)
-        {
-            return await dialogs.ConfirmAsync(
-                "Генерация",
-                "Сгенерировать чанки?\n\n" + summary,
-                ct, "Сгенерировать", danger: plan.Overwrite.Count > 0);
-        }
-
-        return true;
-    }
-
-    async Task RunScriptsAsync(PresetManifest manifest, CancellationToken ct)
-    {
-        PresetEntry? entry = Editor.CurrentEntry;
-        if (entry == null)
-        {
-            StatusText = "Выберите пресет.";
-            return;
-        }
-
-        PresetPlan? plan = await BuildScriptPlanAsync(manifest, ct);
-        if (plan == null)
-            return;
-        if (!plan.Ok)
-        {
-            StatusText = "План содержит ошибки: операция не запущена.";
-            return;
-        }
-
-        ScriptBackupMode backup = Editor.SelectedBackupOption?.Mode == PresetBackupMode.None
-            ? ScriptBackupMode.None
-            : ScriptBackupMode.Touched;
-        int threshold = services.Settings.GetCurrent().ScriptChunkWarningThreshold;
-        if (threshold > 0 && plan.TotalChunks > threshold)
-        {
-            ScriptBackupMode? choice = await dialogs.ConfirmScriptBackupAsync(plan.TotalChunks, threshold, ct);
-            if (choice is null)
-            {
-                StatusText = "Операция отменена.";
-                return;
-            }
-
-            backup = choice.Value;
-        }
-
-        string summary = "Пресет: " + manifest.Name + "\n"
-            + "Диапазон: " + plan.TotalChunks.ToString(CultureInfo.InvariantCulture) + " чанков.\n"
-            + "Создать: " + plan.CreateChunks.ToString(CultureInfo.InvariantCulture)
-            + ", перезаписать: " + plan.OverwriteChunks.ToString(CultureInfo.InvariantCulture)
-            + ", пропустить: " + plan.SkipChunks.ToString(CultureInfo.InvariantCulture) + ".\n"
-            + "Seed: " + Editor.Seed.ToString(CultureInfo.InvariantCulture)
-            + ", свет: " + Editor.DefaultLight.ToString(CultureInfo.InvariantCulture)
-            + ", бэкап: " + (backup == ScriptBackupMode.Touched ? "затронутые файлы" : "без бэкапа") + ".";
-        bool confirmed = await dialogs.ConfirmAsync("Запуск пресета", summary, ct, "Запустить",
-            danger: Editor.OverwriteExisting);
-        if (!confirmed)
-        {
-            StatusText = "Операция отменена пользователем.";
-            return;
-        }
-
-        StartProgress(plan.TotalChunks);
-        var options = new PresetRunOptions
-        {
-            PresetRoot = Editor.CurrentEntry!.FolderPath,
-            Manifest = manifest,
-            WorldPath = home.WorldPath,
-            Span = home.CurrentSpan,
-            Seed = Editor.Seed,
-            DefaultLight = Editor.DefaultLight,
-            OverwriteExisting = Editor.OverwriteExisting,
-            Backup = backup,
-            CancellationToken = ct,
-            Progress = new Progress<ScriptProgress>(ReportScriptProgress),
-            DryRun = false,
-            DataPaths = services.DataPaths
-        };
-
-        OperationResult result = await Task.Run(() => PresetOperation.Run(options), ct);
-        LastReport = BuildPresetReport(plan, result);
-        StatusText = "Пресет: " + result.Status;
-        FinishProgress();
-        OperationCompleted?.Invoke();
-        await dialogs.ShowReportAsync(LastReport, CancellationToken.None);
+        return await dialogs.ConfirmAsync(
+            "Запуск пресета",
+            "Сгенерировать чанки?\n\n" + summary,
+            ct, "Запустить", danger: plan.OverwriteChunks > 0);
     }
 
     /// <summary>Пробный прогон без записи: точный план по всему диапазону.</summary>
@@ -694,7 +572,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
 
         PresetManifest? manifest = Editor.Manifest;
-        if (manifest == null)
+        PresetEntry? entry = Editor.CurrentEntry;
+        if (manifest == null || entry == null)
         {
             StatusText = "Выберите пресет.";
             return;
@@ -714,43 +593,31 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         {
             IsBusy = true;
             StatusText = "Точный план: пробный прогон…";
-            OperationResult result;
-            if (Editor.IsTerrain)
+            long? limit = null;
+            if (manifest.Runtime == PresetRuntime.Terrain)
             {
-                GenerationRequest request = BuildTerrainRequest(RebuildExisting);
-                (bool proceed, long? limit) = await ResolveLimitAsync(request.Span.Count, ct);
+                (bool proceed, long? resolved) = await ResolveLimitAsync(home.CurrentSpan.Count, ct);
                 if (!proceed)
                     return;
-                GeneratePlan plan = await Task.Run(() => GenerateOperation.BuildPlan(home.WorldPath, request, limit), ct);
-                LastTerrainRequest = request;
-                LastTerrainPlan = plan;
-                OperationPlan operation = GenerateOperation.BuildOperation(home.WorldPath, request, plan);
-                result = await Task.Run(() => services.Runner.Run(operation, new OperationOptions
-                {
-                    DryRun = true,
-                    CancellationToken = ct,
-                    ContinueOnError = true
-                }), ct);
+                limit = resolved;
             }
-            else
+
+            OperationResult result = await Task.Run(() => PresetOperation.Run(new PresetRunOptions
             {
-                result = await Task.Run(() => PresetOperation.Run(new PresetRunOptions
-                {
-                    PresetRoot = Editor.CurrentEntry!.FolderPath,
-                    Manifest = manifest,
-                    WorldPath = home.WorldPath,
-                    Span = home.CurrentSpan,
-                    Seed = Editor.Seed,
-                    DefaultLight = Editor.DefaultLight,
-                    OverwriteExisting = Editor.OverwriteExisting,
-                    Backup = Editor.SelectedBackupOption?.Mode == PresetBackupMode.None
-                        ? ScriptBackupMode.None
-                        : ScriptBackupMode.Touched,
-                    CancellationToken = ct,
-                    DryRun = true,
-                    DataPaths = services.DataPaths
-                }), ct);
-            }
+                PresetRoot = entry.FolderPath,
+                Manifest = manifest,
+                WorldPath = home.WorldPath,
+                Span = home.CurrentSpan,
+                Seed = null,
+                DefaultLight = null,
+                Limit = limit,
+                Threads = Threads,
+                OverwriteExisting = Editor.OverwriteExisting,
+                Backup = ScriptBackupMode.None,
+                CancellationToken = ct,
+                DryRun = true,
+                DataPaths = services.DataPaths
+            }), ct);
 
             var builder = new StringBuilder();
             builder.AppendLine("Точный план (пробный прогон, без записи):");
@@ -782,31 +649,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
     }
 
-    public async Task RebuildWithLightAsync()
-    {
-        Editor.TerrainMode = GenerationMode.Terrain;
-        RebuildExisting = true;
-        await RunAsync();
-    }
-
-    OperationReportUi BuildGenerateReport(GeneratePlan plan, OperationResult result)
-    {
-        var warnings = new List<string>(result.Warnings)
-        {
-            plan.Limited
-                ? $"Лимит: limited=true, limit={plan.Limit}, planned={plan.Planned}, processed={plan.Processed}"
-                : $"Лимит: limited=false, planned={plan.Planned}, processed={plan.Processed}"
-        };
-        var files = plan.Create.Concat(plan.Overwrite).Concat(plan.Delete).ToList();
-        string description =
-            $"Создано: {plan.Create.Count}, перезаписано: {plan.Overwrite.Count}, "
-            + $"удалено: {plan.Delete.Count}, пропущено: {plan.Skip.Count}. "
-            + $"Записано: {result.Written}, удалено: {result.Deleted}, "
-            + $"ошибок: {result.Failed}, отменено: {result.Cancelled}.";
-        return new OperationReportUi("Генерация", result.Status, description, files,
-            warnings, result.Errors, result.BackupPath, result.OpId);
-    }
-
     OperationReportUi BuildPresetReport(PresetPlan plan, OperationResult result)
     {
         var warnings = new List<string>(result.Warnings)
@@ -828,23 +670,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         ProgressCurrent = 0;
         ProgressPercent = 0;
         CurrentStep = "";
-    }
-
-    void ReportOperationProgress(OperationProgress progress)
-    {
-        void Apply()
-        {
-            int total = Math.Max(1, progress.TotalFiles);
-            ProgressTotal = total;
-            ProgressCurrent = progress.DoneFiles;
-            ProgressPercent = Math.Clamp(100d * progress.DoneFiles / total, 0, 100);
-            CurrentStep = progress.CurrentFile;
-        }
-
-        if (Dispatcher.UIThread.CheckAccess())
-            Apply();
-        else
-            Dispatcher.UIThread.Post(Apply);
     }
 
     void ReportScriptProgress(ScriptProgress progress)
@@ -880,14 +705,15 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         get
         {
             PresetManifest? manifest = Editor.Manifest;
-            string preset = manifest == null ? "не выбран" : manifest.Name;
-            string runtime = Editor.IsTerrain ? "рельеф" : "скрипты";
-            return "Пресет: " + preset + " (" + runtime + ")\n"
+            if (manifest == null)
+                return "Пресет не выбран.";
+            int seed = PresetOperation.EffectiveSeed(manifest, null);
+            int light = PresetOperation.EffectiveLight(manifest, null);
+            return "Пресет: " + manifest.Name + " (" + (Editor.IsTerrain ? "рельеф" : "скрипты") + ")\n"
                 + "Диапазон: " + CurrentSpan.Count.ToString(CultureInfo.InvariantCulture) + " чанков.\n"
-                + "Seed: " + Editor.Seed.ToString(CultureInfo.InvariantCulture)
-                + ", свет: " + Editor.DefaultLight.ToString(CultureInfo.InvariantCulture)
-                + ", перезапись: " + (Editor.OverwriteExisting ? "да" : "нет")
-                + (RebuildExisting ? ", пересоздание: да" : "") + ".";
+                + "Seed: " + seed.ToString(CultureInfo.InvariantCulture)
+                + ", свет: " + light.ToString(CultureInfo.InvariantCulture)
+                + ", перезапись: " + (Editor.OverwriteExisting ? "да" : "нет") + ".";
         }
     }
 
@@ -895,8 +721,10 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     {
         OnPropertyChanged(nameof(RunSummary));
         OnPropertyChanged(nameof(ConflictHint));
-        OnPropertyChanged(nameof(ShowTerrainRunOptions));
         OnPropertyChanged(nameof(ChunkCountText));
+        OnPropertyChanged(nameof(Threads));
+        OnPropertyChanged(nameof(ThreadsText));
+        OnPropertyChanged(nameof(ThreadsHint));
     }
 
     void NotifyRunState()
@@ -906,13 +734,11 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         ((AsyncRelayCommand)BuildPlanCommand).NotifyCanExecuteChanged();
         ((AsyncRelayCommand)ExactPlanCommand).NotifyCanExecuteChanged();
         ((AsyncRelayCommand)RunCommand).NotifyCanExecuteChanged();
-        ((AsyncRelayCommand)RebuildWithLightCommand).NotifyCanExecuteChanged();
         ((RelayCommand)CancelCommand).NotifyCanExecuteChanged();
     }
 
     public AsyncRelayCommand BuildPlanCommand { get; }
     public AsyncRelayCommand ExactPlanCommand { get; }
     public AsyncRelayCommand RunCommand { get; }
-    public AsyncRelayCommand RebuildWithLightCommand { get; }
     public ICommand CancelCommand { get; }
 }

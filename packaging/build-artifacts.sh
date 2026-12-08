@@ -224,7 +224,8 @@ EOF
     assert_zip_contains "$out/ChunkBuilder-1.0-debug.apk" \
         META-INF/MANIFEST.MF AndroidManifest.xml classes.dex \
         lib/armeabi-v7a/libSkiaSharp.so lib/armeabi-v7a/libmonodroid.so \
-        lib/arm64-v8a/libSkiaSharp.so lib/arm64-v8a/libmonodroid.so
+        lib/arm64-v8a/libSkiaSharp.so lib/arm64-v8a/libmonodroid.so \
+        assets/Presets/surface/preset.json assets/Template/README.txt
     write_checksums
     echo "Готово: $out/ChunkBuilder-1.0-debug.apk"
 }

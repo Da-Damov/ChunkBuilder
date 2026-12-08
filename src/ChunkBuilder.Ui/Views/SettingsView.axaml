@@ -162,6 +162,23 @@
                                  Text="{Binding Language, Mode=TwoWay}" />
                     </StackPanel>
 
+                    <!-- Генерация: потоки -->
+                    <TextBlock Classes="field-label" Text="Генерация" Margin="0,6,0,0" />
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Потоков генерации" />
+                        <ComboBox HorizontalAlignment="Stretch"
+                                  ItemsSource="{Binding GenerationThreadOptions}"
+                                  SelectedItem="{Binding GenerationThreads, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate DataType="models:ThreadOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Classes="sub" TextWrapping="Wrap"
+                                   Text="«Авто» = min(4, ядра−1); на Android осторожно из-за big.LITTLE и нагрева. Скрипты используют потоки только при радиус=0 и состоянии «чанк»." />
+                    </StackPanel>
+
                     <!-- Скриптовая генерация -->
                     <TextBlock Classes="field-label" Text="Скрипты" Margin="0,6,0,0" />
                     <StackPanel Spacing="6">

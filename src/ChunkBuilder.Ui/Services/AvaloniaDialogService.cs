@@ -302,6 +302,31 @@ public sealed class AvaloniaDialogService : IDialogService
     public async Task<Stream?> PickPresetArchiveAsync(CancellationToken ct)
         => await PickFileStreamAsync("Архив пресета", "*.zip", "Архив пресета (.zip)", ct);
 
+    public async Task<Stream?> SavePresetArchiveStreamAsync(string suggestedName, CancellationToken ct)
+    {
+        IStorageProvider? storage = GetStorage();
+        if (storage is not { CanSave: true })
+            return null;
+
+        IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Экспорт пресета",
+            SuggestedFileName = suggestedName,
+            DefaultExtension = "zip",
+            FileTypeChoices = new[]
+            {
+                new FilePickerFileType("Архив пресета") { Patterns = new[] { "*.zip" } }
+            }
+        });
+        if (file is null)
+            return null;
+
+        string? local = file.TryGetLocalPath();
+        return local is not null
+            ? new FileStream(local, FileMode.Create, FileAccess.Write, FileShare.None)
+            : await file.OpenWriteAsync();
+    }
+
     public async Task<string?> PickBuildFileAsync(CancellationToken ct)
         => await PickLocalAssetAsync("Файл постройки .bsbuild", "*.bsbuild", "Постройка",
             WorldWorkspace.CreatePresetImportRoot, "постройка.bsbuild", ct);

@@ -20,12 +20,24 @@ public sealed class AppServices
             : new DataPaths(configuredRoot);
 
         RecentWorlds = new RecentWorldsService(ConfigPaths, Settings);
-        Templates = new WorldTemplatesService(ConfigPaths, Settings);
+
+        // На Android встроенные Presets/Template лежат в assets и распаковываются хостом
+        // в приватный каталог; он передаёт корень через CHUNK_BUILDER_BUNDLED_ROOT.
+        string? bundledRoot = Environment.GetEnvironmentVariable("CHUNK_BUILDER_BUNDLED_ROOT");
+        Templates = string.IsNullOrWhiteSpace(bundledRoot)
+            ? new WorldTemplatesService(ConfigPaths, Settings)
+            : new WorldTemplatesService(new[]
+            {
+                Path.Combine(bundledRoot, WorldTemplatesService.CatalogFolderName),
+                Path.Combine(DataPaths.FromEnvironment().Root, WorldTemplatesService.CatalogFolderName)
+            }, Settings);
 
         // Пресеты генерации живут в каталоге данных и не переезжают вместе с папкой бэкапов
         // (generation-presets/preset-format.md §2). CHUNK_BUILDER_PRESETS переопределяет
         // встроенный корень для разработки и тестов.
         string? builtInPresets = Environment.GetEnvironmentVariable("CHUNK_BUILDER_PRESETS");
+        if (string.IsNullOrWhiteSpace(builtInPresets) && !string.IsNullOrWhiteSpace(bundledRoot))
+            builtInPresets = Path.Combine(bundledRoot, "Presets");
         PresetPaths = PresetPaths.FromEnvironment(builtInPresets);
         Presets = new PresetCatalog(PresetPaths.Roots);
         PresetService = new PresetService(PresetPaths);

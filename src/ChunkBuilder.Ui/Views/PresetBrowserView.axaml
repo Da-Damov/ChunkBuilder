@@ -149,6 +149,8 @@
                                 Command="{Binding ToggleFavoriteCommand}" />
                         <Button Content="Дублировать" Margin="0,0,8,8"
                                 Command="{Binding DuplicateCommand}" />
+                        <Button Content="Экспорт…" Margin="0,0,8,8"
+                                Command="{Binding ExportCommand}" />
                         <Button Classes="danger" Content="Удалить" Margin="0,0,8,8"
                                 Command="{Binding DeleteCommand}" />
                         <Button Content="Открыть папку" Margin="0,0,8,8"

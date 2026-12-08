@@ -108,6 +108,11 @@ public sealed class FakeDialogService : IDialogService
     public Task<Stream?> PickPresetArchiveAsync(CancellationToken ct)
         => Task.FromResult(PresetArchiveStream);
 
+    public Stream? PresetExportStream { get; set; }
+
+    public Task<Stream?> SavePresetArchiveStreamAsync(string suggestedName, CancellationToken ct)
+        => Task.FromResult(PresetExportStream);
+
     public Task<string?> PickBuildFileAsync(CancellationToken ct)
         => Task.FromResult(BuildFileResult);
 

@@ -97,12 +97,12 @@
 
                     <!-- Параметры прогона -->
                     <WrapPanel Orientation="Horizontal">
-                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6" IsVisible="{Binding IsScripts}">
                             <TextBlock Classes="field-label" Text="Seed:" />
                             <NumericUpDown Classes="mono" Minimum="0" Maximum="999999"
                                            Value="{Binding Seed, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" />
                         </StackPanel>
-                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6" IsVisible="{Binding IsScripts}">
                             <TextBlock Classes="field-label" Text="Свет по умолчанию, 0–15:" />
                             <NumericUpDown Classes="mono" Minimum="0" Maximum="15"
                                            Value="{Binding DefaultLight, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" />
@@ -219,7 +219,7 @@
                     <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
                         <TextBlock Classes="field-label" Text="Сид шума:" />
                         <NumericUpDown Classes="mono" Minimum="0" Maximum="999999"
-                                       Value="{Binding Seed, Mode=TwoWay}" />
+                                       Value="{Binding TerrainSeed, Mode=TwoWay}" />
                     </StackPanel>
                     <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
                         <TextBlock Classes="field-label" Text="Глубина рек:" />
@@ -244,7 +244,7 @@
                     <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
                         <TextBlock Classes="field-label" Text="Яркость (sun), 0–15:" />
                         <NumericUpDown Classes="mono" Minimum="0" Maximum="15"
-                                       Value="{Binding DefaultLight, Mode=TwoWay}" />
+                                       Value="{Binding TerrainSunLevel, Mode=TwoWay}" />
                     </StackPanel>
                     <StackPanel Width="210" Margin="0,0,12,10" Spacing="6"
                                 IsVisible="{Binding ShowTerrainWaterfalls}">

@@ -278,6 +278,33 @@ public class PresetBrowserHeadlessTests
     }
 
     [AvaloniaFact]
+    public void BundledRoot_FeedsBuiltInPresetsAndTemplates()
+    {
+        using var f = new PresetGenerationFixture();
+        string bundled = Path.Combine(f.Root, "bundled");
+        Directory.CreateDirectory(Path.Combine(bundled, "Presets"));
+        Directory.CreateDirectory(Path.Combine(bundled, "Template"));
+        string? old = Environment.GetEnvironmentVariable("CHUNK_BUILDER_BUNDLED_ROOT");
+        string? oldPresets = Environment.GetEnvironmentVariable("CHUNK_BUILDER_PRESETS");
+        Environment.SetEnvironmentVariable("CHUNK_BUILDER_BUNDLED_ROOT", bundled);
+        Environment.SetEnvironmentVariable("CHUNK_BUILDER_PRESETS", null);
+        try
+        {
+            var services = new ChunkBuilder.Services.AppServices();
+            Assert.Contains(services.PresetPaths.Roots, root =>
+                root.Source == PresetSource.BuiltIn
+                && string.Equals(root.Path, Path.Combine(bundled, "Presets"), StringComparison.Ordinal));
+            Assert.Contains(services.Templates.Roots, root =>
+                string.Equals(root, Path.Combine(bundled, "Template"), StringComparison.Ordinal));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CHUNK_BUILDER_BUNDLED_ROOT", old);
+            Environment.SetEnvironmentVariable("CHUNK_BUILDER_PRESETS", oldPresets);
+        }
+    }
+
+    [AvaloniaFact]
     public void Settings_RoundTripScriptOptions()
     {
         using var f = new PresetGenerationFixture();
@@ -388,6 +415,26 @@ public class PresetBrowserHeadlessTests
         Assert.True(Directory.Exists(Path.Combine(f.UserPresets, "from-archive")));
         Assert.Contains(f.Generation.Browser.VisiblePresets, item => item.Id == "from-archive");
         Assert.False(File.Exists(Path.Combine(f.Root, "evil.txt")));
+    }
+
+    [AvaloniaFact]
+    public async Task Browser_Export_WritesZipThroughPresetService()
+    {
+        using var f = new PresetGenerationFixture();
+        string folder = f.WriteScriptPreset("surface", "Поверхность");
+        f.Select(folder);
+        var stream = new MemoryStream();
+        f.Dialogs.PresetExportStream = stream;
+
+        await f.Generation.Browser.ExportAsync();
+
+        byte[] bytes = stream.ToArray();
+        Assert.NotEmpty(bytes);
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(bytes),
+            System.IO.Compression.ZipArchiveMode.Read);
+        Assert.Contains(zip.Entries, entry => entry.FullName.EndsWith("preset.json", StringComparison.Ordinal));
+        Assert.Contains(zip.Entries, entry => entry.FullName.EndsWith("gen.cubic", StringComparison.Ordinal));
+        Assert.Contains("Экспортировано", f.Generation.Browser.StatusText);
     }
 
     [AvaloniaFact]

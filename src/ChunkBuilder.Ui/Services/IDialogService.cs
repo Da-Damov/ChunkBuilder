@@ -106,6 +106,9 @@ public interface IDialogService
     /// <summary>Архив пресета (.zip) потоком: Android SAF не гарантирует локальный путь.</summary>
     Task<Stream?> PickPresetArchiveAsync(CancellationToken ct);
 
+    /// <summary>Поток для сохранения архива пресета (.zip) через SAF.</summary>
+    Task<Stream?> SavePresetArchiveStreamAsync(string suggestedName, CancellationToken ct);
+
     /// <summary>Файл .bsbuild для копирования в пресет; на Android копируется в приватный каталог.</summary>
     Task<string?> PickBuildFileAsync(CancellationToken ct);
 
