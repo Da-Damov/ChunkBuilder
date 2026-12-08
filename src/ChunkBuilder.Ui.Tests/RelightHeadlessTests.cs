@@ -223,7 +223,8 @@ public class RelightHeadlessTests
     {
         using var f = new Fixture();
         RegisterResources();
-        var generation = new GenerationViewModel(f.Home, f.Services, f.Dialogs) { AutoPreview = false };
+        var generation = new GenerationViewModel(f.Home, f.Services, f.Dialogs);
+        generation.Preview.AutoPreview = false;
 
         Window window = new() { Width = 900, Height = 700 };
         window.Content = new GenerationView { DataContext = generation };

@@ -1,0 +1,625 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
+             xmlns:core="using:ChunkBuilder"
+             x:Class="ChunkBuilder.Views.PresetEditorView"
+             x:DataType="vm:PresetEditorViewModel">
+
+    <StackPanel Spacing="0">
+
+        <!-- Заголовок и параметры прогона -->
+        <Border Classes="card">
+            <StackPanel Spacing="8">
+                <TextBlock Classes="h2" Text="Настройка пресета" />
+                <TextBlock Classes="sub" TextWrapping="Wrap"
+                           Text="Выберите пресет в браузере или создайте свой."
+                           IsVisible="{Binding !HasManifest}" />
+                <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding StatusText}"
+                           IsVisible="{Binding !HasManifest}" />
+
+                <StackPanel Spacing="10" IsVisible="{Binding HasManifest}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <TextBlock Grid.Column="0" Text="{Binding HeaderTitle}" FontSize="14"
+                                   FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <WrapPanel Grid.Column="1" Orientation="Horizontal">
+                            <Border Classes="badge" Margin="0,0,6,4">
+                                <TextBlock Text="{Binding RuntimeText}" />
+                            </Border>
+                            <Border Classes="badge" Margin="0,0,6,4">
+                                <TextBlock Text="{Binding SourceText}" />
+                            </Border>
+                            <Border Classes="badge" Margin="0,0,6,4">
+                                <TextBlock Text="{Binding SchemaText}" />
+                            </Border>
+                            <Border Classes="badge warn" Margin="0,0,6,4" IsVisible="{Binding IsDirty}">
+                                <TextBlock Text="не сохранено" />
+                            </Border>
+                        </WrapPanel>
+                    </Grid>
+
+                    <Border Classes="callout" IsVisible="{Binding HasReadOnlyBanner}">
+                        <TextBlock TextWrapping="Wrap" Text="{Binding ReadOnlyBanner}" />
+                    </Border>
+
+                    <WrapPanel Orientation="Horizontal">
+                        <StackPanel Width="220" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="id:" />
+                            <TextBox Classes="mono" Text="{Binding Id, Mode=TwoWay}"
+                                     IsEnabled="{Binding CanEditId}" />
+                        </StackPanel>
+                        <StackPanel Width="260" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Имя:" />
+                            <TextBox Text="{Binding Name, Mode=TwoWay}"
+                                     IsEnabled="{Binding CanEditHeader}" />
+                        </StackPanel>
+                        <StackPanel Width="220" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Автор:" />
+                            <TextBox Text="{Binding Author, Mode=TwoWay}"
+                                     IsEnabled="{Binding CanEditHeader}" />
+                        </StackPanel>
+                    </WrapPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Описание:" />
+                        <TextBox AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60"
+                                 Text="{Binding Description, Mode=TwoWay}"
+                                 IsEnabled="{Binding CanEditHeader}" />
+                    </StackPanel>
+
+                    <!-- Теги -->
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="field-label" Text="Теги:" />
+                        <ItemsControl ItemsSource="{Binding Tags}" IsVisible="{Binding HasTags}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="models:PresetTagRow">
+                                    <Border Classes="badge" Margin="0,0,6,6">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <TextBlock Text="{Binding Tag}" VerticalAlignment="Center" />
+                                            <Button Classes="ghost" Content="×" Padding="4,0" MinHeight="18"
+                                                    Command="{Binding RemoveCommand}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBox Width="240" Text="{Binding NewTag, Mode=TwoWay}"
+                                     PlaceholderText="новый тег" IsEnabled="{Binding IsEditable}" />
+                            <Button Content="Добавить тег" Command="{Binding AddTagCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Параметры прогона -->
+                    <WrapPanel Orientation="Horizontal">
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Seed:" />
+                            <NumericUpDown Classes="mono" Minimum="0" Maximum="999999"
+                                           Value="{Binding Seed, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" />
+                        </StackPanel>
+                        <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Свет по умолчанию, 0–15:" />
+                            <NumericUpDown Classes="mono" Minimum="0" Maximum="15"
+                                           Value="{Binding DefaultLight, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" />
+                        </StackPanel>
+                        <StackPanel Width="240" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Бэкап:" />
+                            <ComboBox ItemsSource="{Binding BackupOptions}"
+                                      SelectedItem="{Binding SelectedBackupOption, Mode=TwoWay}"
+                                      IsEnabled="{Binding IsEditable}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate DataType="models:PresetBackupOption">
+                                        <TextBlock Text="{Binding Label}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Width="260" Margin="0,0,12,10" Spacing="6">
+                            <TextBlock Classes="field-label" Text="Существующие чанки:" />
+                            <CheckBox Content="Перезаписывать" IsChecked="{Binding OverwriteExisting}"
+                                      IsEnabled="{Binding IsEditable}" />
+                        </StackPanel>
+                    </WrapPanel>
+
+                    <WrapPanel Orientation="Horizontal">
+                        <Button Content="Проверить" Margin="0,0,8,8" Command="{Binding CheckCommand}" />
+                        <Button Content="Сохранить" Margin="0,0,8,8" Command="{Binding SaveCommand}" />
+                        <Button Content="Сохранить как…" Margin="0,0,8,8" Command="{Binding SaveAsCommand}"
+                                IsVisible="{Binding IsDraft}" />
+                        <Button Content="Отменить изменения" Margin="0,0,8,8"
+                                Command="{Binding DiscardDraftCommand}" />
+                        <Button Classes="danger" Content="Удалить черновик" Margin="0,0,8,8"
+                                Command="{Binding DeleteDraftCommand}" IsVisible="{Binding IsDraft}" />
+                        <Button Content="Дублировать в пользовательские" Margin="0,0,8,8"
+                                Command="{Binding DuplicateToUserCommand}" IsVisible="{Binding IsBuiltIn}" />
+                        <TextBlock Classes="sub" Text="Проверка…" VerticalAlignment="Center" Margin="0,0,8,8"
+                                   IsVisible="{Binding IsChecking}" />
+                    </WrapPanel>
+
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding DraftStatus}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding StatusText}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding CompileStatus}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Terrain-форма старого генератора -->
+        <Border Classes="card" IsVisible="{Binding IsTerrain}">
+            <StackPanel Spacing="8" IsEnabled="{Binding IsEditable}">
+                <TextBlock Classes="h2" Text="Рельеф" />
+                <Border Classes="segwrap">
+                    <UniformGrid Rows="1">
+                        <ToggleButton Classes="seg" Content="Рельеф"
+                                      IsChecked="{Binding TerrainMode, Converter={StaticResource EnumToBool}, ConverterParameter=Terrain, Mode=OneWay}"
+                                      Command="{Binding SelectTerrainModeCommand}"
+                                      CommandParameter="{x:Static core:GenerationMode.Terrain}" />
+                        <ToggleButton Classes="seg" Content="Поля"
+                                      IsChecked="{Binding TerrainMode, Converter={StaticResource EnumToBool}, ConverterParameter=Fields, Mode=OneWay}"
+                                      Command="{Binding SelectTerrainModeCommand}"
+                                      CommandParameter="{x:Static core:GenerationMode.Fields}" />
+                        <ToggleButton Classes="seg last" Content="Красивый мир"
+                                      IsChecked="{Binding TerrainMode, Converter={StaticResource EnumToBool}, ConverterParameter=Beautiful, Mode=OneWay}"
+                                      Command="{Binding SelectTerrainModeCommand}"
+                                      CommandParameter="{x:Static core:GenerationMode.Beautiful}" />
+                    </UniformGrid>
+                </Border>
+
+                <StackPanel Spacing="6" IsVisible="{Binding ShowTerrainSourcePresets}">
+                    <TextBlock Classes="field-label" Text="Пресет «Красивого мира»:" />
+                    <ComboBox HorizontalAlignment="Stretch"
+                              ItemsSource="{Binding TerrainPresetsList}"
+                              SelectedItem="{Binding SelectedTerrainPreset, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate DataType="core:TerrainPreset">
+                                <TextBlock Text="{Binding Name}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </StackPanel>
+
+                <WrapPanel Orientation="Horizontal">
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                        <TextBlock Classes="field-label" Text="Базовая высота (Y):" />
+                        <NumericUpDown Classes="mono" Minimum="-100" Maximum="200"
+                                       Value="{Binding TerrainBaseHeight, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6"
+                                IsVisible="{Binding ShowTerrainAmplitude}">
+                        <TextBlock Classes="field-label" Text="Амплитуда гор:" />
+                        <NumericUpDown Classes="mono" Minimum="0" Maximum="100"
+                                       Value="{Binding TerrainAmplitude, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                        <TextBlock Classes="field-label" Text="Частота шума:" />
+                        <NumericUpDown Classes="mono" Minimum="0.001" Maximum="1" Increment="0.01"
+                                       FormatString="0.#####"
+                                       Value="{Binding TerrainFrequency, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                        <TextBlock Classes="field-label" Text="Сглаживание:" />
+                        <NumericUpDown Classes="mono" Minimum="0" Maximum="32"
+                                       Value="{Binding TerrainFadeWidth, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6"
+                                IsVisible="{Binding ShowTerrainFlatHeight}">
+                        <TextBlock Classes="field-label" Text="Высота плоского:" />
+                        <NumericUpDown Classes="mono" Minimum="-100" Maximum="200"
+                                       Value="{Binding TerrainFlatHeight, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                        <TextBlock Classes="field-label" Text="Уровень воды (Y):" />
+                        <NumericUpDown Classes="mono" Minimum="-100" Maximum="200"
+                                       Value="{Binding TerrainWaterLevel, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                        <TextBlock Classes="field-label" Text="Сид шума:" />
+                        <NumericUpDown Classes="mono" Minimum="0" Maximum="999999"
+                                       Value="{Binding Seed, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                        <TextBlock Classes="field-label" Text="Глубина рек:" />
+                        <NumericUpDown Classes="mono" Minimum="1" Maximum="20"
+                                       Value="{Binding TerrainRiverDepth, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                        <TextBlock Classes="field-label" Text="Уголь (%):" />
+                        <NumericUpDown Classes="mono" Minimum="0" Maximum="100"
+                                       Value="{Binding TerrainCoalPercent, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                        <TextBlock Classes="field-label" Text="Железо (%):" />
+                        <NumericUpDown Classes="mono" Minimum="0" Maximum="100"
+                                       Value="{Binding TerrainIronPercent, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                        <TextBlock Classes="field-label" Text="Золото (%):" />
+                        <NumericUpDown Classes="mono" Minimum="0" Maximum="100"
+                                       Value="{Binding TerrainGoldPercent, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6">
+                        <TextBlock Classes="field-label" Text="Яркость (sun), 0–15:" />
+                        <NumericUpDown Classes="mono" Minimum="0" Maximum="15"
+                                       Value="{Binding DefaultLight, Mode=TwoWay}" />
+                    </StackPanel>
+                    <StackPanel Width="210" Margin="0,0,12,10" Spacing="6"
+                                IsVisible="{Binding ShowTerrainWaterfalls}">
+                        <TextBlock Classes="field-label" Text="Водопады:" />
+                        <CheckBox Content="Горы с водопадами" IsChecked="{Binding TerrainWaterfalls, Mode=TwoWay}" />
+                    </StackPanel>
+                </WrapPanel>
+                <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding TerrainAmplitudeHint}"
+                           IsVisible="{Binding !ShowTerrainAmplitude}" />
+            </StackPanel>
+        </Border>
+
+        <!-- Слои и узлы -->
+        <Border Classes="card" IsVisible="{Binding IsScripts}">
+            <StackPanel Spacing="8">
+                <TextBlock Classes="h2" Text="Слои" />
+
+                <ListBox ItemsSource="{Binding Layers}" SelectedItem="{Binding SelectedLayer, Mode=TwoWay}"
+                         MaxHeight="260" MinHeight="70" IsVisible="{Binding HasLayers}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="vm:PresetLayerItem">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                                <CheckBox Grid.Column="0" IsChecked="{Binding Enabled, Mode=TwoWay}"
+                                          VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Classes="sub" Text="{Binding NodeCountText}" />
+                                </StackPanel>
+                                <Button Grid.Column="2" Classes="ghost" Content="↑" Padding="6,0"
+                                        Command="{Binding MoveUpCommand}" />
+                                <Button Grid.Column="3" Classes="ghost" Content="↓" Padding="6,0"
+                                        Command="{Binding MoveDownCommand}" />
+                                <Button Grid.Column="4" Classes="ghost" Content="Копия" Padding="6,0"
+                                        Command="{Binding DuplicateCommand}" />
+                                <Button Grid.Column="5" Classes="ghost" Content="✕" Padding="6,0"
+                                        Command="{Binding RemoveCommand}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <Button Content="+ Новый слой" HorizontalAlignment="Left"
+                        Command="{Binding AddLayerCommand}" IsEnabled="{Binding IsEditable}" />
+
+                <StackPanel Spacing="8" IsVisible="{Binding HasSelectedLayer}">
+                    <Border Classes="rowline">
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="field-label" Text="Имя выбранного слоя:" />
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                <TextBox Grid.Column="0" Text="{Binding SelectedLayer.Name, Mode=TwoWay}"
+                                         IsEnabled="{Binding IsEditable}" />
+                                <Button Grid.Column="1" Content="Вверх" Command="{Binding MoveLayerUpCommand}" />
+                                <Button Grid.Column="2" Content="Вниз" Command="{Binding MoveLayerDownCommand}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Пул построек слоя -->
+                    <TextBlock Classes="h2" Text="Пул построек слоя" />
+                    <ItemsControl ItemsSource="{Binding LayerBuilds}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="models:PresetBuildPoolRow">
+                                <Border Classes="rowline">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <TextBlock Grid.Column="0" Classes="mono" Text="{Binding RelativePath}"
+                                                   TextWrapping="Wrap" VerticalAlignment="Center" />
+                                        <Button Grid.Column="1" Classes="ghost" Content="✕" Padding="6,0"
+                                                Command="{Binding RemoveCommand}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="Добавить постройку в слой…" HorizontalAlignment="Left"
+                            Command="{Binding AddLayerBuildCommand}" />
+
+                    <!-- Узлы слоя -->
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Classes="h2" Text="Узлы слоя" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Content="+ Скрипт" Command="{Binding AddScriptNodeCommand}" />
+                        <Button Grid.Column="2" Content="+ Постройка" Command="{Binding AddBuildNodeCommand}" />
+                    </Grid>
+
+                    <ListBox ItemsSource="{Binding Nodes}" SelectedItem="{Binding SelectedNode, Mode=TwoWay}"
+                             MaxHeight="240" MinHeight="70">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="vm:PresetNodeItem">
+                                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                                    <Border Grid.Column="0" Classes="badge" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding KindText}" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                        <TextBlock Classes="sub mono" Text="{Binding Summary}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <Button Grid.Column="2" Classes="ghost" Content="↑" Padding="6,0"
+                                            Command="{Binding MoveUpCommand}" />
+                                    <Button Grid.Column="3" Classes="ghost" Content="↓" Padding="6,0"
+                                            Command="{Binding MoveDownCommand}" />
+                                    <Button Grid.Column="4" Classes="ghost" Content="Копия" Padding="6,0"
+                                            Command="{Binding DuplicateCommand}" />
+                                    <Button Grid.Column="5" Classes="ghost" Content="✕" Padding="6,0"
+                                            Command="{Binding RemoveCommand}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <!-- Настройка выбранного узла -->
+                    <StackPanel Spacing="8" IsVisible="{Binding HasSelectedNode}">
+                        <TextBlock Classes="h2" Text="Настройка узла" />
+                        <WrapPanel Orientation="Horizontal">
+                            <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                <TextBlock Classes="field-label" Text="id узла:" />
+                                <TextBox Classes="mono" Text="{Binding SelectedNode.Id, Mode=TwoWay}"
+                                         IsEnabled="{Binding IsEditable}" />
+                                <TextBlock Classes="sub" TextWrapping="Wrap"
+                                           Text="Смена id меняет поток случайности." />
+                            </StackPanel>
+                            <StackPanel Width="220" Margin="0,0,12,10" Spacing="6">
+                                <TextBlock Classes="field-label" Text="Имя:" />
+                                <TextBox Text="{Binding SelectedNode.Name, Mode=TwoWay}"
+                                         IsEnabled="{Binding IsEditable}" />
+                            </StackPanel>
+                        </WrapPanel>
+
+                        <!-- script-узел -->
+                        <StackPanel Spacing="8" IsVisible="{Binding SelectedNode.IsScript}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="field-label" Text="Файл скрипта:" />
+                                <ComboBox HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding SelectedNode.ScriptOptions}"
+                                          SelectedItem="{Binding SelectedNode.SelectedScript, Mode=TwoWay}"
+                                          IsEnabled="{Binding IsEditable}" />
+                            </StackPanel>
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="field-label" Text="Генератор:" />
+                                <ComboBox HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding SelectedNode.Generators}"
+                                          SelectedItem="{Binding SelectedNode.SelectedGenerator, Mode=TwoWay}"
+                                          IsEnabled="{Binding IsEditable}" />
+                            </StackPanel>
+
+                            <TextBlock Classes="h2" Text="Параметры" />
+                            <ItemsControl ItemsSource="{Binding SelectedNode.Parameters}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="vm:PresetParameterItem">
+                                        <Border Classes="rowline">
+                                            <StackPanel Spacing="4" IsEnabled="{Binding IsEditable}">
+                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                    <TextBlock Grid.Column="0" Text="{Binding Name}"
+                                                               FontWeight="SemiBold" />
+                                                    <Border Grid.Column="1" Classes="badge">
+                                                        <TextBlock Text="{Binding TypeLabel}" />
+                                                    </Border>
+                                                </Grid>
+                                                <TextBox Text="{Binding TextValue, Mode=TwoWay}"
+                                                         IsVisible="{Binding IsString}" />
+                                                <NumericUpDown Classes="mono" Value="{Binding NumberValue, Mode=TwoWay}"
+                                                               IsVisible="{Binding IsNumber}" />
+                                                <CheckBox Content="включено" IsChecked="{Binding BoolValue, Mode=TwoWay}"
+                                                          IsVisible="{Binding IsBool}" />
+                                                <StackPanel Spacing="4" IsVisible="{Binding IsComplex}">
+                                                    <TextBox Classes="mono" AcceptsReturn="True" TextWrapping="Wrap"
+                                                             MinHeight="60" Text="{Binding JsonText, Mode=TwoWay}" />
+                                                    <Button Content="Проверить JSON" HorizontalAlignment="Left"
+                                                            Command="{Binding ApplyJsonCommand}" />
+                                                    <TextBlock Classes="sub" Text="{Binding JsonStatus}" />
+                                                </StackPanel>
+                                                <TextBlock Classes="sub" Text="{Binding DefaultText, StringFormat=по умолчанию: {0}}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <!-- build-узел -->
+                        <StackPanel Spacing="8" IsVisible="{Binding SelectedNode.IsBuild}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="field-label" Text="Файл постройки:" />
+                                <ComboBox HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding SelectedNode.BuildOptions}"
+                                          SelectedItem="{Binding SelectedNode.SelectedBuild, Mode=TwoWay}"
+                                          IsEnabled="{Binding IsEditable}" />
+                                <Button Content="Импортировать .bsbuild…" HorizontalAlignment="Left"
+                                        Command="{Binding ImportBuildCommand}" />
+                            </StackPanel>
+
+                            <WrapPanel Orientation="Horizontal">
+                                <StackPanel Width="240" Margin="0,0,12,10" Spacing="6">
+                                    <TextBlock Classes="field-label" Text="Режим:" />
+                                    <Border Classes="segwrap">
+                                        <UniformGrid Rows="1">
+                                            <ToggleButton Classes="seg" Content="Случайно"
+                                                          IsChecked="{Binding SelectedNode.IsRandomPlacement, Mode=OneWay}"
+                                                          Command="{Binding SelectedNode.SetRandomCommand}" />
+                                            <ToggleButton Classes="seg last" Content="Фиксировано"
+                                                          IsChecked="{Binding SelectedNode.IsFixedPlacement, Mode=OneWay}"
+                                                          Command="{Binding SelectedNode.SetFixedCommand}" />
+                                        </UniformGrid>
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel Width="210" Margin="0,0,12,10" Spacing="6"
+                                            IsVisible="{Binding SelectedNode.IsRandomPlacement}">
+                                    <TextBlock Classes="field-label" Text="Шанс, %:" />
+                                    <NumericUpDown Minimum="0" Maximum="100"
+                                                   Value="{Binding SelectedNode.ChancePercent, Mode=TwoWay}" />
+                                </StackPanel>
+                                <StackPanel Width="240" Margin="0,0,12,10" Spacing="6">
+                                    <TextBlock Classes="field-label" Text="Привязка:" />
+                                    <Border Classes="segwrap">
+                                        <UniformGrid Rows="1">
+                                            <ToggleButton Classes="seg" Content="Поверхность"
+                                                          IsChecked="{Binding SelectedNode.Anchor, Converter={StaticResource EnumToBool}, ConverterParameter=Surface, Mode=OneWay}"
+                                                          Command="{Binding SelectedNode.SetSurfaceAnchorCommand}" />
+                                            <ToggleButton Classes="seg last" Content="От начала"
+                                                          IsChecked="{Binding SelectedNode.Anchor, Converter={StaticResource EnumToBool}, ConverterParameter=Origin, Mode=OneWay}"
+                                                          Command="{Binding SelectedNode.SetOriginAnchorCommand}" />
+                                        </UniformGrid>
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                    <TextBlock Classes="field-label" Text="Смещение X:" />
+                                    <NumericUpDown Minimum="0" Maximum="31"
+                                                   Value="{Binding SelectedNode.OffsetX, Mode=TwoWay}" />
+                                </StackPanel>
+                                <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                    <TextBlock Classes="field-label" Text="Смещение Y:" />
+                                    <NumericUpDown Minimum="-100" Maximum="200"
+                                                   Value="{Binding SelectedNode.OffsetY, Mode=TwoWay}" />
+                                </StackPanel>
+                                <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                    <TextBlock Classes="field-label" Text="Смещение Z:" />
+                                    <NumericUpDown Minimum="0" Maximum="31"
+                                                   Value="{Binding SelectedNode.OffsetZ, Mode=TwoWay}" />
+                                </StackPanel>
+                                <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                    <TextBlock Classes="field-label" Text="Минимум Y:" />
+                                    <NumericUpDown Minimum="-100" Maximum="200"
+                                                   Value="{Binding SelectedNode.MinY, Mode=TwoWay}" />
+                                </StackPanel>
+                                <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                    <TextBlock Classes="field-label" Text="Максимум Y:" />
+                                    <NumericUpDown Minimum="-100" Maximum="200"
+                                                   Value="{Binding SelectedNode.MaxY, Mode=TwoWay}" />
+                                </StackPanel>
+                                <StackPanel Width="200" Margin="0,0,12,10" Spacing="6">
+                                    <TextBlock Classes="field-label" Text="Радиус окна:" />
+                                    <NumericUpDown Minimum="0" Maximum="8"
+                                                   Value="{Binding SelectedNode.Radius, Mode=TwoWay}" />
+                                </StackPanel>
+                            </WrapPanel>
+                            <TextBlock Classes="sub" TextWrapping="Wrap"
+                                       Text="Постройка может пересекать границы чанков; радиус 1 = окно 3×3×3." />
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Общий пул построек -->
+                <TextBlock Classes="h2" Text="Общий пул построек" />
+                <ItemsControl ItemsSource="{Binding GlobalBuildPool}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="models:PresetBuildPoolRow">
+                            <Border Classes="rowline">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <TextBlock Grid.Column="0" Classes="mono" Text="{Binding RelativePath}"
+                                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <Button Grid.Column="1" Classes="ghost" Content="✕" Padding="6,0"
+                                            Command="{Binding RemoveCommand}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Content="Добавить в общий пул…" HorizontalAlignment="Left"
+                        Command="{Binding AddGlobalBuildCommand}" />
+                <TextBlock Classes="sub" TextWrapping="Wrap"
+                           Text="Файлы пула доступны скриптам всех слоёв." />
+            </StackPanel>
+        </Border>
+
+        <!-- Файлы и текстовый редактор скриптов -->
+        <Border Classes="card" IsVisible="{Binding HasManifest}">
+            <StackPanel Spacing="8">
+                <TextBlock Classes="h2" Text="Скрипты и файлы пресета" />
+
+                <ListBox ItemsSource="{Binding Files}" SelectedItem="{Binding SelectedFile, Mode=TwoWay}"
+                         MaxHeight="200" MinHeight="60" IsVisible="{Binding HasFiles}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="models:PresetFileItem">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                <Border Grid.Column="0" Classes="badge" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding KindText}" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="1">
+                                    <TextBlock Text="{Binding RelativePath}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Classes="sub" Text="{Binding UsedText}" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Classes="sub" Text="{Binding FileName}"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding SelectedFileHint}" />
+                <TextBox Classes="mono" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="220"
+                         MaxHeight="420" IsEnabled="{Binding CanEditScript}"
+                         SelectionStart="{Binding ScriptSelectionStart, Mode=OneWay}"
+                         SelectionEnd="{Binding ScriptSelectionEnd, Mode=OneWay}"
+                         Text="{Binding ScriptText, Mode=TwoWay}" />
+                <WrapPanel Orientation="Horizontal">
+                    <Button Content="Сохранить скрипт" Margin="0,0,8,8"
+                            Command="{Binding SaveScriptCommand}" />
+                    <Button Content="Перечитать" Margin="0,0,8,8"
+                            Command="{Binding ReloadScriptCommand}" />
+                    <Button Content="Проверить" Margin="0,0,8,8"
+                            Command="{Binding CheckScriptCommand}" />
+                </WrapPanel>
+                <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ScriptStatus}" />
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <TextBox Grid.Column="0" Text="{Binding NewScriptName, Mode=TwoWay}"
+                             PlaceholderText="имя_скрипта" IsEnabled="{Binding IsEditable}" />
+                    <Button Grid.Column="1" Content="Создать скрипт" Command="{Binding CreateScriptCommand}" />
+                    <Button Grid.Column="2" Content="Импорт .cubic…" Command="{Binding ImportScriptCommand}" />
+                </Grid>
+                <TextBlock Classes="sub" TextWrapping="Wrap"
+                           Text="Создание и импорт кладут файл в scripts/. Постройки .bsbuild открываются только для просмотра пути." />
+            </StackPanel>
+        </Border>
+
+        <!-- Диагностика -->
+        <Border Classes="card" IsVisible="{Binding ShowDiagnostics}">
+            <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" Classes="h2" Text="Диагностика" VerticalAlignment="Center" />
+                    <Border Grid.Column="1" Classes="badge" Classes.err="{Binding HasErrors}">
+                        <TextBlock Text="{Binding DiagnosticsSummary}" />
+                    </Border>
+                </Grid>
+
+                <ItemsControl ItemsSource="{Binding Diagnostics}" IsVisible="{Binding HasDiagnostics}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="models:PresetDiagnosticRow">
+                            <Border Classes="rowline">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                    <Border Grid.Column="0" Classes="badge"
+                                            Classes.err="{Binding IsError}"
+                                            Classes.warn="{Binding !IsError}"
+                                            VerticalAlignment="Top">
+                                        <TextBlock Text="{Binding SeverityText}" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="2">
+                                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                                        <TextBlock Classes="sub mono" Text="{Binding Location}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Spacing="2" HorizontalAlignment="Right">
+                                        <TextBlock Classes="sub mono" Text="{Binding Code}"
+                                                   VerticalAlignment="Top" />
+                                        <Button Classes="ghost" Content="Открыть" Padding="6,0"
+                                                IsVisible="{Binding HasOpenCommand}"
+                                                Command="{Binding OpenCommand}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Classes="sub" Text="Сообщений нет." IsVisible="{Binding !HasDiagnostics}" />
+            </StackPanel>
+        </Border>
+
+    </StackPanel>
+</UserControl>

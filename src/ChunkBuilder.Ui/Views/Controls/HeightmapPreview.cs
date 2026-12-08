@@ -29,6 +29,7 @@ public sealed class HeightmapPreview : Control
     private static readonly Color SnowColor = Color.Parse("#EDF2F7");
     private static readonly Color UnknownColor = Color.Parse("#8A8F98");
     private static readonly IBrush HintBrush = new SolidColorBrush(Color.Parse("#8A8F98"));
+    private static readonly Dictionary<ushort, Color> BlockColors = new();
 
     private const double DefaultYaw = Math.PI / 4;
     private const double DefaultPitch = Math.PI / 6;
@@ -480,13 +481,58 @@ public sealed class HeightmapPreview : Control
         return Blend(shaded, WaterColor, 0.35 + 0.55 * depth);
     }
 
-    private static Color TopColor(ushort id) => id switch
+    private static Color TopColor(ushort id) => BlockColor(id);
+
+    /// <summary>
+    /// Цвет блока для превью и легенды: известные блоки получают осмысленный цвет,
+    /// остальные — стабильный оттенок по id (детерминированно между запусками).
+    /// </summary>
+    public static Color BlockColor(ushort id)
     {
-        WorldGenerator.Grass => GrassColor,
-        WorldGenerator.Sand => SandColor,
-        WorldGenerator.Snow => SnowColor,
-        _ => UnknownColor
-    };
+        switch (id)
+        {
+            case WorldGenerator.Grass:
+                return GrassColor;
+            case WorldGenerator.Sand:
+                return SandColor;
+            case WorldGenerator.Snow:
+                return SnowColor;
+            case WorldGenerator.Water:
+                return WaterColor;
+            case 1: // воздух
+                return UnknownColor;
+        }
+
+        lock (BlockColors)
+        {
+            if (BlockColors.TryGetValue(id, out Color cached))
+                return cached;
+            Color color = FromHsl((id * 137.508) % 360, 0.42 + id % 4 * 0.05, 0.38 + id % 6 * 0.04);
+            BlockColors[id] = color;
+            return color;
+        }
+    }
+
+    static Color FromHsl(double hue, double saturation, double lightness)
+    {
+        double c = (1 - Math.Abs(2 * lightness - 1)) * saturation;
+        double h = hue / 60.0;
+        double x = c * (1 - Math.Abs(h % 2 - 1));
+        (double r, double g, double b) = h switch
+        {
+            < 1 => (c, x, 0.0),
+            < 2 => (x, c, 0.0),
+            < 3 => (0.0, c, x),
+            < 4 => (0.0, x, c),
+            < 5 => (x, 0.0, c),
+            _ => (c, 0.0, x)
+        };
+        double m = lightness - c / 2;
+        return Color.FromRgb(
+            (byte)Math.Clamp((r + m) * 255, 0, 255),
+            (byte)Math.Clamp((g + m) * 255, 0, 255),
+            (byte)Math.Clamp((b + m) * 255, 0, 255));
+    }
 
     private static Color Shade(Color color, double factor) => Color.FromArgb(
         color.A,

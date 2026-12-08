@@ -1,0 +1,168 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
+             x:Class="ChunkBuilder.Views.PresetBrowserView"
+             x:DataType="vm:PresetBrowserViewModel">
+
+    <Border Classes="card">
+        <StackPanel Spacing="8">
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <TextBlock Grid.Column="0" Classes="h2" Text="Пресет" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="Обновить" Padding="12,0"
+                        Command="{Binding RefreshCommand}" />
+            </Grid>
+
+            <!-- Поиск и теги -->
+            <TextBox Text="{Binding SearchText, Mode=TwoWay}"
+                     PlaceholderText="Поиск по имени, id, описанию и тегам…" />
+            <ItemsControl ItemsSource="{Binding Tags}" IsVisible="{Binding HasTags}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:PresetTagChip">
+                        <ToggleButton Classes="seg" Margin="0,0,6,6" Padding="10,3"
+                                      Content="{Binding Tag}"
+                                      IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                      Command="{Binding ToggleCommand}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <WrapPanel Orientation="Horizontal">
+                <ToggleButton Classes="seg" Margin="0,0,6,6" Padding="10,3" Content="Избранное"
+                              IsChecked="{Binding ShowFavorites, Mode=TwoWay}" />
+                <ToggleButton Classes="seg" Margin="0,0,6,6" Padding="10,3" Content="Недавние"
+                              IsChecked="{Binding ShowRecent, Mode=TwoWay}" />
+                <ToggleButton Classes="seg" Margin="0,0,6,6" Padding="10,3" Content="Показать скрытые"
+                              IsChecked="{Binding ShowHidden, Mode=TwoWay}" />
+                <Button Content="Сбросить" Margin="0,0,6,6" Padding="10,0"
+                        Command="{Binding ClearFiltersCommand}" />
+            </WrapPanel>
+
+            <WrapPanel Orientation="Horizontal">
+                <Button Classes="primary" Content="+ Свой пресет" Margin="0,0,8,8"
+                        Command="{Binding CreateOwnCommand}" />
+                <Button Content="Импорт папки…" Margin="0,0,8,8"
+                        Command="{Binding ImportFolderCommand}" />
+                <Button Content="Импорт .zip…" Margin="0,0,8,8"
+                        Command="{Binding ImportArchiveCommand}" />
+                <TextBlock Classes="sub" Text="Чтение каталога…" VerticalAlignment="Center"
+                           IsVisible="{Binding IsBusy}" />
+            </WrapPanel>
+
+            <!-- Список (виртуализованный) -->
+            <ListBox ItemsSource="{Binding VisiblePresets}"
+                     SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                     MaxHeight="340" MinHeight="90">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="models:PresetListItem">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" MinHeight="48">
+                            <Border Grid.Column="0" Classes="badge" Width="30" Height="30"
+                                    CornerRadius="6" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding IconText}" FontWeight="SemiBold"
+                                           HorizontalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Classes="sub" Text="{Binding Summary}" TextWrapping="Wrap" />
+                                <TextBlock Classes="sub" Text="{Binding TagsText}"
+                                           IsVisible="{Binding HasTags}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center"
+                                        HorizontalAlignment="Right">
+                                <TextBlock Text="★" IsVisible="{Binding IsFavorite}"
+                                           Foreground="{DynamicResource AccentBrush}" />
+                                <TextBlock Text="⚠" IsVisible="{Binding HasError}"
+                                           Foreground="{DynamicResource DangerBrush}" />
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding EmptyText}"
+                       IsVisible="{Binding !HasItems}" />
+
+            <!-- Карточка выбранного -->
+            <Border Classes="rowline" IsVisible="{Binding HasSelection}">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <TextBlock Grid.Column="0" Text="{Binding SelectedTitle}" FontSize="14"
+                                   FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Border Grid.Column="1" Classes="badge">
+                            <TextBlock Text="{Binding SelectedRuntimeText}" />
+                        </Border>
+                    </Grid>
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding SelectedDescription}" />
+
+                    <WrapPanel Orientation="Horizontal">
+                        <Border Classes="badge" Margin="0,0,6,4">
+                            <TextBlock Text="{Binding SelectedSourceText}" />
+                        </Border>
+                        <Border Classes="badge" Margin="0,0,6,4">
+                            <TextBlock Text="{Binding SelectedSchemaText}" />
+                        </Border>
+                        <Border Classes="badge warn" Margin="0,0,6,4" IsVisible="{Binding IsSelectedDraft}">
+                            <TextBlock Text="черновик" />
+                        </Border>
+                        <Border Classes="badge" Margin="0,0,6,4" IsVisible="{Binding IsSelectedBroken}">
+                            <TextBlock Text="повреждён" />
+                        </Border>
+                    </WrapPanel>
+
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding SelectedTagsText}"
+                               IsVisible="{Binding HasSelectedTags}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding SelectedLayerCountText}" />
+
+                    <ItemsControl ItemsSource="{Binding SelectedDiagnostics}"
+                                  IsVisible="{Binding HasSelectedDiagnostics}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:PresetDiagnosticRow">
+                                <Border Classes="rowline">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                        <Border Grid.Column="0" Classes="badge"
+                                                Classes.err="{Binding IsError}"
+                                                Classes.warn="{Binding !IsError}"
+                                                VerticalAlignment="Top">
+                                            <TextBlock Text="{Binding SeverityText}" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="2">
+                                            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="sub mono" Text="{Binding Location}" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Classes="sub mono" Text="{Binding Code}"
+                                                   VerticalAlignment="Top" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <WrapPanel Orientation="Horizontal">
+                        <Button Content="В избранное" Margin="0,0,8,8"
+                                Command="{Binding ToggleFavoriteCommand}" />
+                        <Button Content="Дублировать" Margin="0,0,8,8"
+                                Command="{Binding DuplicateCommand}" />
+                        <Button Classes="danger" Content="Удалить" Margin="0,0,8,8"
+                                Command="{Binding DeleteCommand}" />
+                        <Button Content="Открыть папку" Margin="0,0,8,8"
+                                IsVisible="{Binding IsDesktop}"
+                                Command="{Binding OpenFolderCommand}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Classes="sub" TextWrapping="Wrap"
+                       Text="Выберите пресет в списке или создайте свой. Встроенные пресеты открываются только для чтения."
+                       IsVisible="{Binding !HasSelection}" />
+
+            <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding StatusText}" />
+        </StackPanel>
+    </Border>
+</UserControl>

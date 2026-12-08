@@ -97,6 +97,9 @@
         <DataTemplate DataType="vmd:ScriptBackupDialogViewModel">
             <dialogs:ScriptBackupDialogView />
         </DataTemplate>
+        <DataTemplate DataType="vmd:PresetConflictDialogViewModel">
+            <dialogs:PresetConflictDialogView />
+        </DataTemplate>
 
         <!-- ViewModel -> View по имени: ...ViewModels.XViewModel -> ...Views.XView -->
         <local:ViewLocator />

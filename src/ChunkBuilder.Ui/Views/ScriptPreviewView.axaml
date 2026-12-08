@@ -1,0 +1,105 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels"
+             xmlns:models="using:ChunkBuilder.Models"
+             xmlns:controls="using:ChunkBuilder.Views.Controls"
+             x:Class="ChunkBuilder.Views.ScriptPreviewView"
+             x:DataType="vm:ScriptPreviewViewModel">
+
+    <Border Classes="card">
+        <StackPanel Spacing="8">
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <TextBlock Grid.Column="0" Classes="h2" Text="Превью" VerticalAlignment="Center" />
+                <Border Grid.Column="1" Classes="segwrap" Width="140">
+                    <UniformGrid Rows="1">
+                        <ToggleButton Classes="seg" Content="2D"
+                                      IsChecked="{Binding !Preview3D, Mode=OneWay}"
+                                      Command="{Binding Show2DCommand}" />
+                        <ToggleButton Classes="seg last" Content="3D"
+                                      IsChecked="{Binding Preview3D, Mode=OneWay}"
+                                      Command="{Binding Show3DCommand}" />
+                    </UniformGrid>
+                </Border>
+            </Grid>
+
+            <!-- Область превью -->
+            <StackPanel Spacing="6">
+                <TextBlock Classes="field-label" Text="Область превью (чанков по X/Z):" />
+                <ItemsControl ItemsSource="{Binding SizeOptions}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="models:PreviewSizeOption">
+                            <ToggleButton Classes="seg" Margin="0,0,6,6" Padding="10,3"
+                                          Content="{Binding Label}"
+                                          IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                          Command="{Binding SelectCommand}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding AreaText}" />
+                <Border Classes="callout" IsVisible="{Binding HasAreaWarning}">
+                    <TextBlock TextWrapping="Wrap" Text="{Binding AreaWarning}" />
+                </Border>
+            </StackPanel>
+
+            <WrapPanel Orientation="Horizontal">
+                <CheckBox Content="Пересчитывать автоматически" IsChecked="{Binding AutoPreview}"
+                          Margin="0,0,10,0" />
+                <Button Content="Обновить" Padding="12,0" Margin="0,0,10,0"
+                        Command="{Binding RefreshPreviewCommand}" />
+                <Button Content="Отмена" Padding="12,0" Margin="0,0,10,0"
+                        Command="{Binding CancelCommand}" />
+                <TextBlock Classes="sub" Text="Пересчёт…" IsVisible="{Binding IsPreviewBusy}"
+                           VerticalAlignment="Center" />
+            </WrapPanel>
+
+            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                    CornerRadius="6" ClipToBounds="True">
+                <controls:HeightmapPreview x:Name="Preview" Map="{Binding PreviewMap}"
+                                           Is3D="{Binding Preview3D}" Height="300" />
+            </Border>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <TextBlock Grid.Column="0" Classes="sub" TextWrapping="Wrap"
+                           Text="3D: перетаскивайте мышью или пальцем, чтобы вращать; колесо мыши приближает и отдаляет."
+                           IsVisible="{Binding Preview3D}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="0" Classes="sub" TextWrapping="Wrap"
+                           Text="2D-срез поверхности: цвета колонок без сглаживания."
+                           IsVisible="{Binding !Preview3D}" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                            IsVisible="{Binding Preview3D}">
+                    <Button Content="−" Padding="10,0" Click="OnZoomOut" />
+                    <Button Content="+" Padding="10,0" Click="OnZoomIn" />
+                    <Button Content="Сброс" Padding="10,0" Click="OnResetView" />
+                </StackPanel>
+            </Grid>
+
+            <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding PreviewStatus}" />
+            <TextBlock Classes="sub" Text="{Binding ElapsedText}" />
+
+            <!-- Легенда: верхние блоки области -->
+            <ItemsControl ItemsSource="{Binding Legend}" IsVisible="{Binding HasLegend}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:PresetLegendRow">
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,14,6">
+                            <Border Width="12" Height="12" CornerRadius="3" Background="{Binding Brush}" />
+                            <TextBlock Classes="sub" Text="{Binding Label}" />
+                            <TextBlock Classes="sub" Text="{Binding CountText}" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+        </StackPanel>
+    </Border>
+</UserControl>

@@ -296,6 +296,57 @@ public sealed class AvaloniaDialogService : IDialogService
         return await ShowAsync(vm, result.Task, ct);
     }
 
+    public async Task<string?> ImportPresetFolderAsync(string title, CancellationToken ct)
+        => await ImportFolderAsync(title, WorldWorkspace.CreatePresetImportRoot, ct);
+
+    public async Task<Stream?> PickPresetArchiveAsync(CancellationToken ct)
+        => await PickFileStreamAsync("Архив пресета", "*.zip", "Архив пресета (.zip)", ct);
+
+    public async Task<string?> PickBuildFileAsync(CancellationToken ct)
+        => await PickLocalAssetAsync("Файл постройки .bsbuild", "*.bsbuild", "Постройка",
+            WorldWorkspace.CreatePresetImportRoot, "постройка.bsbuild", ct);
+
+    public async Task<string?> PickCubicFileAsync(CancellationToken ct)
+        => await PickLocalAssetAsync("Файл скрипта .cubic", "*.cubic", "Скрипт",
+            WorldWorkspace.CreateScriptsRoot, "скрипт.cubic", ct);
+
+    public async Task<PresetConflictChoice> ConfirmPresetConflictAsync(string presetId, CancellationToken ct)
+    {
+        var vm = new PresetConflictDialogViewModel(presetId);
+        var result = new TaskCompletionSource<PresetConflictChoice>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.Closed += choice => result.TrySetResult(choice);
+        return await ShowAsync(vm, result.Task, ct);
+    }
+
+    /// <summary>
+    /// Выбор файла-ассета пресета: локальный путь как есть, иначе копия через потоки в приватный
+    /// каталог (Android SAF не отдаёт локальный путь).
+    /// </summary>
+    async Task<string?> PickLocalAssetAsync(string title, string filterPattern, string typeName,
+        Func<string, string> createRoot, string fallbackName, CancellationToken ct)
+    {
+        IStorageFile? file = await PickStorageFileAsync(title, filterPattern, typeName);
+        if (file is null)
+            return null;
+
+        string? local = file.TryGetLocalPath();
+        if (local is not null && File.Exists(local))
+            return local;
+
+        string name = SafeName(file.Name);
+        if (name.Length == 0)
+            name = fallbackName;
+        string root = createRoot("Asset");
+        string target = Path.Combine(root, name);
+        Stream? input = await file.OpenReadAsync();
+        if (input is null)
+            return null;
+        await using (input)
+        await using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
+            await input.CopyToAsync(output, ct);
+        return target;
+    }
+
     private static async Task<string?> ImportFolderAsync(string title, Func<string, string> createRoot,
         CancellationToken ct)
     {

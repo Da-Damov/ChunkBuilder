@@ -96,4 +96,22 @@ public interface IDialogService
     /// null — пользователь закрыл диалог.
     /// </summary>
     Task<ScriptBackupMode?> ConfirmScriptBackupAsync(long plannedChunks, int threshold, CancellationToken ct);
+
+    /// <summary>
+    /// Папка пресета через SAF. Если локального пути нет, дерево копируется во внутреннее
+    /// хранилище приложения, и возвращается этот локальный путь.
+    /// </summary>
+    Task<string?> ImportPresetFolderAsync(string title, CancellationToken ct);
+
+    /// <summary>Архив пресета (.zip) потоком: Android SAF не гарантирует локальный путь.</summary>
+    Task<Stream?> PickPresetArchiveAsync(CancellationToken ct);
+
+    /// <summary>Файл .bsbuild для копирования в пресет; на Android копируется в приватный каталог.</summary>
+    Task<string?> PickBuildFileAsync(CancellationToken ct);
+
+    /// <summary>Файл .cubic для копирования в пресет; на Android копируется в приватный каталог.</summary>
+    Task<string?> PickCubicFileAsync(CancellationToken ct);
+
+    /// <summary>Импорт пресета с уже занятым id: пропустить, перезаписать или переименовать.</summary>
+    Task<PresetConflictChoice> ConfirmPresetConflictAsync(string presetId, CancellationToken ct);
 }

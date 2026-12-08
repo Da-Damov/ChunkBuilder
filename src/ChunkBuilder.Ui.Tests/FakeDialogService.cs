@@ -94,4 +94,29 @@ public sealed class FakeDialogService : IDialogService
         ScriptBackupCalls++;
         return Task.FromResult(ScriptBackupResult);
     }
+
+    public string? PresetFolderResult { get; set; }
+    public Stream? PresetArchiveStream { get; set; }
+    public string? BuildFileResult { get; set; }
+    public string? CubicFileResult { get; set; }
+    public PresetConflictChoice ConflictResult { get; set; } = PresetConflictChoice.Skip;
+    public int ConflictCalls { get; private set; }
+
+    public Task<string?> ImportPresetFolderAsync(string title, CancellationToken ct)
+        => Task.FromResult(PresetFolderResult);
+
+    public Task<Stream?> PickPresetArchiveAsync(CancellationToken ct)
+        => Task.FromResult(PresetArchiveStream);
+
+    public Task<string?> PickBuildFileAsync(CancellationToken ct)
+        => Task.FromResult(BuildFileResult);
+
+    public Task<string?> PickCubicFileAsync(CancellationToken ct)
+        => Task.FromResult(CubicFileResult);
+
+    public Task<PresetConflictChoice> ConfirmPresetConflictAsync(string presetId, CancellationToken ct)
+    {
+        ConflictCalls++;
+        return Task.FromResult(ConflictResult);
+    }
 }
