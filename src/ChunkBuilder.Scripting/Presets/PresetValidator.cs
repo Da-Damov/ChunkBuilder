@@ -56,8 +56,10 @@ public static class PresetValidator
 
         if (manifest.DefaultLight is < 0 or > 15)
             Add(PresetDiagnosticCodes.FieldInvalid, "defaultLight должен быть 0..15.");
-        if (manifest.Seed is < 0 or > 999999)
-            Add(PresetDiagnosticCodes.FieldInvalid, "seed должен быть 0..999999.");
+        // The 0..999999 range belongs to the old terrain UI only; script seeds are any int.
+        if (manifest.Runtime == PresetRuntime.Terrain && manifest.Terrain is { } terrain
+            && (terrain.Seed is < 0 or > 999999))
+            Add(PresetDiagnosticCodes.FieldInvalid, "terrain.seed должен быть 0..999999.");
 
         // ------------------------------------------------------------ runtime
         bool hasLayers = manifest.Layers.Count > 0;

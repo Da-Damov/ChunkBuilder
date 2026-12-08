@@ -69,7 +69,24 @@ public class PresetCatalogTests
         Assert.True(load.ReadOnly);
         Assert.NotNull(load.Manifest);
         Assert.Contains(load.Diagnostics, d => d.Code == PresetDiagnosticCodes.SchemaUnsupported);
+        // Read-only, not damaged: the browser/editor can still open it with a banner.
+        Assert.False(entry.IsBroken);
+        Assert.False(load.Entry.IsBroken);
         Assert.Equal(folder, entry.FolderPath);
+    }
+
+    [Fact]
+    public void ScriptPreset_NegativeSeed_IsValid()
+    {
+        using var fixture = new PresetFixture();
+        string folder = fixture.WritePreset("negative",
+            PresetTestData.Manifest("negative", extra: "\"seed\": -5"));
+
+        PresetLoadResult load = fixture.Service.Load(folder);
+
+        Assert.NotNull(load.Manifest);
+        Assert.Equal(-5, load.Manifest!.Seed);
+        Assert.DoesNotContain(load.Diagnostics, d => d.Severity == PresetSeverity.Error);
     }
 
     [Fact]

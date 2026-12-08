@@ -227,26 +227,34 @@ public sealed class TerrainPresetSettings
     /// <see cref="SunLevel"/>; manifest.seed/defaultLight are only UI starter values.
     /// </summary>
     public GenerationRequest ToRequest(ChunkSpan span, int? seed = null, int? sunLevel = null,
-        bool overwriteExisting = false, bool deleteExisting = false) => new()
+        bool overwriteExisting = false, bool deleteExisting = false)
     {
-        Span = span,
-        Mode = Mode,
-        Seed = seed ?? Seed,
-        BaseHeight = BaseHeight,
-        Amplitude = Amplitude,
-        Frequency = Frequency,
-        FadeWidth = FadeWidth,
-        FlatHeight = FlatHeight,
-        WaterLevel = WaterLevel,
-        RiverDepth = RiverDepth,
-        CoalPercent = CoalPercent,
-        IronPercent = IronPercent,
-        GoldPercent = GoldPercent,
-        Waterfalls = Waterfalls,
-        SunLevel = sunLevel ?? SunLevel,
-        OverwriteExisting = overwriteExisting,
-        DeleteExisting = deleteExisting
-    };
+        // Same normalization as the old MainForm handlers: Fields is flat without waterfalls,
+        // Beautiful has no flat edge height. Manifest values are not "improved" here.
+        int amplitude = Mode == GenerationMode.Fields ? 0 : Amplitude;
+        int flatHeight = Mode == GenerationMode.Beautiful ? 0 : FlatHeight;
+        bool waterfalls = Mode != GenerationMode.Fields && Waterfalls;
+        return new GenerationRequest
+        {
+            Span = span,
+            Mode = Mode,
+            Seed = seed ?? Seed,
+            BaseHeight = BaseHeight,
+            Amplitude = amplitude,
+            Frequency = Frequency,
+            FadeWidth = FadeWidth,
+            FlatHeight = flatHeight,
+            WaterLevel = WaterLevel,
+            RiverDepth = RiverDepth,
+            CoalPercent = CoalPercent,
+            IronPercent = IronPercent,
+            GoldPercent = GoldPercent,
+            Waterfalls = waterfalls,
+            SunLevel = sunLevel ?? SunLevel,
+            OverwriteExisting = overwriteExisting,
+            DeleteExisting = deleteExisting
+        };
+    }
 }
 
 /// <summary>Run defaults stored in the manifest.</summary>

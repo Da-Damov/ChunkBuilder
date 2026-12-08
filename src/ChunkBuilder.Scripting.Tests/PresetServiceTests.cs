@@ -307,4 +307,68 @@ public class PresetServiceTests
         Assert.False(Directory.Exists(fixture.Service.DraftFolder));
         Assert.True(File.Exists(Path.Combine(promoted.FolderPath, "scripts", "x.cubic")));
     }
+
+    [Fact]
+    public void ListFiles_ReturnsScriptsAndBuildsInOrdinalOrder()
+    {
+        using var fixture = new PresetFixture();
+        string folder = fixture.WritePreset("files");
+        Directory.CreateDirectory(Path.Combine(folder, "builds"));
+        File.WriteAllBytes(Path.Combine(folder, "builds", "дом.bsbuild"), new byte[] { 1, 2, 3 });
+
+        IReadOnlyList<string> files = fixture.Service.ListFiles(folder);
+
+        Assert.Contains("scripts/генераторы.cubic", files);
+        Assert.Contains("builds/дом.bsbuild", files);
+        Assert.DoesNotContain(PresetJson.FileName, files);
+        Assert.Equal(files.OrderBy(f => f, StringComparer.Ordinal), files);
+    }
+
+    [Fact]
+    public void ImportBuildAndScript_CopyIntoAWritablePreset()
+    {
+        using var fixture = new PresetFixture();
+        string folder = fixture.WritePreset("import");
+        string build = Path.Combine(fixture.Root.Root, "внешняя.bsbuild");
+        File.WriteAllBytes(build, new byte[] { 1, 2, 3 });
+        string script = Path.Combine(fixture.Root.Root, "внешний.cubic");
+        File.WriteAllText(script, PresetTestData.GeneratorScript);
+
+        Assert.True(fixture.Service.ImportBuild(folder, build, out string? buildRelative,
+            out IReadOnlyList<PresetDiagnostic> buildDiagnostics), string.Join("\n", buildDiagnostics));
+        Assert.Equal("builds/внешняя.bsbuild", buildRelative);
+        Assert.True(File.Exists(Path.Combine(folder, buildRelative!)));
+
+        Assert.True(fixture.Service.ImportScript(folder, script, out string? scriptRelative,
+            out IReadOnlyList<PresetDiagnostic> scriptDiagnostics), string.Join("\n", scriptDiagnostics));
+        Assert.Equal("scripts/внешний.cubic", scriptRelative);
+        Assert.True(File.Exists(Path.Combine(folder, scriptRelative!)));
+        Assert.True(fixture.Service.Exists(folder, scriptRelative!));
+    }
+
+    [Fact]
+    public void ImportBuild_RefusesABuiltInPreset()
+    {
+        using var fixture = new PresetFixture();
+        string folder = fixture.WritePreset("builtin-import");
+        string moved = Path.Combine(fixture.BuiltInRoot, "builtin-import");
+        Directory.Move(folder, moved);
+        string build = Path.Combine(fixture.Root.Root, "x.bsbuild");
+        File.WriteAllBytes(build, new byte[] { 1 });
+
+        Assert.False(fixture.Service.ImportBuild(moved, build, out _,
+            out IReadOnlyList<PresetDiagnostic> diagnostics));
+        Assert.Contains(diagnostics, d => d.Code == PresetDiagnosticCodes.PathInvalid);
+    }
+
+    [Fact]
+    public void UserPresetExists_OnlyInsideTheUserRoot()
+    {
+        using var fixture = new PresetFixture();
+        fixture.WritePreset("mine");
+
+        Assert.True(fixture.Service.UserPresetExists("mine"));
+        Assert.False(fixture.Service.UserPresetExists("other"));
+        Assert.False(fixture.Service.UserPresetExists("../mine"));
+    }
 }

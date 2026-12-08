@@ -347,6 +347,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
                 : $"Лимит: limited=false, planned={plan.TotalChunks}, processed={processed}");
         }
 
+        if (plan.CountsAreUpperBound)
+            builder.AppendLine("Оценка: точное число затронутых чанков определяется при запуске (пробный прогон).");
         builder.AppendLine("Слоёв: " + plan.Layers.Count.ToString(CultureInfo.InvariantCulture)
             + ", экземпляров: " + plan.Instances.Count.ToString(CultureInfo.InvariantCulture));
         if (plan.Layers.Count > 0)
@@ -389,6 +391,9 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
            + (plan.Limited
                ? "\nЛимит: обрабатываются первые " + plan.Limit.ToString(CultureInfo.InvariantCulture)
                  + " из " + plan.TotalChunks.ToString(CultureInfo.InvariantCulture) + "."
+               : "")
+           + (plan.CountsAreUpperBound
+               ? "\nОценка: точное число затронутых чанков определяется при запуске."
                : "");
 
     // ---------------------------------------------------------------- выполнение

@@ -64,8 +64,31 @@ public class ScriptPreviewTests
         Heightmap map = Preview(fixture, folder, new ChunkSpan(0, 0, 0, 0, 0, 0), token: TestContext.Current.CancellationToken);
 
         Assert.Equal(10, map.WaterLevel);
+        Assert.False(map.WaterLevelTint);
         Assert.Equal(WorldGenerator.Water, map.TopBlockId[map.Index(5, 5)]);
         Assert.Equal(11, map.SurfaceY[map.Index(5, 5)]);
+    }
+
+    [Fact]
+    public void Preview_IgnoresNeighbourWritesOutsideTheRunSpan()
+    {
+        using var fixture = new PresetFixture();
+        string folder = fixture.WritePreset("p",
+            PresetTestData.Manifest("p",
+                layers: PresetTestData.ScriptLayer(script: "scripts/сосед.cubic", generator: "сосед", parameters: "{}")),
+            scriptName: "scripts/сосед.cubic",
+            script: "@генератор(\"сосед\", радиус=1)\n" +
+                    "функция сосед(чанк):\n" +
+                    "    чанк.поставить(\"stone\", 0, 0, 0)\n" +
+                    "    чанк.поставить(\"gold\", 0, 32, 0)\n");
+
+        Heightmap map = Preview(fixture, folder, new ChunkSpan(0, 0, 0, 0, 0, 0),
+            token: TestContext.Current.CancellationToken);
+
+        // The gold block goes to chunk (0,1,0), outside the span: the runner never saves it,
+        // so the preview must not show it either.
+        Assert.Equal(WorldGenerator.Stone, map.TopBlockId[map.Index(0, 0)]);
+        Assert.Equal(1, map.SurfaceY[map.Index(0, 0)]);
     }
 
     [Fact]

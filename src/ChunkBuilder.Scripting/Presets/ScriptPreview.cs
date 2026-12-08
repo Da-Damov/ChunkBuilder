@@ -75,7 +75,9 @@ public static class ScriptPreview
                 {
                     int gz = buffer.Cz * ChunkFiles.Size + z;
                     int dz = gz - span.OriginZ;
-                    bool sampled = xSampled && dz >= 0 && dz % step == 0 && dz / step < depth;
+                    // Writes to neighbour chunks outside the run span are not saved by the runner,
+                    // so they must not appear in the preview map either.
+                    bool sampled = inSpan && xSampled && dz >= 0 && dz % step == 0 && dz / step < depth;
                     int column = sampled ? (dx / step) * depth + dz / step : -1;
                     for (int y = 0; y < ChunkFiles.Size; y++)
                     {
@@ -153,6 +155,8 @@ public static class ScriptPreview
             MinY = minY,
             MaxY = maxY,
             WaterLevel = waterLevel,
+            // Script presets have no global sea level: underground water must not tint dry columns.
+            WaterLevelTint = false,
             SurfaceY = surface,
             TopBlockId = top
         };

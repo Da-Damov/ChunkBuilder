@@ -161,7 +161,7 @@ public sealed class ScriptRunner
         int count = chunks.Count;
         int next = -1;
         int running = threads;
-        var queue = new BlockingCollection<Outcome>(Math.Max(1, threads * 2));
+        using var queue = new BlockingCollection<Outcome>(Math.Max(1, threads * 2));
         Exception? workerError = null;
         var gate = new object();
         var workers = new Task[threads];

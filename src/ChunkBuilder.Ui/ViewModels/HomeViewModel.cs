@@ -746,8 +746,8 @@ public sealed class HomeViewModel : ViewModelBase
                     return;
                 case OperationType.Relight:
                 {
-                    // Живой план только для чтения: тот же расчёт, что и при запуске, но не больше мягкого лимита.
-                    RelightPlan plan = RelightOperation.BuildPlan(worldPath, span, SunLevel, ChunkSpan.MaxChunks);
+                    // Живой план только для чтения: без лимита. Мягкий лимит выбирается при запуске.
+                    RelightPlan plan = RelightOperation.BuildPlan(worldPath, span, SunLevel);
                     PlanText = PlanPreviewFormatter.FormatRelight(plan);
                     return;
                 }

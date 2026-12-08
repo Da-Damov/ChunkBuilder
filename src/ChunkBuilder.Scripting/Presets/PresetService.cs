@@ -115,6 +115,19 @@ public sealed class PresetService
            && !name.Contains('/', StringComparison.Ordinal)
            && !name.Contains('\\', StringComparison.Ordinal);
 
+    static void TryDeleteFolder(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Left for the user to clean up; the error is already reported.
+        }
+    }
+
     // ---------------------------------------------------------------- duplicate / delete
 
     /// <summary>Copies a preset (built-in included) into the user root under a new id.</summary>
@@ -147,19 +160,30 @@ public sealed class PresetService
         }
 
         string sourceFolder = Path.GetFullPath(source.FolderPath);
-        foreach (string file in PresetPaths.EnumerateFiles(sourceFolder))
+        try
         {
-            string relative = Path.GetRelativePath(sourceFolder, file);
-            if (!PresetPaths.TryResolveInside(sourceFolder, relative, out string full, out error))
+            foreach (string file in PresetPaths.EnumerateFiles(sourceFolder))
             {
-                messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Warning,
-                    "Файл пропущен при копировании: " + error, file));
-                continue;
-            }
+                string relative = Path.GetRelativePath(sourceFolder, file);
+                if (!PresetPaths.TryResolveInside(sourceFolder, relative, out string full, out error))
+                {
+                    messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Warning,
+                        "Файл пропущен при копировании: " + error, file));
+                    continue;
+                }
 
-            string destination = Path.Combine(target, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(full, destination, overwrite: false);
+                string destination = Path.Combine(target, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(full, destination, overwrite: false);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Error,
+                "Копирование пресета не удалось: " + exception.Message, target));
+            TryDeleteFolder(target);
+            diagnostics = messages;
+            return null;
         }
 
         PresetLoadResult copied = Load(target);
@@ -258,23 +282,8 @@ public sealed class PresetService
         out IReadOnlyList<PresetDiagnostic> diagnostics)
     {
         var messages = new List<PresetDiagnostic>();
-        string folder;
-        try
+        if (!TryGetWritableFolder(presetFolder, messages, out string folder))
         {
-            folder = Path.GetFullPath(presetFolder);
-        }
-        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
-                "Некорректный путь пресета: " + exception.Message));
-            diagnostics = messages;
-            return false;
-        }
-
-        if (!PresetPaths.IsInside(paths.UserRoot, folder) && !PresetPaths.IsInside(paths.DraftDir, folder))
-        {
-            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
-                "Встроенный пресет только для чтения: " + presetFolder));
             diagnostics = messages;
             return false;
         }
@@ -299,6 +308,155 @@ public sealed class PresetService
         return true;
     }
 
+    /// <summary>Only the user root and the draft folder are writable; built-in presets are read-only.</summary>
+    bool TryGetWritableFolder(string presetFolder, List<PresetDiagnostic> messages, out string folder)
+    {
+        folder = "";
+        try
+        {
+            folder = Path.GetFullPath(presetFolder);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
+                "Некорректный путь пресета: " + exception.Message));
+            return false;
+        }
+
+        if (!PresetPaths.IsInside(paths.UserRoot, folder) && !PresetPaths.IsInside(paths.DraftDir, folder))
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
+                "Встроенный пресет только для чтения: " + presetFolder));
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Relative .cubic/.bsbuild files of a preset folder in ordinal order.</summary>
+    public IReadOnlyList<string> ListFiles(string presetFolder)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrWhiteSpace(presetFolder))
+            return result;
+
+        string root;
+        try
+        {
+            root = Path.GetFullPath(presetFolder);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return result;
+        }
+
+        if (!Directory.Exists(root))
+            return result;
+        foreach (string file in PresetPaths.EnumerateFiles(root))
+        {
+            string relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+            if (relative.EndsWith(".cubic", StringComparison.OrdinalIgnoreCase)
+                || relative.EndsWith(".bsbuild", StringComparison.OrdinalIgnoreCase))
+                result.Add(relative);
+        }
+
+        return result;
+    }
+
+    public bool Exists(string presetFolder, string relativePath)
+        => PresetPaths.TryResolveInside(presetFolder, relativePath, out string full, out _)
+           && File.Exists(full);
+
+    public bool UserPresetExists(string id)
+        => PresetPaths.TryResolveInside(paths.UserRoot, id, out string full, out _)
+           && Directory.Exists(full);
+
+    /// <summary>Copies an external .bsbuild into builds/ of a writable preset.</summary>
+    public bool ImportBuild(string presetFolder, string sourceFile, out string? relativePath,
+        out IReadOnlyList<PresetDiagnostic> diagnostics)
+    {
+        relativePath = null;
+        var messages = new List<PresetDiagnostic>();
+        if (!TryGetWritableFolder(presetFolder, messages, out string folder))
+        {
+            diagnostics = messages;
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(sourceFile) || !File.Exists(sourceFile))
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.FileMissing, PresetSeverity.Error,
+                "Файл постройки не найден: " + (sourceFile ?? "")));
+            diagnostics = messages;
+            return false;
+        }
+
+        string name = Path.GetFileName(sourceFile);
+        if (!name.EndsWith(".bsbuild", StringComparison.OrdinalIgnoreCase))
+            name += ".bsbuild";
+        string relative = "builds/" + name;
+        if (!PresetPaths.TryResolveInside(folder, relative, out string target, out string error))
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error, error));
+            diagnostics = messages;
+            return false;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(sourceFile, target, overwrite: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Error,
+                "Постройка не скопирована: " + exception.Message, target));
+            diagnostics = messages;
+            return false;
+        }
+
+        relativePath = relative;
+        diagnostics = messages;
+        return true;
+    }
+
+    /// <summary>Reads an external .cubic and writes it into scripts/ of a writable preset.</summary>
+    public bool ImportScript(string presetFolder, string sourceFile, out string? relativePath,
+        out IReadOnlyList<PresetDiagnostic> diagnostics)
+    {
+        relativePath = null;
+        var messages = new List<PresetDiagnostic>();
+        if (string.IsNullOrWhiteSpace(sourceFile) || !File.Exists(sourceFile))
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.FileMissing, PresetSeverity.Error,
+                "Файл скрипта не найден: " + (sourceFile ?? "")));
+            diagnostics = messages;
+            return false;
+        }
+
+        string text;
+        try
+        {
+            text = File.ReadAllText(sourceFile, Encoding.UTF8);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Error,
+                "Файл скрипта не прочитан: " + exception.Message, sourceFile));
+            diagnostics = messages;
+            return false;
+        }
+
+        string name = Path.GetFileName(sourceFile);
+        if (!name.EndsWith(".cubic", StringComparison.OrdinalIgnoreCase))
+            name += ".cubic";
+        string relative = "scripts/" + name;
+        if (!WriteScript(presetFolder, relative, text, out diagnostics))
+            return false;
+        relativePath = relative;
+        return true;
+    }
+
     // ---------------------------------------------------------------- import / export
 
     /// <summary>Staging folder of archive imports (cleaned before and after every import).</summary>
@@ -306,6 +464,9 @@ public sealed class PresetService
 
     /// <summary>Upper bound of an unpacked preset archive.</summary>
     public const long MaxArchiveBytes = 512L * 1024 * 1024;
+
+    /// <summary>Upper bound of files inside one preset archive (protects against inode exhaustion).</summary>
+    public const int MaxArchiveEntries = 10000;
 
     /// <summary>
     /// Imports a preset folder into the user root. All copying is done here; the conflict
@@ -405,6 +566,7 @@ public sealed class PresetService
             using (var zip = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen: true))
             {
                 long total = 0;
+                int entries = 0;
                 foreach (ZipArchiveEntry entry in zip.Entries)
                 {
                     string name = entry.FullName.Replace('\\', '/');
@@ -417,17 +579,26 @@ public sealed class PresetService
                         continue;
                     }
 
-                    total += entry.Length;
-                    if (total > MaxArchiveBytes)
+                    if (++entries > MaxArchiveEntries)
                     {
                         messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Error,
-                            "Архив больше лимита " + MaxArchiveBytes + " байт.", staging));
+                            "В архиве больше " + MaxArchiveEntries + " файлов.", staging));
                         return new PresetImportResult { Diagnostics = messages };
                     }
 
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     using Stream input = entry.Open();
-                    AtomicFile.WriteFrom(target, input);
+                    try
+                    {
+                        // Count the bytes actually decompressed, not the length declared in the zip header.
+                        total += AtomicFile.WriteFrom(target, input, MaxArchiveBytes - total);
+                    }
+                    catch (InvalidDataException)
+                    {
+                        messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Error,
+                            "Архив больше лимита " + MaxArchiveBytes + " байт.", staging));
+                        return new PresetImportResult { Diagnostics = messages };
+                    }
                 }
             }
 

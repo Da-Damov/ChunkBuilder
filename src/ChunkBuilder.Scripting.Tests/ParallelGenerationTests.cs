@@ -75,7 +75,7 @@ public class ParallelGenerationTests
             "    чанк.сундук(1, 0, 0, { Apple: чанк.случайно(1, 3) })\n" +
             "    чанк.табличка(2, 0, 0, \"т\")\n");
 
-        var results = new Dictionary<int, (byte[] Chunk, byte[] Chest, byte[] Sign)>();
+        var results = new Dictionary<int, Dictionary<string, byte[]>>();
         foreach (int threads in new[] { 1, 2, 4 })
         {
             string world = Path.Combine(fixture.Root.Root, "world-" + threads);
@@ -90,17 +90,25 @@ public class ParallelGenerationTests
                 DataPaths = new DataPaths(Path.Combine(fixture.Root.Root, "data-" + threads))
             });
             Assert.Equal("ok", result.Status);
-            results[threads] = (
-                File.ReadAllBytes(ChunkFiles.ChunkPath(world, 0, 0, 0)),
-                File.ReadAllBytes(ChestFile.ChestPath(world, 1, 0, 0)),
-                File.ReadAllBytes(SignFile.SignPath(world)));
+
+            // Every produced file (all chunks, chests and Sign), not just the first chunk.
+            var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            foreach (string file in Directory.EnumerateFiles(world, "*", SearchOption.AllDirectories)
+                         .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                string relative = Path.GetRelativePath(world, file).Replace('\\', '/');
+                files[relative] = File.ReadAllBytes(file);
+            }
+
+            Assert.NotEmpty(files);
+            results[threads] = files;
         }
 
         foreach (int threads in new[] { 2, 4 })
         {
-            Assert.Equal(results[1].Chunk, results[threads].Chunk);
-            Assert.Equal(results[1].Chest, results[threads].Chest);
-            Assert.Equal(results[1].Sign, results[threads].Sign);
+            Assert.Equal(results[1].Keys, results[threads].Keys);
+            foreach (string path in results[1].Keys)
+                Assert.Equal(results[1][path], results[threads][path]);
         }
     }
 

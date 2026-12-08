@@ -180,6 +180,34 @@ public class PresetOperationTests
     }
 
     [Fact]
+    public void ToRequest_NormalizesFieldsAndBeautifulLikeTheOldUi()
+    {
+        var fields = new TerrainPresetSettings
+        {
+            Mode = GenerationMode.Fields,
+            Amplitude = 42,
+            FlatHeight = 9,
+            Waterfalls = true
+        };
+        GenerationRequest fieldsRequest = fields.ToRequest(new ChunkSpan(0, 0, 0, 0, 0, 0));
+        Assert.Equal(0, fieldsRequest.Amplitude);
+        Assert.Equal(9, fieldsRequest.FlatHeight); // flat height belongs to Fields
+        Assert.False(fieldsRequest.Waterfalls);
+
+        var beautiful = new TerrainPresetSettings
+        {
+            Mode = GenerationMode.Beautiful,
+            Amplitude = 55,
+            FlatHeight = 9,
+            Waterfalls = true
+        };
+        GenerationRequest beautifulRequest = beautiful.ToRequest(new ChunkSpan(0, 0, 0, 0, 0, 0));
+        Assert.Equal(55, beautifulRequest.Amplitude);
+        Assert.Equal(0, beautifulRequest.FlatHeight);
+        Assert.True(beautifulRequest.Waterfalls);
+    }
+
+    [Fact]
     public void BuildPlan_Terrain_AppliesTheSoftLimit()
     {
         using var fixture = new PresetFixture();

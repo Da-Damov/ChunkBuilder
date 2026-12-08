@@ -57,6 +57,12 @@ public sealed class PresetPlan
     public PresetCompileResult? Compile { get; init; }
     public GenerationRequest? TerrainRequest { get; init; }
     public bool Ok => Diagnostics.All(d => d.Severity != PresetSeverity.Error);
+
+    /// <summary>
+    /// Scripts can touch fewer chunks than the span: create/skip/overwrite are an upper bound.
+    /// The exact plan is a dry run. Terrain counts are exact.
+    /// </summary>
+    public bool CountsAreUpperBound => Runtime == PresetRuntime.Scripts;
 }
 
 /// <summary>

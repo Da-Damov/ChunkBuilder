@@ -474,7 +474,7 @@ public sealed class HeightmapPreview : Control
             : 0.5;
         Color shaded = Shade(top, 0.55 + 0.45 * Math.Clamp(norm, 0, 1));
 
-        if (surface >= map.WaterLevel)
+        if (!map.WaterLevelTint || surface >= map.WaterLevel)
             return shaded;
 
         double depth = Math.Min(1.0, (map.WaterLevel - surface) / 6.0);

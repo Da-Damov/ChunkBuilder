@@ -205,7 +205,9 @@ public sealed class PresetCatalog
             Source = source,
             FolderPath = folder,
             SchemaVersion = manifest?.SchemaVersion ?? 0,
-            IsBroken = manifest == null || messages.Any(d => d.Severity == PresetSeverity.Error),
+            // A newer schema is read-only, not damaged: the editor still opens it with a banner.
+            IsBroken = manifest == null || messages.Any(d => d.Severity == PresetSeverity.Error
+                && d.Code != PresetDiagnosticCodes.SchemaUnsupported),
             Diagnostics = messages
         };
 

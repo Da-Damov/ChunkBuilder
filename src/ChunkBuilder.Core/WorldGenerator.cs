@@ -416,6 +416,12 @@ public sealed class Heightmap
     public int MaxY { get; init; }
     public int WaterLevel { get; init; }
 
+    /// <summary>
+    /// True when the UI should tint columns below <see cref="WaterLevel"/> (a global sea level).
+    /// Script previews have no sea level and set this to false.
+    /// </summary>
+    public bool WaterLevelTint { get; init; } = true;
+
     /// <summary>Surface height (the first air Y) per sample; index = x * Depth + z.</summary>
     public int[] SurfaceY { get; init; } = Array.Empty<int>();
 

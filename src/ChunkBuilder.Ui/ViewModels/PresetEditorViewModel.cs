@@ -787,36 +787,20 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     /// <summary>Выбирает .bsbuild и кладёт его в builds/ пресета, возвращая относительный путь.</summary>
     async Task<string?> PickBuildAsync()
-    {        string? source = await dialogs.PickBuildFileAsync(CancellationToken.None);
-        if (string.IsNullOrWhiteSpace(source) || !File.Exists(source))
-            return null;
-        string? relative = CopyBuildIntoPreset(source, out string? error);
-        if (relative == null)
-            StatusText = "Постройка не добавлена: " + error;
-        return relative;
-    }
-
-    string? CopyBuildIntoPreset(string source, out string? error)
     {
-        error = null;
-        string name = Path.GetFileName(source);
-        if (!name.EndsWith(".bsbuild", StringComparison.OrdinalIgnoreCase))
-            name += ".bsbuild";
-        if (!PresetPaths.TryResolveInside(Path.Combine(rootSafe, "builds"), name, out string target, out error))
+        string? source = await dialogs.PickBuildFileAsync(CancellationToken.None);
+        if (string.IsNullOrWhiteSpace(source))
             return null;
-        try
+        if (!services.PresetService.ImportBuild(rootSafe, source, out string? relative,
+                out IReadOnlyList<PresetDiagnostic> diagnostics))
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(source, target, overwrite: true);
-            string relative = Path.GetRelativePath(rootSafe, target).Replace('\\', '/');
-            RebuildFiles(relative);
-            return relative;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            error = exception.Message;
+            LoadDiagnostics(diagnostics);
+            StatusText = "Постройка не добавлена.";
             return null;
         }
+
+        RebuildFiles(relative);
+        return relative;
     }
 
     string rootSafe => string.IsNullOrWhiteSpace(root) ? services.PresetPaths.UserRoot : root;
@@ -918,7 +902,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
     {
         string name = SanitizeId(NewScriptName, "скрипт");
         string relative = "scripts/" + name + ".cubic";
-        if (File.Exists(Path.Combine(root, relative)))
+        if (services.PresetService.Exists(root, relative))
         {
             ScriptStatus = "Файл уже существует: " + relative;
             return;
@@ -943,26 +927,13 @@ public sealed class PresetEditorViewModel : ViewModelBase
     async Task ImportScriptAsync()
     {
         string? source = await dialogs.PickCubicFileAsync(CancellationToken.None);
-        if (string.IsNullOrWhiteSpace(source) || !File.Exists(source))
+        if (string.IsNullOrWhiteSpace(source))
             return;
-        string text;
-        try
+        if (!services.PresetService.ImportScript(root, source, out string? relative,
+                out IReadOnlyList<PresetDiagnostic> diagnostics))
         {
-            text = File.ReadAllText(source);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            ScriptStatus = "Файл не прочитан: " + exception.Message;
-            return;
-        }
-
-        string name = Path.GetFileName(source);
-        if (!name.EndsWith(".cubic", StringComparison.OrdinalIgnoreCase))
-            name += ".cubic";
-        string relative = "scripts/" + name;
-        if (!services.PresetService.WriteScript(root, relative, text, out IReadOnlyList<PresetDiagnostic> written))
-        {
-            LoadDiagnostics(written);
+            LoadDiagnostics(diagnostics);
+            ScriptStatus = "Скрипт не импортирован.";
             return;
         }
 
@@ -974,19 +945,10 @@ public sealed class PresetEditorViewModel : ViewModelBase
     {
         string? selected = selectRelative ?? selectedFile?.RelativePath;
         scriptFiles.Clear();
-        if (manifest != null && Directory.Exists(root))
+        if (manifest != null)
         {
-            foreach (string file in PresetPaths.EnumerateFiles(root))
-            {
-                string relative = Path.GetRelativePath(root, file).Replace('\\', '/');
-                if (relative.Equals(PresetJson.FileName, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                bool isCubic = relative.EndsWith(".cubic", StringComparison.OrdinalIgnoreCase);
-                bool isBuild = relative.EndsWith(".bsbuild", StringComparison.OrdinalIgnoreCase);
-                if (!isCubic && !isBuild)
-                    continue;
+            foreach (string relative in services.PresetService.ListFiles(root))
                 scriptFiles.Add(new PresetFileItem(relative, UsedByNodes(relative)));
-            }
         }
 
         OnPropertyChanged(nameof(HasFiles));
@@ -1378,8 +1340,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
         string id = SanitizeId(Id, "preset");
         string name = string.IsNullOrWhiteSpace(Name) ? "Свой пресет" : Name.Trim();
         bool overwrite = false;
-        string target = Path.Combine(services.PresetPaths.UserRoot, id);
-        if (Directory.Exists(target))
+        if (services.PresetService.UserPresetExists(id))
         {
             overwrite = await dialogs.ConfirmAsync(
                 "Сохранить пресет",
