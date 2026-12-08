@@ -1,0 +1,143 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "cubic script",
+  "scopeName": "source.cubic",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#decorators" },
+    { "include": "#declarations" },
+    { "include": "#keywords" },
+    { "include": "#constants" },
+    { "include": "#chunk-api" },
+    { "include": "#builtins" },
+    { "include": "#numbers" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.number-sign.cubic", "match": "#.*$" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.cubic",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.cubic", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.quoted.single.cubic",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            { "name": "constant.character.escape.cubic", "match": "\\\\." }
+          ]
+        }
+      ]
+    },
+    "decorators": {
+      "patterns": [
+        {
+          "match": "(@)(генератор|generator)\\b",
+          "captures": {
+            "1": { "name": "punctuation.decorator.cubic" },
+            "2": { "name": "entity.name.function.decorator.cubic" }
+          }
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(функция|function)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.cubic" },
+            "2": { "name": "entity.name.function.cubic" }
+          }
+        },
+        {
+          "match": "\\b(класс|class)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.cubic" },
+            "2": { "name": "entity.name.type.cubic" }
+          }
+        },
+        {
+          "match": "\\b(параметр|parameter)\\s+([\\p{L}_][\\p{L}\\p{N}_]*)",
+          "captures": {
+            "1": { "name": "keyword.control.cubic" },
+            "2": { "name": "variable.parameter.cubic" }
+          }
+        },
+        {
+          "match": "\\b(импорт|import)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.import.cubic" }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.cubic",
+          "match": "\\b(если|if|иначе|else|для|for|в|in|пока|while|вернуть|return|как|as|использовать|use|с|with|слои|layers|режим|mode|ручной|manual|авто|auto|себя|self)\\b"
+        },
+        {
+          "name": "keyword.operator.word.cubic",
+          "match": "\\b(и|and|или|or|не|not)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        { "name": "constant.language.boolean.cubic", "match": "\\b(истина|true|ложь|false)\\b" },
+        { "name": "constant.language.null.cubic", "match": "\\b(ничто|null)\\b" }
+      ]
+    },
+    "chunk-api": {
+      "patterns": [
+        {
+          "match": "(\\.)(поставить|set|блок|block|свет|light|осветить|set_light|высота|height|заполнить|fill|вставить|place|сундук|chest|табличка|sign|случайно|random|размер|size|x|y|z)\\b",
+          "captures": {
+            "1": { "name": "punctuation.accessor.cubic" },
+            "2": { "name": "support.function.chunk.cubic" }
+          }
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.cubic",
+          "match": "\\b(диапазон|range|длина|len|строка|str|число|number|минимум|min|максимум|max|модуль|abs|округлить|round|содержит|contains|ключи|keys|значения|values|случайно|random|шум|noise|шум2|noise2|шум3|noise3|хеш|hash|вывести|print|постройка|build)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.cubic", "match": "\\b\\d+(\\.\\d+)?\\b" }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.cubic", "match": "==|!=|<=|>=|\\.\\.|[+\\-*/%<>=]" }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        { "name": "punctuation.section.block.cubic", "match": ":" },
+        { "name": "punctuation.separator.cubic", "match": "," },
+        { "name": "punctuation.accessor.cubic", "match": "\\." },
+        { "name": "punctuation.terminator.cubic", "match": ";" },
+        { "name": "punctuation.section.brackets.cubic", "match": "[()\\[\\]{}]" }
+      ]
+    }
+  }
+}

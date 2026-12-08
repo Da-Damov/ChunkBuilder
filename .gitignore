@@ -445,6 +445,12 @@ $RECYCLE.BIN/
 *.sln.iml
 
 ##
+## Редакторские расширения (Extentions/)
+##
+# Кэш грамматик, который Zed выкачивает при установке dev extension
+Extentions/Zed/grammars/
+
+##
 ## Visual Studio Code
 ##
 .vscode/*
