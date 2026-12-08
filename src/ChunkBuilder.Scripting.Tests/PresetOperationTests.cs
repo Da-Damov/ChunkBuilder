@@ -14,7 +14,9 @@ public class PresetOperationTests
     }
 
     static PresetRunOptions Options(PresetFixture fixture, string folder, PresetManifest manifest,
-        string world, ChunkSpan span, bool dryRun = false, bool overwrite = false) => new()
+        string world, ChunkSpan span, bool dryRun = false, bool overwrite = false, bool rebuild = false,
+        long? limit = null, CancellationToken token = default,
+        IProgress<ScriptProgress>? progress = null) => new()
     {
         PresetRoot = folder,
         Manifest = manifest,
@@ -22,6 +24,10 @@ public class PresetOperationTests
         Span = span,
         Seed = 7,
         OverwriteExisting = overwrite,
+        DeleteExisting = rebuild,
+        Limit = limit,
+        CancellationToken = token,
+        Progress = progress,
         DryRun = dryRun,
         DataPaths = new DataPaths(fixture.DataRoot)
     };
@@ -241,5 +247,140 @@ public class PresetOperationTests
         public SyncProgress(List<ScriptProgress> reports) => this.reports = reports;
 
         public void Report(ScriptProgress value) => reports.Add(value);
+    }
+
+    [Fact]
+    public void TerrainRun_RebuildRecreatesExistingChunks()
+    {
+        using var fixture = new PresetFixture();
+        string folder = WriteTerrainPreset(fixture);
+        PresetManifest manifest = Load(fixture, folder).Manifest!;
+        string world = World(fixture);
+        var span = new ChunkSpan(0, 0, 0, 0, 0, 0);
+        string chunk = ChunkFiles.ChunkPath(world, 0, 0, 0);
+
+        Assert.Equal("ok", PresetOperation.Run(Options(fixture, folder, manifest, world, span)).Status);
+        byte[] expected = File.ReadAllBytes(chunk);
+
+        ChunkFiles.WriteFilled(world, 0, 0, 0, 1, 0);
+        byte[] corrupted = File.ReadAllBytes(chunk);
+        Assert.NotEqual(expected, corrupted);
+
+        OperationResult skipped = PresetOperation.Run(Options(fixture, folder, manifest, world, span));
+        Assert.Equal("ok", skipped.Status);
+        Assert.Equal(corrupted, File.ReadAllBytes(chunk));
+
+        OperationResult rebuilt = PresetOperation.Run(
+            Options(fixture, folder, manifest, world, span, rebuild: true));
+        Assert.Equal("ok", rebuilt.Status);
+        Assert.Equal(expected, File.ReadAllBytes(chunk));
+        Assert.True(rebuilt.Deleted > 0);
+    }
+
+    [Fact]
+    public void TerrainRun_LimitMatchesGenerateOperation()
+    {
+        using var fixture = new PresetFixture();
+        string folder = WriteTerrainPreset(fixture);
+        PresetManifest manifest = Load(fixture, folder).Manifest!;
+        string presetWorld = World(fixture, "preset-world");
+        string generateWorld = World(fixture, "generate-world");
+        var span = new ChunkSpan(0, 0, 0, 9, 0, 0); // ten chunks
+        const long limit = 4;
+
+        OperationResult preset = PresetOperation.Run(
+            Options(fixture, folder, manifest, presetWorld, span, limit: limit));
+        Assert.Equal("ok", preset.Status);
+
+        GenerationRequest request = manifest.Terrain!.ToRequest(span);
+        GeneratePlan plan = GenerateOperation.BuildPlan(generateWorld, request, limit);
+        Assert.True(plan.Ok, string.Join("; ", plan.Errors));
+        OperationPlan operation = GenerateOperation.BuildOperation(generateWorld, request, plan);
+        OperationResult generated = new OperationRunner(new DataPaths(fixture.DataRoot))
+            .Run(operation, new OperationOptions());
+        Assert.Equal("ok", generated.Status);
+
+        int presetFiles = 0;
+        for (int cx = 0; cx <= 9; cx++)
+        {
+            string presetChunk = ChunkFiles.ChunkPath(presetWorld, cx, 0, 0);
+            string generateChunk = ChunkFiles.ChunkPath(generateWorld, cx, 0, 0);
+            Assert.Equal(File.Exists(generateChunk), File.Exists(presetChunk));
+            if (File.Exists(presetChunk))
+            {
+                presetFiles++;
+                Assert.Equal(File.ReadAllBytes(generateChunk), File.ReadAllBytes(presetChunk));
+            }
+        }
+
+        Assert.Equal(limit, presetFiles);
+    }
+
+    [Fact]
+    public void TerrainRun_CancellationMatchesGenerateOperation()
+    {
+        using var fixture = new PresetFixture();
+        string folder = WriteTerrainPreset(fixture);
+        PresetManifest manifest = Load(fixture, folder).Manifest!;
+        string presetWorld = World(fixture, "preset-world");
+        string generateWorld = World(fixture, "generate-world");
+        var span = new ChunkSpan(0, 0, 0, 1, 0, 0);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        OperationResult preset = PresetOperation.Run(Options(fixture, folder, manifest, presetWorld, span,
+            token: cancellation.Token));
+        Assert.Equal("cancelled", preset.Status);
+        Assert.False(File.Exists(ChunkFiles.ChunkPath(presetWorld, 0, 0, 0)));
+
+        GenerationRequest request = manifest.Terrain!.ToRequest(span);
+        GeneratePlan plan = GenerateOperation.BuildPlan(generateWorld, request);
+        Assert.True(plan.Ok, string.Join("; ", plan.Errors));
+        OperationPlan operation = GenerateOperation.BuildOperation(generateWorld, request, plan, 1,
+            cancellation.Token);
+        OperationResult generated = new OperationRunner(new DataPaths(fixture.DataRoot))
+            .Run(operation, new OperationOptions { CancellationToken = cancellation.Token });
+        Assert.Equal("cancelled", generated.Status);
+        Assert.False(File.Exists(ChunkFiles.ChunkPath(generateWorld, 0, 0, 0)));
+    }
+
+    [Fact]
+    public void TerrainRun_ProgressMatchesGenerateOperation()
+    {
+        using var fixture = new PresetFixture();
+        string folder = WriteTerrainPreset(fixture);
+        PresetManifest manifest = Load(fixture, folder).Manifest!;
+        string presetWorld = World(fixture, "preset-world");
+        string generateWorld = World(fixture, "generate-world");
+        var span = new ChunkSpan(0, 0, 0, 1, 0, 1); // four chunks
+        var presetReports = new List<ScriptProgress>();
+
+        OperationResult preset = PresetOperation.Run(Options(fixture, folder, manifest, presetWorld, span,
+            progress: new SyncProgress(presetReports)));
+        Assert.Equal("ok", preset.Status);
+
+        var generateReports = new List<OperationProgress>();
+        GenerationRequest request = manifest.Terrain!.ToRequest(span);
+        GeneratePlan plan = GenerateOperation.BuildPlan(generateWorld, request);
+        Assert.True(plan.Ok, string.Join("; ", plan.Errors));
+        OperationPlan operation = GenerateOperation.BuildOperation(generateWorld, request, plan);
+        OperationResult generated = new OperationRunner(new DataPaths(fixture.DataRoot))
+            .Run(operation, new OperationOptions { Progress = new OperationSyncProgress(generateReports) });
+        Assert.Equal("ok", generated.Status);
+
+        Assert.NotEmpty(presetReports);
+        Assert.Equal(
+            generateReports.Select(r => (r.TotalFiles, r.DoneFiles)),
+            presetReports.Select(r => (r.TotalChunks, r.DoneChunks)));
+        Assert.All(presetReports, r => Assert.Equal("terrain", r.CurrentLayer));
+    }
+
+    sealed class OperationSyncProgress : IProgress<OperationProgress>
+    {
+        readonly List<OperationProgress> reports;
+
+        public OperationSyncProgress(List<OperationProgress> reports) => this.reports = reports;
+
+        public void Report(OperationProgress value) => reports.Add(value);
     }
 }

@@ -146,7 +146,7 @@ internal static class Program
         "  preset check --preset \"<папка>\" [--json]\n" +
         "  preset run --preset \"<папка>\" --world \"<мир>\" --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"]\n" +
         "      [--seed N] [--default-light 0..15] [--overwrite] [--backup touched|none] [--threads N]\n" +
-        "      [--allow-over-limit] [--dry-run] [--yes] [--json]\n" +
+        "      [--allow-over-limit] [--rebuild] [--dry-run] [--yes] [--json]\n" +
         "  selftest";
 
     static int PrintHelp()
@@ -3204,7 +3204,7 @@ internal static class Program
         "preset check --preset \"<папка>\" [--json]\n" +
         "preset run --preset \"<папка>\" --world \"<мир>\" --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"]\n" +
         "    [--seed N] [--default-light 0..15] [--overwrite] [--backup touched|none] [--threads N]\n" +
-        "    [--allow-over-limit] [--dry-run] [--yes] [--json]";
+        "    [--allow-over-limit] [--rebuild] [--dry-run] [--yes] [--json]";
 
     static int RunPreset(string[] args)
     {
@@ -3513,6 +3513,7 @@ internal static class Program
             DefaultLight = defaultLight,
             Threads = threads,
             OverwriteExisting = f.Has("--overwrite") || manifest.Run.Overwrite,
+            DeleteExisting = f.Has("--rebuild"),
             Backup = backup,
             CancellationToken = Shutdown.Token,
             DryRun = dryRun || !yes,

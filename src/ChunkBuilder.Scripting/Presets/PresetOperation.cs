@@ -23,6 +23,10 @@ public sealed class PresetRunOptions
     public int Threads { get; init; }
 
     public bool OverwriteExisting { get; init; }
+
+    /// <summary>«Пересоздать»: delete existing chunks and create them again (terrain only, wins over overwrite).</summary>
+    public bool DeleteExisting { get; init; }
+
     public ScriptBackupMode Backup { get; init; } = ScriptBackupMode.Touched;
     public CancellationToken CancellationToken { get; init; }
     public IProgress<ScriptProgress>? Progress { get; init; }
@@ -40,6 +44,7 @@ public sealed class PresetPlan
     public long TotalChunks { get; init; }
     public long CreateChunks { get; init; }
     public long OverwriteChunks { get; init; }
+    public long DeleteChunks { get; init; }
     public long SkipChunks { get; init; }
 
     /// <summary>True when the terrain soft limit cut the plan (same meaning as GeneratePlan.Limited).</summary>
@@ -83,7 +88,7 @@ public static class PresetOperation
 
     public static PresetPlan BuildPlan(string presetRoot, PresetManifest manifest, ChunkSpan span,
         long? limit = null)
-        => BuildPlan(presetRoot, manifest, span, worldPath: null, overwrite: false, limit);
+        => BuildPlan(presetRoot, manifest, span, worldPath: null, overwrite: false, limit, rebuild: false);
 
     /// <summary>
     /// Compiles/validates and counts the chunks of the span. With a world path the existing
@@ -91,7 +96,7 @@ public static class PresetOperation
     /// same soft limit as GenerateOperation. Never writes anything.
     /// </summary>
     public static PresetPlan BuildPlan(string presetRoot, PresetManifest manifest, ChunkSpan span,
-        string? worldPath, bool overwrite, long? limit = null)
+        string? worldPath, bool overwrite, long? limit = null, bool rebuild = false)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         presetRoot ??= "";
@@ -113,7 +118,7 @@ public static class PresetOperation
                 };
             }
 
-            GenerationRequest request = manifest.Terrain.ToRequest(span, null, null, overwrite);
+            GenerationRequest request = manifest.Terrain.ToRequest(span, null, null, overwrite, rebuild);
             var errors = new List<string>();
             var warnings = new List<string>();
             request.Validate(errors, warnings);
@@ -142,6 +147,7 @@ public static class PresetOperation
                     TotalChunks = preview.Planned,
                     CreateChunks = preview.Create.Count,
                     OverwriteChunks = preview.Overwrite.Count,
+                    DeleteChunks = preview.Delete.Count,
                     SkipChunks = preview.Skip.Count,
                     Limited = preview.Limited,
                     Limit = preview.Limit,
@@ -221,7 +227,7 @@ public static class PresetOperation
                 return Error(options, new[] { "runtime=terrain без блока terrain." });
 
             GenerationRequest request = manifest.Terrain.ToRequest(options.Span, options.Seed,
-                options.DefaultLight, options.OverwriteExisting);
+                options.DefaultLight, options.OverwriteExisting, options.DeleteExisting);
             GeneratePlan preview = GenerateOperation.BuildPlan(options.WorldPath, request, options.Limit);
             if (!preview.Ok)
                 return Error(options, preview.Errors);
@@ -232,6 +238,14 @@ public static class PresetOperation
                 DryRun = options.DryRun,
                 CancellationToken = options.CancellationToken,
                 Progress = options.Progress == null ? null : new ScriptProgressAdapter(options.Progress)
+            });
+        }
+
+        if (options.DeleteExisting)
+        {
+            return Error(options, new[]
+            {
+                "Пересоздание (--rebuild) доступно только для terrain-пресетов: для скриптов используйте --overwrite."
             });
         }
 
