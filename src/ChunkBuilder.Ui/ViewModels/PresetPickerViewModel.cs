@@ -34,10 +34,18 @@ public sealed class PresetPickerViewModel : ViewModelBase
             value.IsSelected = true;
             selectedPresetName = value.DisplayName;
             OnPropertyChanged(nameof(SelectedPresetOption));
+            OnPropertyChanged(nameof(SelectedSubItems));
+            OnPropertyChanged(nameof(HasSelectedSubItems));
             OnPropertyChanged(nameof(SelectedPresetName));
             SelectedEntry = value.Entry;
         }
     }
+
+    /// <summary>Подменю выбранного пункта: «Черновики» или группа готовых пресетов.</summary>
+    public ObservableCollection<PresetPickerSubItem>? SelectedSubItems => SelectedPresetOption?.SubItems;
+
+    /// <summary>Есть ли у выбранного пункта подменю с элементами.</summary>
+    public bool HasSelectedSubItems => SelectedSubItems is { Count: > 0 };
 
     public string SelectedPresetName
     {
@@ -85,11 +93,18 @@ public sealed class PresetPickerViewModel : ViewModelBase
             {
                 selectedEntry = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(CanOpenMenu));
                 SelectedEntryChanged?.Invoke(value);
                 SelectionChanged?.Invoke(value);
             }
         }
     }
+
+    /// <summary>Кнопка «…» у выбранного пресета: открыть папку в файловом менеджере (десктоп).</summary>
+    public ICommand OpenMenuCommand { get; }
+
+    /// <summary>Доступна ли кнопка «…»: есть выбранный пресет и платформа позволяет открыть папку.</summary>
+    public bool CanOpenMenu => SelectedEntry is { } entry && !OperatingSystem.IsAndroid();
 
     public PresetPickerViewModel(AppServices services, IDialogService dialogs)
     {
@@ -97,6 +112,11 @@ public sealed class PresetPickerViewModel : ViewModelBase
         this.dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
 
         SavePresetCommand = new RelayCommand(SavePreset, () => CanEditPreset && services.PresetService != null);
+        OpenMenuCommand = new RelayCommand(() =>
+        {
+            if (SelectedEntry?.FolderPath is { Length: > 0 } folder)
+                OpenFolderRequested?.Invoke(folder);
+        }, () => CanOpenMenu);
 
         RefreshPresets();
         RefreshDrafts();
@@ -144,6 +164,8 @@ public sealed class PresetPickerViewModel : ViewModelBase
         }
 
         OnPropertyChanged(nameof(PresetOptions));
+        OnPropertyChanged(nameof(SelectedSubItems));
+        OnPropertyChanged(nameof(HasSelectedSubItems));
     }
 
     public void RefreshDrafts()
@@ -158,12 +180,15 @@ public sealed class PresetPickerViewModel : ViewModelBase
                 DraftInfo = draft,
                 Entry = LoadDraftEntry(draft),
                 OnSelect = () => SelectDraft(draft),
-                OnOpenFolder = () => OpenFolderRequested?.Invoke(draft.FolderPath)
+                OnOpenFolder = () => OpenFolderRequested?.Invoke(draft.FolderPath),
+                SelectCommand = new RelayCommand(() => SelectDraft(draft))
             });
         }
 
         draftItem?.SubItems = new ObservableCollection<PresetPickerSubItem>(items);
         OnPropertyChanged(nameof(PresetOptions));
+        OnPropertyChanged(nameof(SelectedSubItems));
+        OnPropertyChanged(nameof(HasSelectedSubItems));
     }
 
     /// <summary>Программный выбор пресета по id или полному пути папки.</summary>
@@ -232,7 +257,8 @@ public sealed class PresetPickerViewModel : ViewModelBase
             DisplayName = entry.NameOrFolder,
             Entry = entry,
             OnSelect = () => SelectEntry(entry),
-            OnOpenFolder = () => OpenFolderRequested?.Invoke(entry.FolderPath)
+            OnOpenFolder = () => OpenFolderRequested?.Invoke(entry.FolderPath),
+            SelectCommand = new RelayCommand(() => SelectEntry(entry))
         });
         group.SubItems = new ObservableCollection<PresetPickerSubItem>(items);
     }

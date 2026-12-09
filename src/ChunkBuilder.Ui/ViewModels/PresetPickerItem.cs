@@ -29,5 +29,16 @@ public sealed class PresetPickerItem : ViewModelBase
     public Action? OnSelect { get; set; }
 
     // Для пунктов с подменю (Черновики, готовые пресеты)
-    public ObservableCollection<PresetPickerSubItem>? SubItems { get; set; }
+    private ObservableCollection<PresetPickerSubItem>? subItems;
+    public ObservableCollection<PresetPickerSubItem>? SubItems
+    {
+        get => subItems;
+        set
+        {
+            if (ReferenceEquals(subItems, value))
+                return;
+            subItems = value;
+            OnPropertyChanged();
+        }
+    }
 }

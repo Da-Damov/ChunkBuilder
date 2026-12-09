@@ -1,4 +1,5 @@
 using System;
+using System.Windows.Input;
 using ChunkBuilder.Scripting;
 
 namespace ChunkBuilder.ViewModels;
@@ -16,4 +17,7 @@ public sealed class PresetPickerSubItem : ViewModelBase
     // Действия при выборе или открытии папки
     public Action? OnSelect { get; set; }
     public Action? OnOpenFolder { get; set; }
+
+    /// <summary>Команда выбора подэлемента (вызывается из DataTemplate кнопки).</summary>
+    public ICommand? SelectCommand { get; set; }
 }

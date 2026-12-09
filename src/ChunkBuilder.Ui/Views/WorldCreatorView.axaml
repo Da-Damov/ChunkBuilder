@@ -68,7 +68,7 @@
                     </StackPanel>
 
                     <StackPanel Spacing="{DynamicResource SpaceSm}">
-                        <TextBlock Classes="field-label" Text="Seed (seed.txt)" />
+                        <TextBlock Classes="field-label" Text="Seed" />
                         <TextBox Text="{Binding Seed, Mode=TwoWay}" PlaceholderText="Оставить прежний" />
                         <TextBlock Classes="sub" Text="Пустое поле — оставить прежний seed;" />
                     </StackPanel>

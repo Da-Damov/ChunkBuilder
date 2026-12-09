@@ -131,25 +131,55 @@
             <Border Classes="card" IsVisible="{Binding HasWorld}">
                 <StackPanel Spacing="{DynamicResource SpaceXs}">
                     <TextBlock Classes="sub" Text="Пресет:" />
-                    <Border Classes="preset-dropdown">
-                        <ComboBox ItemsSource="{Binding PresetPicker.PresetOptions}"
-                                  SelectedItem="{Binding PresetPicker.SelectedPresetOption}"
-                                  IsEditable="True"
-                                  PlaceholderText="Выберите пресет..."
-                                  VerticalContentAlignment="Center"
-                                  HorizontalContentAlignment="Stretch"
-                                  IsEnabled="{Binding PresetPicker.CanEditPreset}" />
-                    </Border>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceSm}">
+                        <Border Classes="preset-dropdown">
+                            <ComboBox ItemsSource="{Binding PresetPicker.PresetOptions}"
+                                      SelectedItem="{Binding PresetPicker.SelectedPresetOption}"
+                                      IsEditable="True"
+                                      PlaceholderText="Выберите пресет..."
+                                      VerticalContentAlignment="Center"
+                                      HorizontalContentAlignment="Stretch"
+                                      IsEnabled="{Binding PresetPicker.CanEditPreset}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PresetPickerItem">
+                                        <TextBlock Text="{Binding DisplayName}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                                <ComboBox.SelectionBoxItemTemplate>
+                                    <DataTemplate x:DataType="vm:PresetPickerItem">
+                                        <TextBlock Text="{Binding DisplayName}" />
+                                    </DataTemplate>
+                                </ComboBox.SelectionBoxItemTemplate>
+                            </ComboBox>
+                        </Border>
+                        <Button Grid.Column="1" Content="…"
+                                Command="{Binding PresetPicker.OpenMenuCommand}"
+                                IsEnabled="{Binding PresetPicker.CanOpenMenu}" />
+                    </Grid>
                     <Button Content="|Сохранить Пресет|"
                             Command="{Binding PresetPicker.SavePresetCommand}"
                             IsEnabled="{Binding PresetPicker.CanEditPreset}" />
+
+                    <!-- Подменю группы выбранного пункта: «Черновики» или готовые пресеты (runtime-группы). -->
+                    <ItemsControl ItemsSource="{Binding PresetPicker.SelectedSubItems}"
+                                  IsVisible="{Binding PresetPicker.HasSelectedSubItems}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Spacing="{DynamicResource SpaceXs}" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PresetPickerSubItem">
+                                <Button Content="{Binding DisplayName}"
+                                        Command="{Binding SelectCommand}"
+                                        HorizontalAlignment="Stretch" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
             </Border>
 
-            <!-- 3) Настройка пресета -->
-            <views:PresetEditorView DataContext="{Binding Editor}" />
-
-            <!-- 4) Диапазон чанков -->
+            <!-- 3) Диапазон чанков -->
             <Border Classes="card">
                 <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <!-- Тумблер: Координаты / Чанки -->
@@ -160,6 +190,9 @@
                     <controls:ChunkRangePicker DataContext="{Binding ChunkRange}" />
                 </StackPanel>
             </Border>
+
+            <!-- 4) Настройка пресета -->
+            <views:PresetEditorView DataContext="{Binding Editor}" />
 
             <!-- 5) Превью -->
             <views:ScriptPreviewView DataContext="{Binding Preview}" />
