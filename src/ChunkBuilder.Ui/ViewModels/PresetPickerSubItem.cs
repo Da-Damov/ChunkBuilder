@@ -1,0 +1,19 @@
+using System;
+using ChunkBuilder.Scripting;
+
+namespace ChunkBuilder.ViewModels;
+
+/// <summary>
+/// Представляет подэлемент в списке пресетов (файл черновика или готовый пресет).
+/// </summary>
+public sealed class PresetPickerSubItem : ViewModelBase
+{
+    public string DisplayName { get; set; } = "";
+    public PresetDraftInfo? DraftInfo { get; set; }
+    public PresetEntry? Entry { get; set; }
+    public string? EntryId => DraftInfo?.Id ?? Entry?.Id;
+
+    // Действия при выборе или открытии папки
+    public Action? OnSelect { get; set; }
+    public Action? OnOpenFolder { get; set; }
+}

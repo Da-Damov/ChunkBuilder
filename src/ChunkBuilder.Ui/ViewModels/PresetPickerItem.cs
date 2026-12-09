@@ -1,0 +1,33 @@
+using System.Collections.ObjectModel;
+using ChunkBuilder.Scripting;
+
+namespace ChunkBuilder.ViewModels;
+
+/// <summary>
+/// Представляет пункт выпадающего списка пресетов.
+/// </summary>
+public sealed class PresetPickerItem : ViewModelBase
+{
+    public string DisplayName { get; set; } = "";
+    public PresetPickerKind Kind { get; set; }
+    public PresetEntry? Entry { get; set; }
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected != value)
+            {
+                _isSelected = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+    private bool _isSelected;
+
+    // Действия при выборе (вызываются из PresetPickerViewModel)
+    public Action? OnSelect { get; set; }
+
+    // Для пунктов с подменю (Черновики, готовые пресеты)
+    public ObservableCollection<PresetPickerSubItem>? SubItems { get; set; }
+}

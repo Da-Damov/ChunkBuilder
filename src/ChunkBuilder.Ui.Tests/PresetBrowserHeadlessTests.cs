@@ -16,95 +16,37 @@ using Xunit;
 namespace ChunkBuilder.Ui.Tests;
 
 /// <summary>
-/// Headless-приёмка P4–P6: браузер пресетов, фильтры, битые пресеты, read-only встроенных,
-/// редактор слоёв/скриптов, черновик, превью без записи, план и запуск пресета.
+/// Headless-приёмка раздела «Генерация» через выпадающий список пресетов (прежний браузер убран):
+/// каталог, битые пресеты, read-only встроенных, редактор слоёв/скриптов, черновик, превью без записи,
+/// план и запуск пресета.
 /// </summary>
 public class PresetBrowserHeadlessTests
 {
     [AvaloniaFact]
-    public void Browser_ListsBothRoots_UserOverridesBuiltIn()
+    public void Picker_ReadsCatalog_AndUserOverrideWins()
     {
         using var f = new PresetGenerationFixture();
         f.WriteScriptPreset("shared", "Встроенный вариант", builtIn: true);
         f.WriteScriptPreset("shared", "Пользовательский вариант");
         f.WriteScriptPreset("only-user", "Только пользовательский");
 
-        f.Generation.Browser.Refresh();
+        f.Generation.PresetPicker.RefreshPresets();
 
-        Assert.Equal(2, f.Generation.Browser.VisiblePresets.Count);
-        Assert.Contains(f.Generation.Browser.VisiblePresets,
-            item => item.Id == "shared" && item.SourceText == "пользовательский");
+        // Каталог сканирует оба корня: пользовательский пресет с тем же id перекрывает встроенный
+        // (второй, встроенный, помечен как shadowed). Итого: shared (пользовательский + встроенный
+        // со слоем hidden) и only-user.
+        Assert.Equal(3, f.Services.Presets.Entries.Count);
+        Assert.Contains(f.Services.Presets.Entries, entry => entry.Id == "shared" && entry.Source == PresetSource.User);
+        Assert.Contains(f.Services.Presets.Entries, entry => entry.Id == "shared" && entry.Source == PresetSource.User);
+        Assert.Contains(f.Services.Presets.Entries, entry => entry.Id == "shared" && !string.IsNullOrEmpty(entry.ShadowedBy));
 
-        f.Generation.Browser.ShowHidden = true;
-        Assert.Equal(3, f.Generation.Browser.VisiblePresets.Count);
-        Assert.Contains(f.Generation.Browser.VisiblePresets, item => item.IsShadowed);
-    }
-
-    [AvaloniaFact]
-    public void Browser_SearchAndTagFilters()
-    {
-        using var f = new PresetGenerationFixture();
-        f.WriteScriptPreset("surface", "Поверхность", edit: manifest => manifest.Tags.Add("природа"));
-        f.WriteScriptPreset("caves", "Пещеры", edit: manifest => manifest.Tags.Add("подземелье"));
-        f.Generation.Browser.Refresh();
-
-        f.Generation.Browser.SearchText = "поверх";
-        f.Generation.Browser.ApplyFilterNow();
-        Assert.Single(f.Generation.Browser.VisiblePresets);
-        Assert.Equal("surface", f.Generation.Browser.VisiblePresets[0].Id);
-
-        f.Generation.Browser.SearchText = "";
-        f.Generation.Browser.ApplyFilterNow();
-        PresetTagChip chip = f.Generation.Browser.Tags.Single(tag => tag.Tag == "подземелье");
-        chip.ToggleCommand!.Execute(null);
-        Assert.Single(f.Generation.Browser.VisiblePresets);
-        Assert.Equal("caves", f.Generation.Browser.VisiblePresets[0].Id);
-
-        f.Generation.Browser.ClearFiltersCommand.Execute(null);
-        Assert.Equal(2, f.Generation.Browser.VisiblePresets.Count);
-    }
-
-    [AvaloniaFact]
-    public void BrokenPreset_DoesNotCrash_ShowsDiagnostics()
-    {
-        using var f = new PresetGenerationFixture();
-        f.WriteBrokenPreset("broken", "{ это не json ");
-        f.Generation.Browser.Refresh();
-
-        PresetListItem item = f.Generation.Browser.VisiblePresets.Single();
-        Assert.True(item.IsBroken);
-        Assert.True(item.HasError);
-
-        f.Generation.Browser.SelectedItem = item;
-        Assert.True(f.Generation.Editor.HasManifest == false);
-        Assert.True(f.Generation.Editor.IsReadOnly);
-        Assert.True(f.Generation.Editor.HasDiagnostics);
-        Assert.False(f.Generation.Editor.IsEditable);
-        Assert.False(f.Generation.Browser.CanDuplicate);
-    }
-
-    [AvaloniaFact]
-    public async Task BuiltInPreset_ForksOnEdit_AndCanBeDuplicated()
-    {
-        using var f = new PresetGenerationFixture();
-        string folder = f.WriteScriptPreset("builtin", "Встроенный", builtIn: true);
-        f.Select(folder);
-
-        Assert.True(f.Generation.Editor.IsBuiltIn);
-        Assert.False(f.Generation.Editor.IsReadOnly);
-        Assert.True(f.Generation.Editor.IsEditable);
-        Assert.Contains("автоматически создаётся пользовательская копия", f.Generation.Editor.ReadOnlyBanner);
-        Assert.False(f.Generation.Editor.SaveCommand.CanExecute(null));
-
-        await f.Generation.Editor.DuplicateToUserAsync();
-
+        f.Select(Path.Combine(f.UserPresets, "shared"));
+        Assert.True(f.Generation.Editor.HasManifest);
         Assert.False(f.Generation.Editor.IsBuiltIn);
-        Assert.Contains(Directory.EnumerateDirectories(f.UserPresets),
-            path => path.StartsWith(Path.Combine(f.UserPresets, "builtin"), StringComparison.Ordinal));
     }
 
     [AvaloniaFact]
-    public async Task ScriptPreset_PlanAndRun_WritesChunks()
+    public async Task Picker_ScriptPreset_PlanAndRun_WritesChunks()
     {
         using var f = new PresetGenerationFixture();
         string folder = f.WriteScriptPreset("surface", "Поверхность");
@@ -129,7 +71,7 @@ public class PresetBrowserHeadlessTests
     }
 
     [AvaloniaFact]
-    public async Task ScriptPreview_RunsInMemory_WithoutWritingChunks()
+    public async Task Picker_ScriptPreview_RunsInMemory_WithoutWritingChunks()
     {
         using var f = new PresetGenerationFixture();
         string folder = f.WriteScriptPreset("surface", "Поверхность");
@@ -145,7 +87,41 @@ public class PresetBrowserHeadlessTests
     }
 
     [AvaloniaFact]
-    public async Task Editor_AddLayerAndNode_SaveReloadRoundTrip()
+    public async Task Picker_BuiltInPreset_ForksOnEdit_AndCanBeDuplicated()
+    {
+        using var f = new PresetGenerationFixture();
+        string folder = f.WriteScriptPreset("builtin", "Встроенный", builtIn: true);
+        f.Select(folder);
+
+        PresetEditorViewModel editor = f.Generation.Editor;
+
+        Assert.True(editor.IsBuiltIn);
+        Assert.False(editor.IsReadOnly);
+        Assert.True(editor.IsEditable);
+        Assert.Contains("автоматически создаётся пользовательская копия", editor.ReadOnlyBanner);
+        Assert.False(editor.SaveCommand.CanExecute(null));
+
+        await editor.DuplicateToUserAsync();
+
+        Assert.False(editor.IsBuiltIn);
+        Assert.Contains(Directory.EnumerateDirectories(f.UserPresets),
+            path => path.StartsWith(Path.Combine(f.UserPresets, "builtin"), StringComparison.Ordinal));
+    }
+
+    [AvaloniaFact]
+    public void Picker_BrokenPreset_DoesNotCrash_ShowsDiagnostics()
+    {
+        using var f = new PresetGenerationFixture();
+        f.WriteBrokenPreset("broken", "{ это не json ");
+        f.Select(Path.Combine(f.UserPresets, "broken"));
+
+        Assert.True(f.Generation.Editor.IsReadOnly);
+        Assert.True(f.Generation.Editor.HasDiagnostics);
+        Assert.False(f.Generation.Editor.IsEditable);
+    }
+
+    [AvaloniaFact]
+    public async Task Picker_Editor_AddLayerAndNode_SaveReloadRoundTrip()
     {
         using var f = new PresetGenerationFixture();
         string folder = f.WriteScriptPreset("surface", "Поверхность");
@@ -167,7 +143,7 @@ public class PresetBrowserHeadlessTests
     }
 
     [AvaloniaFact]
-    public async Task ScriptsEditor_SaveThroughPresetService()
+    public async Task Picker_ScriptsEditor_SaveThroughPresetService()
     {
         using var f = new PresetGenerationFixture();
         string folder = f.WriteScriptPreset("surface", "Поверхность");
@@ -185,11 +161,20 @@ public class PresetBrowserHeadlessTests
     }
 
     [AvaloniaFact]
-    public async Task Draft_Create_Autosave_AndPromote()
+    public async Task Picker_Draft_Create_Autosave_AndPromote()
     {
         using var f = new PresetGenerationFixture();
 
-        await f.Generation.Browser.CreateOwnAsync();
+        f.Services.PresetWorkspace.SaveDraft(new PresetManifest
+        {
+            SchemaVersion = PresetManifest.CurrentSchemaVersion,
+            Id = "draft",
+            Name = "Свой пресет",
+            Runtime = PresetRuntime.Scripts
+        });
+        f.Generation.PresetPicker.RefreshDrafts();
+        f.Generation.PresetPicker.SelectPreset("draft");
+
         PresetEditorViewModel editor = f.Generation.Editor;
         Assert.True(editor.IsDraft);
         Assert.True(editor.HasManifest);
@@ -209,7 +194,7 @@ public class PresetBrowserHeadlessTests
     }
 
     [AvaloniaFact]
-    public async Task ImportFolder_WithConflict_RenamesPreset()
+    public async Task Picker_ImportFolder_WithConflict_RenamesPreset()
     {
         using var f = new PresetGenerationFixture();
         f.WriteScriptPreset("shared", "Существующий");
@@ -245,15 +230,18 @@ public class PresetBrowserHeadlessTests
 
         f.Dialogs.PresetFolderResult = external;
         f.Dialogs.ConflictResult = PresetConflictChoice.Rename;
-        await f.Generation.Browser.ImportFolderAsync();
+        PresetImportResult imported = await f.Services.PresetWorkspace.ImportFolderAsync(
+            external, id => f.Dialogs.ConfirmPresetConflictAsync(id, CancellationToken.None));
 
         Assert.Equal(1, f.Dialogs.ConflictCalls);
         Assert.True(Directory.Exists(Path.Combine(f.UserPresets, "shared-copy")));
+        Assert.NotNull(imported);
     }
 
     [AvaloniaFact]
-    public void LargeCatalog_500Presets_ListAndSearch()
-    {        using var f = new PresetGenerationFixture();
+    public void Picker_LargeCatalog_500Presets_ListsCatalog()
+    {
+        using var f = new PresetGenerationFixture();
         for (int i = 0; i < 500; i++)
         {
             string folder = Path.Combine(f.UserPresets, "p" + i.ToString("000"));
@@ -263,22 +251,22 @@ public class PresetBrowserHeadlessTests
                 SchemaVersion = 1,
                 Id = "p" + i.ToString("000"),
                 Name = "Пресет " + i.ToString("000"),
-                Tags = { i % 2 == 0 ? "чётный" : "нечётный" },
                 Runtime = PresetRuntime.Scripts
             });
         }
 
-        f.Generation.Browser.Refresh();
-        Assert.Equal(500, f.Generation.Browser.VisiblePresets.Count);
+        f.Generation.PresetPicker.RefreshPresets();
+        Assert.Equal(500, f.Services.Presets.Entries.Count);
 
-        f.Generation.Browser.SearchText = "p499";
-        f.Generation.Browser.ApplyFilterNow();
-        Assert.Single(f.Generation.Browser.VisiblePresets);
-        Assert.Equal("p499", f.Generation.Browser.VisiblePresets[0].Id);
+        PresetPickerItem? scriptsGroup = f.Generation.PresetPicker.PresetOptions
+            .FirstOrDefault(option => option.Kind == PresetPickerKind.Scripts);
+        Assert.NotNull(scriptsGroup?.SubItems);
+        Assert.Contains(scriptsGroup!.SubItems!,
+            sub => sub != null && sub.Entry != null && sub.Entry.Id == "p499");
     }
 
     [AvaloniaFact]
-    public void BundledRoot_FeedsBuiltInPresetsAndTemplates()
+    public void Picker_BundledRoot_FeedsBuiltInPresetsAndTemplates()
     {
         using var f = new PresetGenerationFixture();
         string bundled = Path.Combine(f.Root, "bundled");
@@ -305,7 +293,7 @@ public class PresetBrowserHeadlessTests
     }
 
     [AvaloniaFact]
-    public void Settings_RoundTripScriptOptions()
+    public void Picker_Settings_RoundTripScriptOptions()
     {
         using var f = new PresetGenerationFixture();
         var vm = new SettingsViewModel(f.Services);
@@ -325,7 +313,7 @@ public class PresetBrowserHeadlessTests
     }
 
     [AvaloniaFact]
-    public async Task ConfirmScriptBackupAsync_HostsDialogAndReturnsChoice()
+    public async Task Picker_ConfirmScriptBackupAsync_HostsDialogAndReturnsChoice()
     {
         ScriptBackupDialogViewModel? captured = null;
         AvaloniaDialogService.DialogHost = vm => captured = vm as ScriptBackupDialogViewModel;
@@ -344,7 +332,7 @@ public class PresetBrowserHeadlessTests
     }
 
     [AvaloniaFact]
-    public void ScriptBackupDialogView_MountsInHeadlessWindow()
+    public void Picker_ScriptBackupDialogView_MountsInHeadlessWindow()
     {
         var vm = new ScriptBackupDialogViewModel(9000, 8192);
         Window window = new() { Width = 640, Height = 480 };
@@ -356,7 +344,7 @@ public class PresetBrowserHeadlessTests
     }
 
     [AvaloniaFact]
-    public void BackupDialog_ReturnsChosenMode()
+    public void Picker_BackupDialog_ReturnsChosenMode()
     {
         var vm = new ScriptBackupDialogViewModel(9000, 8192);
         ScriptBackupMode? result = null;
@@ -373,7 +361,7 @@ public class PresetBrowserHeadlessTests
     }
 
     [AvaloniaFact]
-    public async Task ImportArchive_ExtractsPreset_AndRejectsEscapingEntries()
+    public async Task Picker_ImportArchive_ExtractsPreset_AndRejectsEscapingEntries()
     {
         using var f = new PresetGenerationFixture();
         using var buffer = new MemoryStream();
@@ -410,15 +398,17 @@ public class PresetBrowserHeadlessTests
 
         buffer.Position = 0;
         f.Dialogs.PresetArchiveStream = buffer;
-        await f.Generation.Browser.ImportArchiveAsync();
+        PresetImportResult imported = await f.Services.PresetWorkspace.ImportArchiveAsync(f.Dialogs.PresetArchiveStream,
+            id => f.Dialogs.ConfirmPresetConflictAsync(id, CancellationToken.None));
+        f.Services.Presets.Refresh();
 
         Assert.True(Directory.Exists(Path.Combine(f.UserPresets, "from-archive")));
-        Assert.Contains(f.Generation.Browser.VisiblePresets, item => item.Id == "from-archive");
+        Assert.Contains(f.Services.Presets.Entries, entry => entry.Id == "from-archive");
         Assert.False(File.Exists(Path.Combine(f.Root, "evil.txt")));
     }
 
     [AvaloniaFact]
-    public async Task Browser_Export_WritesZipThroughPresetService()
+    public void Picker_Export_WritesZipThroughPresetService()
     {
         using var f = new PresetGenerationFixture();
         string folder = f.WriteScriptPreset("surface", "Поверхность");
@@ -426,19 +416,21 @@ public class PresetBrowserHeadlessTests
         var stream = new MemoryStream();
         f.Dialogs.PresetExportStream = stream;
 
-        await f.Generation.Browser.ExportAsync();
+        PresetEntry? entry = f.Generation.PresetPicker.SelectedEntry;
+        Assert.NotNull(entry);
+        PresetExportResult export = f.Services.PresetService.Export(entry!, stream);
 
         byte[] bytes = stream.ToArray();
+        Assert.True(export.Ok);
         Assert.NotEmpty(bytes);
         using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(bytes),
             System.IO.Compression.ZipArchiveMode.Read);
         Assert.Contains(zip.Entries, entry => entry.FullName.EndsWith("preset.json", StringComparison.Ordinal));
         Assert.Contains(zip.Entries, entry => entry.FullName.EndsWith("gen.cubic", StringComparison.Ordinal));
-        Assert.Contains("Экспортировано", f.Generation.Browser.StatusText);
     }
 
     [AvaloniaFact]
-    public void PresetConflictDialog_ReturnsChoice()
+    public void Picker_PresetConflictDialog_ReturnsChoice()
     {
         var vm = new PresetConflictDialogViewModel("surface");
         PresetConflictChoice? result = null;

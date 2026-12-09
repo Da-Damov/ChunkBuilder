@@ -94,6 +94,13 @@ public static class PresetValidator
                             "terrain-узел требует блок terrain.");
                 }
 
+                if (manifest.Layers.Any(layer => !layer.Enabled
+                                                 && layer.Nodes.Any(node => node.Kind == PresetNodeKind.Terrain)))
+                {
+                    Add(PresetDiagnosticCodes.TerrainNodeInvalid,
+                        "Terrain-узел находится в выключенном слое: запуск невозможен.");
+                }
+
                 if (hasTerrainFallback)
                 {
                     TerrainPresetSettings? nodeSettings = terrainNodes[0].Terrain;

@@ -32,7 +32,6 @@ public sealed class PresetGenerationFixture : IDisposable
         Generation = new GenerationViewModel(Home, Services, Dialogs);
         Generation.Preview.AutoPreview = false;
         Generation.Preview.PreviewDelayMs = 1;
-        Generation.Browser.SearchDelayMs = 1;
 
         World = Path.Combine(Root, "world");
         Directory.CreateDirectory(World);
@@ -152,8 +151,9 @@ public sealed class PresetGenerationFixture : IDisposable
 
     public void Select(string folder)
     {
-        Generation.Browser.Refresh();
-        Generation.Browser.SelectPreset(folder);
+        Generation.PresetPicker.RefreshPresets();
+        Generation.PresetPicker.RefreshDrafts();
+        Generation.PresetPicker.SelectPreset(folder);
     }
 
     public void Dispose()

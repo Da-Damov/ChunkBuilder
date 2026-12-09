@@ -11,7 +11,7 @@
     <ScrollViewer Classes="page">
         <StackPanel MaxWidth="1180" HorizontalAlignment="Stretch" Spacing="0">
 
-            <!-- Мир -->
+            <!-- 1) Мир -->
             <Border Classes="card">
                 <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Мир" IsVisible="{Binding HasWorld}" />
@@ -40,7 +40,30 @@
                                 HorizontalAlignment="Center" Command="{Binding OpenWorldPickerCommand}" />
                     </StackPanel>
 
-                    <!-- Новый мир: при включении генерируется отдельная папка с настроенными мета-файлами. -->
+                    <!-- Параметры нового мира выстрощены вертикально: Имя мира, Сид + Случайно, Версия -->
+                    <StackPanel Spacing="{DynamicResource SpaceSm}" IsVisible="{Binding GenerateNewWorld}">
+                        <StackPanel Spacing="{DynamicResource SpaceSm}" MinWidth="180">
+                            <TextBlock Classes="field-label" Text="Имя мира" />
+                            <TextBox Text="{Binding NewWorldName, Mode=TwoWay}"
+                                     PlaceholderText="Новый мир" />
+                        </StackPanel>
+                        <StackPanel Spacing="{DynamicResource SpaceSm}" MinWidth="160">
+                            <TextBlock Classes="field-label" Text="Сид" />
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceSm}">
+                                <TextBox Grid.Column="0" Classes="mono"
+                                         Text="{Binding NewWorldSeed, Mode=TwoWay}"
+                                         PlaceholderText="12345" />
+                                <Button Grid.Column="1" Classes="ghost" Content="Случайно"
+                                        Command="{Binding RandomizeNewWorldSeedCommand}" />
+                            </Grid>
+                        </StackPanel>
+                        <StackPanel Spacing="{DynamicResource SpaceSm}" MinWidth="140">
+                            <TextBlock Classes="field-label" Text="Версия" />
+                            <TextBox Classes="mono" Text="{Binding NewWorldVersion, Mode=TwoWay}"
+                                     PlaceholderText="2" />
+                        </StackPanel>
+                    </StackPanel>
+
                     <CheckBox Content="Сгенерировать новый мир"
                               IsChecked="{Binding GenerateNewWorld, Mode=TwoWay}"
                               IsVisible="{Binding HasWorld}" />
@@ -53,33 +76,12 @@
                                 <TextBlock Classes="mono" TextWrapping="Wrap" Text="{Binding NewWorldPathHint}" />
                             </StackPanel>
                         </Border>
+                    </StackPanel>
 
-                        <WrapPanel Orientation="Horizontal"
-                                   ItemSpacing="{DynamicResource SpaceMd}"
-                                   LineSpacing="{DynamicResource SpaceMd}">
-                            <StackPanel Spacing="{DynamicResource SpaceSm}" MinWidth="180">
-                                <TextBlock Classes="field-label" Text="Имя мира" />
-                                <TextBox Text="{Binding NewWorldName, Mode=TwoWay}"
-                                         PlaceholderText="Новый мир" />
-                            </StackPanel>
-                            <StackPanel Spacing="{DynamicResource SpaceSm}" MinWidth="160">
-                                <TextBlock Classes="field-label" Text="Сид (seed.txt)" />
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceSm}">
-                                    <TextBox Grid.Column="0" Classes="mono"
-                                             Text="{Binding NewWorldSeed, Mode=TwoWay}"
-                                             PlaceholderText="12345" />
-                                    <Button Grid.Column="1" Classes="ghost" Content="Случайно"
-                                            Command="{Binding RandomizeNewWorldSeedCommand}" />
-                                </Grid>
-                            </StackPanel>
-                            <StackPanel Spacing="{DynamicResource SpaceSm}" MinWidth="140">
-                                <TextBlock Classes="field-label" Text="Версия (version)" />
-                                <TextBox Classes="mono" Text="{Binding NewWorldVersion, Mode=TwoWay}"
-                                         PlaceholderText="2" />
-                            </StackPanel>
-                        </WrapPanel>
-
-                        <StackPanel Spacing="{DynamicResource SpaceSm}">
+                    <WrapPanel Orientation="Horizontal"
+                               ItemSpacing="{DynamicResource SpaceMd}"
+                               LineSpacing="{DynamicResource SpaceMd}">
+                        <StackPanel Spacing="{DynamicResource SpaceSm}" MinWidth="180">
                             <TextBlock Classes="field-label" Text="Режим игры (mode)" />
                             <Border Classes="segwrap">
                                 <UniformGrid Rows="2" Columns="2">
@@ -102,9 +104,8 @@
                                 </UniformGrid>
                             </Border>
                         </StackPanel>
-
-                        <StackPanel Spacing="{DynamicResource SpaceSm}">
-                            <TextBlock Classes="field-label" Text="Спавн (X, Z, Y) — как на счётчике FPS" />
+                        <StackPanel Spacing="{DynamicResource SpaceSm}" MinWidth="100">
+                            <TextBlock Classes="field-label" Text="Спавн (X, Z, Y)" />
                             <WrapPanel Orientation="Horizontal"
                                        ItemSpacing="{DynamicResource SpaceMd}"
                                        LineSpacing="{DynamicResource SpaceSm}">
@@ -122,33 +123,51 @@
                                 </StackPanel>
                             </WrapPanel>
                         </StackPanel>
-                    </StackPanel>
+                    </WrapPanel>
                 </StackPanel>
             </Border>
 
-            <!-- Пресет: браузер -->
-            <views:PresetBrowserView DataContext="{Binding Browser}" />
+            <!-- 2) Выпадающий список пресетов на всю ширину внизу пункта "Мир" -->
+            <Border Classes="card" IsVisible="{Binding HasWorld}">
+                <StackPanel Spacing="{DynamicResource SpaceXs}">
+                    <TextBlock Classes="sub" Text="Пресет:" />
+                    <Border Classes="preset-dropdown">
+                        <ComboBox ItemsSource="{Binding PresetPicker.PresetOptions}"
+                                  SelectedItem="{Binding PresetPicker.SelectedPresetOption}"
+                                  IsEditable="True"
+                                  PlaceholderText="Выберите пресет..."
+                                  VerticalContentAlignment="Center"
+                                  HorizontalContentAlignment="Stretch"
+                                  IsEnabled="{Binding PresetPicker.CanEditPreset}" />
+                    </Border>
+                    <Button Content="|Сохранить Пресет|"
+                            Command="{Binding PresetPicker.SavePresetCommand}"
+                            IsEnabled="{Binding PresetPicker.CanEditPreset}" />
+                </StackPanel>
+            </Border>
 
-            <!-- Настройка пресета -->
+            <!-- 3) Настройка пресета -->
             <views:PresetEditorView DataContext="{Binding Editor}" />
 
-            <!-- Диапазон чанков -->
+            <!-- 4) Диапазон чанков -->
             <Border Classes="card">
                 <StackPanel Spacing="{DynamicResource SpaceMd}">
-                    <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                        <TextBlock Grid.Column="0" Classes="h2" Text="Диапазон чанков" VerticalAlignment="Center" />
-                        <Border Grid.Column="1" Classes="badge mono">
-                            <TextBlock Text="{Binding ChunkCountText}" />
-                        </Border>
-                    </Grid>
-                    <controls:ChunkRangePicker />
+                    <!-- Тумблер: Координаты / Чанки -->
+                    <ToggleButton Content="Координаты" IsChecked="{Binding ChunkRange.ChunkMode, Mode=TwoWay}"
+                                  Classes="chunk-range-toggle"/>
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               Text="Порядок полей HUD: X, Z, Y (второе — глубина, третье — высота). Пустое поле «До» = один чанк. Правка выполняется только целыми чанками 32×32×32."/>
+                    <controls:ChunkRangePicker DataContext="{Binding ChunkRange}" />
                 </StackPanel>
             </Border>
 
-            <!-- Превью -->
+            <!-- 5) Превью -->
             <views:ScriptPreviewView DataContext="{Binding Preview}" />
 
-            <!-- План -->
+            <!-- 6) Диагностика -->
+            <views:PresetDiagnosticsView DataContext="{Binding Editor}" />
+
+            <!-- 7) План -->
             <Border Classes="card">
                 <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="План" />
@@ -165,16 +184,12 @@
                 </StackPanel>
             </Border>
 
-            <!-- Диагностика: под планом -->
-            <views:PresetDiagnosticsView DataContext="{Binding Editor}" />
-
-            <!-- Запуск -->
+            <!-- 8) Запуск -->
             <Border Classes="card">
                 <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Запуск" />
                     <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding RunSummary}" />
 
-                    <!-- Та же настройка, что в редакторе пресета: видна перед запуском. -->
                     <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Существующие чанки в диапазоне:" />
                         <Border Classes="segwrap">

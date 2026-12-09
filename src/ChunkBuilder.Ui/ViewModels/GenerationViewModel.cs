@@ -52,7 +52,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
 
         Editor = new PresetEditorViewModel(services, dialogs);
         Preview = new ScriptPreviewViewModel(BuildPreviewRequest, services.UiPreferences);
-        Browser = new PresetBrowserViewModel(services, dialogs);
+        PresetPicker = new PresetPickerViewModel(services, dialogs);
+        ChunkRange = new ChunkRangeViewModel();
 
         BuildPlanCommand = new AsyncRelayCommand(BuildPlanAsync, () => CanBuildPlan);
         ExactPlanCommand = new AsyncRelayCommand(ExactPlanAsync, () => CanBuildPlan);
@@ -88,15 +89,15 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         newWorldSeed = RandomSeedText();
         newWorldMode = RandomWorldMode();
 
-        Browser.SelectionChanged += OnPresetSelected;
-        Browser.OpenFolderRequested += path => OpenFolderRequested?.Invoke(path);
+        PresetPicker.SelectionChanged += OnPresetSelected;
+        PresetPicker.OpenFolderRequested += path => OpenFolderRequested?.Invoke(path);
         Editor.ManifestChanged += OnEditorChanged;
-        Editor.DraftSaved += _ => Browser.RefreshDraft();
+        Editor.DraftSaved += _ => PresetPicker.RefreshDrafts();
         Editor.PresetListChanged += folder =>
         {
-            Browser.Refresh();
+            PresetPicker.RefreshPresets();
             if (folder != null)
-                Browser.SelectPreset(folder);
+                PresetPicker.SelectPreset(folder);
             UpdateRunSummary();
         };
         home.PropertyChanged += OnHomePropertyChanged;
@@ -106,16 +107,19 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             OnPropertyChanged(nameof(ThreadsText));
         };
 
-        if (Browser.SelectedEntry != null)
-            Editor.Load(Browser.SelectedEntry);
+        if (PresetPicker.SelectedEntry != null)
+            Editor.Load(PresetPicker.SelectedEntry);
         UpdateRunSummary();
     }
 
     // ---------------------------------------------------------------- подразделы
 
-    public PresetBrowserViewModel Browser { get; }
+    public PresetPickerViewModel PresetPicker { get; }
     public PresetEditorViewModel Editor { get; }
     public ScriptPreviewViewModel Preview { get; }
+
+    // Диапазон чанков для раздела «Генерация»: сохраняется между сменой разделов.
+    public ChunkRangeViewModel ChunkRange { get; }
 
     /// <summary>Пользователь закончил операцию: оболочка обновляет контейнеры и списки.</summary>
     public event Action? OperationCompleted;
@@ -383,7 +387,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     /// <summary>Перечитывает каталог пресетов: после операции или смены мира.</summary>
     public void Refresh()
     {
-        Browser.Refresh();
+        PresetPicker.Refresh();
         UpdateRunSummary();
     }
 
