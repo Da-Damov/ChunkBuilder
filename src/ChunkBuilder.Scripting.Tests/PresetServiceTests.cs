@@ -163,7 +163,8 @@ public class PresetServiceTests
 
         PresetSaveResult saved = fixture.Service.SaveDraft(NewManifest("draft", "Черновик"));
 
-        Assert.True(File.Exists(Path.Combine(fixture.Paths.DraftDir, PresetJson.FileName)));
+        // Drafts live in their own folder (.draft/<id>/preset.json), preset-format.md §11.
+        Assert.True(File.Exists(Path.Combine(fixture.Service.DraftPath("draft"), PresetJson.FileName)));
         PresetLoadResult? draft = fixture.Service.LoadDraft();
         Assert.Equal("draft", draft!.Manifest!.Id);
         Assert.Equal("Черновик", draft.Manifest.Name);
@@ -293,8 +294,9 @@ public class PresetServiceTests
         using var fixture = new PresetFixture();
         var manifest = NewManifest("draft", "Черновик");
         fixture.Service.SaveDraft(manifest);
-        Directory.CreateDirectory(Path.Combine(fixture.Service.DraftFolder, "scripts"));
-        File.WriteAllText(Path.Combine(fixture.Service.DraftFolder, "scripts", "x.cubic"),
+        string draftFolder = fixture.Service.DraftPath("draft");
+        Directory.CreateDirectory(Path.Combine(draftFolder, "scripts"));
+        File.WriteAllText(Path.Combine(draftFolder, "scripts", "x.cubic"),
             PresetTestData.GeneratorScript);
 
         PresetEntry? promoted = fixture.Service.PromoteDraft(manifest, "promoted", "Итог", false,
@@ -304,7 +306,7 @@ public class PresetServiceTests
         Assert.DoesNotContain(diagnostics, d => d.Severity == PresetSeverity.Error);
         Assert.Equal("promoted", promoted!.Id);
         Assert.Equal("Итог", promoted.Name);
-        Assert.False(Directory.Exists(fixture.Service.DraftFolder));
+        Assert.False(Directory.Exists(draftFolder));
         Assert.True(File.Exists(Path.Combine(promoted.FolderPath, "scripts", "x.cubic")));
     }
 

@@ -184,12 +184,29 @@ public static class GenerateOperation
         return plan;
     }
 
-    /// <summary>0 = auto: min(4, max(1, ProcessorCount - 1)); explicit values are clamped 1..8.</summary>
+    /// <summary>Upper bound of worker threads on Android (all "Авто" values are capped there).</summary>
+    public const int AndroidMaxThreads = 4;
+
+    /// <summary>
+    /// "Все" = all available cores; on Android at most <see cref="AndroidMaxThreads"/>.
+    /// The settings UI and the CLI use the same bound.
+    /// </summary>
+    public static int MaxThreads
+    {
+        get
+        {
+            int cpu = Math.Max(1, Environment.ProcessorCount);
+            return OperatingSystem.IsAndroid() ? Math.Min(cpu, AndroidMaxThreads) : cpu;
+        }
+    }
+
+    /// <summary>0 (or less) = "Все" = <see cref="MaxThreads"/>; explicit values are clamped 1..MaxThreads.</summary>
     public static int ResolveThreads(int threads)
     {
-        if (threads > 0)
-            return Math.Clamp(threads, 1, 8);
-        return Math.Min(4, Math.Max(1, Environment.ProcessorCount - 1));
+        int max = MaxThreads;
+        if (threads <= 0)
+            return max;
+        return Math.Clamp(threads, 1, max);
     }
 
     /// <summary>

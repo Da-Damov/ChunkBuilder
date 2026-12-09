@@ -56,35 +56,90 @@ public static class PresetValidator
 
         if (manifest.DefaultLight is < 0 or > 15)
             Add(PresetDiagnosticCodes.FieldInvalid, "defaultLight должен быть 0..15.");
-        // The 0..999999 range belongs to the old terrain UI only; script seeds are any int.
-        if (manifest.Runtime == PresetRuntime.Terrain && manifest.Terrain is { } terrain
-            && (terrain.Seed is < 0 or > 999999))
-            Add(PresetDiagnosticCodes.FieldInvalid, "terrain.seed должен быть 0..999999.");
 
-        // ------------------------------------------------------------ runtime
+        // ------------------------------------------------------------ runtime and terrain
+        var terrainNodes = manifest.Layers
+            .SelectMany(layer => layer.Nodes)
+            .Where(node => node.Kind == PresetNodeKind.Terrain)
+            .ToList();
+        bool hasTerrainNode = terrainNodes.Count > 0;
+        bool hasTerrainFallback = manifest.Terrain != null;
         bool hasLayers = manifest.Layers.Count > 0;
-        bool hasTerrain = manifest.Terrain != null;
-        if (hasLayers && hasTerrain)
+
+        if (manifest.Runtime == PresetRuntime.Terrain)
         {
-            Add(PresetDiagnosticCodes.RuntimeMixed,
-                "Нельзя одновременно задавать layers и terrain: гибридные пресеты не поддерживаются.");
+            if (hasTerrainNode)
+            {
+                if (terrainNodes.Count != 1)
+                    Add(PresetDiagnosticCodes.TerrainNodeInvalid,
+                        "В terrain-пресете должен быть ровно один terrain-узел.");
+                if (manifest.Layers.Count(layer => layer.Enabled) != 1)
+                    Add(PresetDiagnosticCodes.TerrainNodeInvalid,
+                        "В terrain-пресете должен быть ровно один включённый слой.");
+                if (manifest.Layers.Any(layer => layer.Nodes.Any(node => node.Kind != PresetNodeKind.Terrain))
+                    || manifest.Layers.Any(layer => layer.Builds.Count > 0 || layer.DisabledBuilds.Count > 0)
+                    || manifest.BuildPool.Count > 0)
+                {
+                    Add(PresetDiagnosticCodes.TerrainNodeInvalid,
+                        "Terrain-пресет не может содержать скрипты, постройки и пулы построек.");
+                }
+
+                foreach (PresetNode node in terrainNodes)
+                {
+                    if (!node.Enabled)
+                        Add(PresetDiagnosticCodes.TerrainNodeInvalid,
+                            "Выключенный terrain-узел делает пресет невалидным для запуска.");
+                    if (node.Terrain == null)
+                        Add(PresetDiagnosticCodes.FieldInvalid,
+                            "terrain-узел требует блок terrain.");
+                }
+
+                if (hasTerrainFallback)
+                {
+                    TerrainPresetSettings? nodeSettings = terrainNodes[0].Terrain;
+                    if (nodeSettings != null && nodeSettings.Matches(manifest.Terrain))
+                    {
+                        Add(PresetDiagnosticCodes.TerrainDuplicate,
+                            "Есть и terrain-узел, и блок terrain с теми же значениями: главнее узел.",
+                            severity: PresetSeverity.Warning);
+                    }
+                    else
+                    {
+                        Add(PresetDiagnosticCodes.TerrainDuplicate,
+                            "Terrain-узел и блок terrain расходятся: значения узла главнее.");
+                    }
+                }
+            }
+            else if (hasTerrainFallback)
+            {
+                if (hasLayers)
+                    Add(PresetDiagnosticCodes.RuntimeMixed,
+                        "Нельзя одновременно задавать layers и terrain: гибридные пресеты не поддерживаются.");
+            }
+            else
+            {
+                Add(PresetDiagnosticCodes.TerrainMissing,
+                    "runtime=terrain требует terrain-узел или блок terrain.");
+            }
         }
-        else if (manifest.Runtime == PresetRuntime.Terrain)
+        else
         {
-            if (hasLayers)
-                Add(PresetDiagnosticCodes.RuntimeMixed, "runtime=terrain не использует layers.");
-            if (!hasTerrain)
-                Add(PresetDiagnosticCodes.FieldInvalid, "runtime=terrain требует блок terrain.");
-        }
-        else if (hasTerrain)
-        {
-            Add(PresetDiagnosticCodes.RuntimeMixed, "runtime=scripts не использует terrain.");
+            if (hasTerrainFallback)
+                Add(PresetDiagnosticCodes.RuntimeMixed, "runtime=scripts не использует terrain.");
+            if (hasTerrainNode)
+                Add(PresetDiagnosticCodes.TerrainNodeInvalid,
+                    "Terrain-узел допустим только при runtime=terrain.");
         }
 
-        if (manifest.Terrain != null)
+        TerrainPresetSettings? terrainSettings = manifest.Runtime == PresetRuntime.Terrain
+            ? (terrainNodes.FirstOrDefault(node => node.Terrain != null)?.Terrain ?? manifest.Terrain)
+            : manifest.Terrain;
+        if (terrainSettings != null)
         {
-            GenerationRequest request = manifest.Terrain.ToRequest(
-                new ChunkSpan(0, 0, 0, 0, 0, 0), manifest.Terrain.Seed, manifest.Terrain.SunLevel);
+            if (manifest.Runtime == PresetRuntime.Terrain && terrainSettings.Seed is < 0 or > 999999)
+                Add(PresetDiagnosticCodes.FieldInvalid, "terrain.seed должен быть 0..999999.");
+            GenerationRequest request = terrainSettings.ToRequest(
+                new ChunkSpan(0, 0, 0, 0, 0, 0), terrainSettings.Seed, terrainSettings.SunLevel);
             var errors = new List<string>();
             var warnings = new List<string>();
             request.Validate(errors, warnings);
@@ -137,6 +192,13 @@ public static class PresetValidator
 
             foreach (string build in layer.Builds)
                 CheckFile(build, ".bsbuild", "layer " + layerId + ": builds");
+            foreach (string build in layer.DisabledBuilds)
+            {
+                if (!layer.Builds.Contains(build, StringComparer.Ordinal))
+                    Add(PresetDiagnosticCodes.FieldInvalid,
+                        "disabledBuilds: путь не из builds слоя " + layerId + ": " + build,
+                        severity: PresetSeverity.Warning);
+            }
 
             var nodeIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (PresetNode node in layer.Nodes)
@@ -163,8 +225,11 @@ public static class PresetValidator
                     if (node.Placement != null)
                         Add(PresetDiagnosticCodes.FieldInvalid,
                             "Узел script не может иметь placement (слой " + layerId + ", узел " + nodeId + ").");
+                    if (node.Terrain != null)
+                        Add(PresetDiagnosticCodes.FieldInvalid,
+                            "Узел script не может иметь terrain (слой " + layerId + ", узел " + nodeId + ").");
                 }
-                else
+                else if (node.Kind == PresetNodeKind.Build)
                 {
                     if (string.IsNullOrWhiteSpace(node.Build))
                         Add(PresetDiagnosticCodes.FieldInvalid,
@@ -175,7 +240,20 @@ public static class PresetValidator
                     if (node.Script != null || node.Generator != null)
                         Add(PresetDiagnosticCodes.FieldInvalid,
                             "Узел build не может иметь script/generator (слой " + layerId + ", узел " + nodeId + ").");
+                    if (node.Terrain != null)
+                        Add(PresetDiagnosticCodes.FieldInvalid,
+                            "Узел build не может иметь terrain (слой " + layerId + ", узел " + nodeId + ").");
                     ValidatePlacement(node.Placement ?? new BuildPlacement(), layerId, nodeId, Add);
+                }
+                else
+                {
+                    if (node.Script != null || node.Generator != null || node.Build != null
+                        || node.Placement != null)
+                    {
+                        Add(PresetDiagnosticCodes.FieldInvalid,
+                            "Узел terrain не может иметь script/generator/build/placement (слой "
+                            + layerId + ", узел " + nodeId + ").");
+                    }
                 }
             }
         }
@@ -194,7 +272,8 @@ public static class PresetValidator
 
         // ------------------------------------------------------------ runnable content
         if (manifest.Runtime == PresetRuntime.Scripts
-            && !manifest.Layers.Any(l => l.Enabled && l.Nodes.Count > 0))
+            && !manifest.Layers.Any(layer => layer.Enabled
+                                             && layer.Nodes.Any(node => node.Enabled)))
         {
             Add(PresetDiagnosticCodes.Empty,
                 "Нет включённых слоёв с узлами: запуск недоступен.", severity: PresetSeverity.Warning);

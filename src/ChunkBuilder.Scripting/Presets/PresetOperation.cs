@@ -19,7 +19,7 @@ public sealed class PresetRunOptions
     /// <summary>Soft chunk limit of the terrain path (null = all chunks of the span).</summary>
     public long? Limit { get; init; }
 
-    /// <summary>Worker threads; 0 = auto, 1 = sequential (P7).</summary>
+    /// <summary>Worker threads; 0 = «Все» = all cores (Android ≤ 4), explicit 1..CPU.</summary>
     public int Threads { get; init; }
 
     public bool OverwriteExisting { get; init; }
@@ -72,14 +72,33 @@ public sealed class PresetPlan
 /// </summary>
 public static class PresetOperation
 {
+    /// <summary>
+    /// Terrain settings of a preset: the terrain node of an enabled layer first, then the legacy
+    /// <see cref="PresetManifest.Terrain"/> fallback; null when the preset has neither.
+    /// </summary>
+    public static TerrainPresetSettings? ResolveTerrain(PresetManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        foreach (PresetLayer layer in manifest.Layers)
+        {
+            if (!layer.Enabled)
+                continue;
+            foreach (PresetNode node in layer.Nodes)
+            {
+                if (node.Kind == PresetNodeKind.Terrain && node.Enabled && node.Terrain != null)
+                    return node.Terrain;
+            }
+        }
+
+        return manifest.Terrain;
+    }
+
     /// <summary>Seed actually used by a run: explicit override, terrain.seed or manifest.seed.</summary>
     public static int EffectiveSeed(PresetManifest manifest, int? seed)
     {
         if (seed != null)
             return seed.Value;
-        if (manifest.Runtime == PresetRuntime.Terrain && manifest.Terrain != null)
-            return manifest.Terrain.Seed;
-        return manifest.Seed;
+        return ResolveTerrain(manifest)?.Seed ?? manifest.Seed;
     }
 
     /// <summary>Light actually used by a run: explicit override, terrain.sunLevel or manifest.defaultLight.</summary>
@@ -87,22 +106,23 @@ public static class PresetOperation
     {
         if (light != null)
             return light.Value;
-        if (manifest.Runtime == PresetRuntime.Terrain && manifest.Terrain != null)
-            return manifest.Terrain.SunLevel;
-        return manifest.DefaultLight;
+        return ResolveTerrain(manifest)?.SunLevel ?? manifest.DefaultLight;
     }
 
     public static PresetPlan BuildPlan(string presetRoot, PresetManifest manifest, ChunkSpan span,
-        long? limit = null)
-        => BuildPlan(presetRoot, manifest, span, worldPath: null, overwrite: false, limit, rebuild: false);
+        long? limit = null, int? seed = null, int? light = null)
+        => BuildPlan(presetRoot, manifest, span, worldPath: null, overwrite: false, limit, rebuild: false,
+            seed, light);
 
     /// <summary>
     /// Compiles/validates and counts the chunks of the span. With a world path the existing
     /// .chunk files are counted too (create/skip/overwrite); the terrain path applies the
-    /// same soft limit as GenerateOperation. Never writes anything.
+    /// same soft limit as GenerateOperation. Seed/light default to the terrain settings and are
+    /// only overridden when given. Never writes anything.
     /// </summary>
     public static PresetPlan BuildPlan(string presetRoot, PresetManifest manifest, ChunkSpan span,
-        string? worldPath, bool overwrite, long? limit = null, bool rebuild = false)
+        string? worldPath, bool overwrite, long? limit = null, bool rebuild = false,
+        int? seed = null, int? light = null)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         presetRoot ??= "";
@@ -110,10 +130,11 @@ public static class PresetOperation
         if (manifest.Runtime == PresetRuntime.Terrain)
         {
             var diagnostics = new List<PresetDiagnostic>();
-            if (manifest.Terrain == null)
+            TerrainPresetSettings? terrain = ResolveTerrain(manifest);
+            if (terrain == null)
             {
-                diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Error,
-                    "runtime=terrain требует блок terrain.", presetRoot));
+                diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.TerrainMissing, PresetSeverity.Error,
+                    "runtime=terrain без terrain-узла и без блока terrain.", presetRoot));
                 return new PresetPlan
                 {
                     PresetRoot = presetRoot,
@@ -124,7 +145,8 @@ public static class PresetOperation
                 };
             }
 
-            GenerationRequest request = manifest.Terrain.ToRequest(span, null, null, overwrite, rebuild);
+            GenerationRequest request = terrain.ToRequest(span, seed ?? terrain.Seed, light ?? terrain.SunLevel,
+                overwrite, rebuild);
             var errors = new List<string>();
             var warnings = new List<string>();
             request.Validate(errors, warnings);
@@ -229,10 +251,11 @@ public static class PresetOperation
 
         if (manifest.Runtime == PresetRuntime.Terrain)
         {
-            if (manifest.Terrain == null)
-                return Error(options, new[] { "runtime=terrain без блока terrain." });
+            TerrainPresetSettings? terrain = ResolveTerrain(manifest);
+            if (terrain == null)
+                return Error(options, new[] { "runtime=terrain без terrain-узла и без блока terrain." });
 
-            GenerationRequest request = manifest.Terrain.ToRequest(options.Span, options.Seed,
+            GenerationRequest request = terrain.ToRequest(options.Span, options.Seed,
                 options.DefaultLight, options.OverwriteExisting, options.DeleteExisting);
             GeneratePlan preview = GenerateOperation.BuildPlan(options.WorldPath, request, options.Limit);
             if (!preview.Ok)
@@ -325,10 +348,9 @@ public static class PresetPreview
 
         if (manifest.Runtime == PresetRuntime.Terrain)
         {
-            if (manifest.Terrain == null)
-                throw new InvalidOperationException("runtime=terrain без блока terrain.");
-            GenerationRequest request = manifest.Terrain.ToRequest(options.Span, options.Seed,
-                options.DefaultLight);
+            TerrainPresetSettings terrain = PresetOperation.ResolveTerrain(manifest)
+                ?? throw new InvalidOperationException("runtime=terrain без terrain-узла и без блока terrain.");
+            GenerationRequest request = terrain.ToRequest(options.Span, options.Seed, options.DefaultLight);
             return ScriptPreview.RunTerrain(request, options.Step, options.CancellationToken);
         }
 

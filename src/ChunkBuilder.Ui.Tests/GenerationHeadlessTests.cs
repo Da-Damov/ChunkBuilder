@@ -130,20 +130,23 @@ public class GenerationHeadlessTests
         f.SetRange(0, 0, 0, 32, 0, 0); // 2 чанка
         ChunkFiles.WriteFilled(f.World, 0, 0, 0, WorldGenerator.Stone, 0);
 
+        // Presets overwrite existing chunks by default (preset-format.md §5).
         await f.Generation.BuildPlanAsync();
         PresetPlan plan = f.Generation.LastPresetPlan!;
-        Assert.Equal(1, plan.SkipChunks);
-        Assert.Equal(1, plan.CreateChunks);
-        Assert.Contains("Создать: 1", f.Generation.PlanText);
-        Assert.Contains("Пропустить: 1", f.Generation.PlanText);
-        Assert.Contains("Перезаписать: 0", f.Generation.PlanText);
-
-        f.Generation.Editor.OverwriteExisting = true;
-        await f.Generation.BuildPlanAsync();
-        plan = f.Generation.LastPresetPlan!;
+        Assert.Equal(0, plan.SkipChunks);
         Assert.Equal(1, plan.OverwriteChunks);
         Assert.Equal(1, plan.CreateChunks);
+        Assert.Contains("Создать: 1", f.Generation.PlanText);
+        Assert.Contains("Пропустить: 0", f.Generation.PlanText);
         Assert.Contains("Перезаписать: 1", f.Generation.PlanText);
+
+        f.Generation.Editor.OverwriteExisting = false;
+        await f.Generation.BuildPlanAsync();
+        plan = f.Generation.LastPresetPlan!;
+        Assert.Equal(1, plan.SkipChunks);
+        Assert.Equal(0, plan.OverwriteChunks);
+        Assert.Equal(1, plan.CreateChunks);
+        Assert.Contains("Пропустить: 1", f.Generation.PlanText);
     }
 
     [AvaloniaFact]

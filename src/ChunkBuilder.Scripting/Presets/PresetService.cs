@@ -759,14 +759,22 @@ public sealed class PresetService
         return new PresetExportResult { Files = files, Bytes = bytes, Diagnostics = messages };
     }
 
-    /// <summary>Free id in the user root: surface-copy, surface-copy-2, ...</summary>
+    /// <summary>Free id in the user root: surface-copy, surface-copy-2, ... (files and folders alike).</summary>
     public string FreeId(string id)
     {
         string baseId = !string.IsNullOrEmpty(id) && PresetValidator.IdPattern.IsMatch(id) ? id : "preset";
         string candidate = baseId + "-copy";
-        for (int i = 2; Directory.Exists(Path.Combine(paths.UserRoot, candidate)); i++)
+        for (int i = 2; UserEntryExists(candidate); i++)
             candidate = baseId + "-copy-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return candidate;
+    }
+
+    /// <summary>A file or a folder in the user root already uses this name.</summary>
+    bool UserEntryExists(string name)
+    {
+        if (!PresetPaths.TryResolveInside(paths.UserRoot, name, out string full, out _))
+            return true;
+        return Directory.Exists(full) || File.Exists(full);
     }
 
     static string SuggestId(string folderName)
@@ -781,34 +789,373 @@ public sealed class PresetService
         return result.Length > 64 ? result[..64] : result;
     }
 
-    // ---------------------------------------------------------------- draft
+    // ---------------------------------------------------------------- names
 
-    /// <summary>Unsaved editor state lives in &lt;data-root&gt;/.draft.</summary>
-    public PresetSaveResult SaveDraft(PresetManifest manifest)
+    /// <summary>
+    /// Case-insensitive preset name lookup across the built-in root, the user root and the
+    /// drafts (preset-format.md §11). <paramref name="exceptId"/> skips the preset being renamed.
+    /// </summary>
+    public bool NameExists(string name, string? exceptId = null)
     {
-        ArgumentNullException.ThrowIfNull(manifest);
-        Directory.CreateDirectory(paths.DraftDir);
-        string manifestPath = Path.Combine(paths.DraftDir, PresetJson.FileName);
-        PresetJson.Save(manifestPath, manifest);
-        return new PresetSaveResult
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+        string wanted = name.Trim();
+        foreach (string root in new[] { paths.UserRoot, paths.BuiltInRoot })
         {
-            FolderPath = paths.DraftDir,
-            ManifestPath = manifestPath,
-            Diagnostics = PresetValidator.Validate(manifest, paths.DraftDir)
-        };
+            foreach (string folder in EnumeratePresetFolders(root))
+            {
+                if (string.Equals(Path.GetFileName(folder), exceptId, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!PresetJson.TryReadManifest(Path.Combine(folder, PresetJson.FileName),
+                        out PresetManifest? manifest, out _)
+                    || manifest == null)
+                {
+                    continue;
+                }
+
+                if (string.Equals(manifest.Id, exceptId, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string candidate = string.IsNullOrWhiteSpace(manifest.Name)
+                    ? Path.GetFileName(folder)
+                    : manifest.Name;
+                if (string.Equals(candidate.Trim(), wanted, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+
+        foreach (PresetDraftInfo draft in ListDrafts())
+        {
+            if (string.Equals(draft.Id, exceptId, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (string.Equals(draft.Name.Trim(), wanted, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 
-    public PresetLoadResult? LoadDraft()
+    /// <summary>First free «Имя-0001»… name; the four-digit suffix grows past 9999 if needed.</summary>
+    public string FreeName(string name)
     {
-        string manifestPath = Path.Combine(paths.DraftDir, PresetJson.FileName);
-        return File.Exists(manifestPath) ? PresetCatalog.LoadFolder(paths.DraftDir, PresetSource.User) : null;
+        string baseName = string.IsNullOrWhiteSpace(name) ? "Пресет" : name.Trim();
+        for (int i = 1; ; i++)
+        {
+            string candidate = baseName + "-"
+                + i.ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
+            if (!NameExists(candidate))
+                return candidate;
+        }
+    }
+
+    static IReadOnlyList<string> EnumeratePresetFolders(string root)
+    {
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+            return Array.Empty<string>();
+        try
+        {
+            return Directory.EnumerateDirectories(root)
+                .Where(folder => !Path.GetFileName(folder).StartsWith('.'))
+                .Where(folder => File.Exists(Path.Combine(folder, PresetJson.FileName)))
+                .OrderBy(folder => folder, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    // ---------------------------------------------------------------- drafts
+
+    /// <summary>Draft folder of one id: &lt;data-root&gt;/.draft/&lt;id&gt;; empty when the id is not a plain name.</summary>
+    public string DraftPath(string id)
+    {
+        if (!IsPlainFolderName(id))
+            return "";
+        return PresetPaths.TryResolveInside(paths.DraftDir, id, out string full, out _) ? full : "";
+    }
+
+    /// <summary>Free draft folder id: draft, draft-2, draft-3, ...</summary>
+    public string FreeDraftId(string id)
+    {
+        string baseId = !string.IsNullOrWhiteSpace(id) && PresetValidator.IdPattern.IsMatch(id) ? id : "draft";
+        for (int i = 1; ; i++)
+        {
+            string candidate = i == 1
+                ? baseId
+                : baseId + "-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string folder = DraftPath(candidate);
+            if (folder.Length > 0 && !Directory.Exists(folder) && !File.Exists(folder))
+                return candidate;
+        }
     }
 
     /// <summary>
-    /// "Сохранить как…": moves the draft folder into the user root under a new id (same volume,
-    /// so assets are not copied). Overwrite sends the old preset to .trash.
+    /// Moves the legacy single &lt;data-root&gt;/.draft/preset.json (and its assets) into
+    /// .draft/&lt;id&gt;/. Idempotent; a failure is a diagnostic, never an exception
+    /// (preset-format.md §11).
+    /// </summary>
+    public IReadOnlyList<PresetDiagnostic> MigrateDraftFolders()
+    {
+        var messages = new List<PresetDiagnostic>();
+        string legacy = Path.Combine(paths.DraftDir, PresetJson.FileName);
+        if (!File.Exists(legacy))
+            return messages;
+
+        string id = "draft";
+        if (PresetJson.TryReadManifest(legacy, out PresetManifest? manifest, out _)
+            && manifest != null && PresetValidator.IdPattern.IsMatch(manifest.Id ?? ""))
+        {
+            id = manifest.Id ?? "draft";
+            if (id.Length == 0)
+                id = "draft";
+        }
+
+        string folder = DraftPath(id);
+        if (folder.Length == 0)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.DraftMigration, PresetSeverity.Warning,
+                "Старый одиночный черновик не перенесён: некорректный id «" + id + "».", legacy));
+            return messages;
+        }
+
+        if (Directory.Exists(folder))
+            folder = DraftPath(FreeDraftId(id));
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.Move(legacy, Path.Combine(folder, PresetJson.FileName), overwrite: true);
+
+            // Assets of the old layout lived directly under .draft; other draft folders stay.
+            foreach (string entry in Directory.EnumerateFileSystemEntries(paths.DraftDir).ToList())
+            {
+                if (string.Equals(Path.GetFullPath(entry), Path.GetFullPath(folder), StringComparison.Ordinal))
+                    continue;
+                if (Directory.Exists(entry) && File.Exists(Path.Combine(entry, PresetJson.FileName)))
+                    continue;
+
+                string name = Path.GetFileName(entry);
+                string target = Path.Combine(folder, name);
+                if (Directory.Exists(target) || File.Exists(target))
+                {
+                    messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.DraftMigration, PresetSeverity.Warning,
+                        "Ассет старого черновика не перенесён (уже есть в папке): " + name, entry));
+                    continue;
+                }
+
+                if (Directory.Exists(entry))
+                    Directory.Move(entry, target);
+                else
+                    File.Move(entry, target);
+            }
+
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.DraftMigration, PresetSeverity.Warning,
+                "Старый черновик перенесён в .draft/" + Path.GetFileName(folder) + "/.", folder));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.DraftMigration, PresetSeverity.Warning,
+                "Старый черновик не перенесён: " + exception.Message, legacy));
+        }
+
+        return messages;
+    }
+
+    public IReadOnlyList<PresetDraftInfo> ListDrafts() => ListDrafts(out _);
+
+    /// <summary>All draft folders, newest first. Legacy single-file drafts are migrated first.</summary>
+    public IReadOnlyList<PresetDraftInfo> ListDrafts(out IReadOnlyList<PresetDiagnostic> diagnostics)
+    {
+        var messages = new List<PresetDiagnostic>();
+        var result = new List<PresetDraftInfo>();
+        if (!Directory.Exists(paths.DraftDir))
+        {
+            diagnostics = messages;
+            return result;
+        }
+
+        messages.AddRange(MigrateDraftFolders());
+        foreach (string folder in EnumeratePresetFolders(paths.DraftDir))
+        {
+            string manifestPath = Path.Combine(folder, PresetJson.FileName);
+            PresetLoadResult load = PresetCatalog.LoadFolder(folder, PresetSource.User);
+            PresetManifest? manifest = load.Manifest;
+            result.Add(new PresetDraftInfo
+            {
+                Id = string.IsNullOrWhiteSpace(manifest?.Id) ? Path.GetFileName(folder) : manifest!.Id,
+                Name = string.IsNullOrWhiteSpace(manifest?.Name) ? Path.GetFileName(folder) : manifest!.Name,
+                FolderPath = folder,
+                Runtime = manifest?.Runtime ?? PresetRuntime.Scripts,
+                LastWriteUtc = File.GetLastWriteTimeUtc(manifestPath),
+                IsEmpty = manifest == null || !manifest.Layers.Any(layer => layer.Enabled
+                    && layer.Nodes.Any(node => node.Enabled)),
+                IsBroken = load.Entry.IsBroken,
+                Diagnostics = load.Diagnostics
+            });
+        }
+
+        result.Sort((a, b) =>
+        {
+            int byTime = b.LastWriteUtc.CompareTo(a.LastWriteUtc);
+            return byTime != 0 ? byTime : string.CompareOrdinal(a.Id, b.Id);
+        });
+        diagnostics = messages;
+        return result;
+    }
+
+    /// <summary>Loads one draft folder; null when it does not exist.</summary>
+    public PresetLoadResult? LoadDraft(string id)
+    {
+        string folder = DraftPath(id);
+        if (folder.Length == 0 || !File.Exists(Path.Combine(folder, PresetJson.FileName)))
+            return null;
+        return PresetCatalog.LoadFolder(folder, PresetSource.User);
+    }
+
+    /// <summary>Most recently written draft; kept for the single-draft editor of the old UI.</summary>
+    public PresetLoadResult? LoadDraft()
+    {
+        IReadOnlyList<PresetDraftInfo> drafts = ListDrafts();
+        return drafts.Count == 0
+            ? null
+            : PresetCatalog.LoadFolder(drafts[0].FolderPath, PresetSource.User);
+    }
+
+    /// <summary>Writes preset.json into the draft folder, creating it on the first save.</summary>
+    public PresetSaveResult SaveDraft(PresetManifest manifest, string id)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        var messages = new List<PresetDiagnostic>();
+        string folder = DraftPath(id);
+        if (folder.Length == 0)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
+                "Некорректный id черновика: «" + id + "».", paths.DraftDir));
+            return new PresetSaveResult { Diagnostics = messages };
+        }
+
+        Directory.CreateDirectory(folder);
+        manifest.Id = id;
+        string manifestPath = Path.Combine(folder, PresetJson.FileName);
+        PresetJson.Save(manifestPath, manifest);
+        messages.AddRange(PresetValidator.Validate(manifest, folder));
+        return new PresetSaveResult
+        {
+            FolderPath = folder,
+            ManifestPath = manifestPath,
+            Diagnostics = messages
+        };
+    }
+
+    /// <summary>Draft id defaults to manifest.id (old single-draft editor).</summary>
+    public PresetSaveResult SaveDraft(PresetManifest manifest)
+        => SaveDraft(manifest, string.IsNullOrWhiteSpace(manifest.Id) ? "draft" : manifest.Id);
+
+    /// <summary>Removes one draft folder.</summary>
+    public void DeleteDraft(string id)
+    {
+        string folder = DraftPath(id);
+        if (folder.Length > 0)
+            TryDeleteFolder(folder);
+    }
+
+    /// <summary>
+    /// Creates a draft folder from an existing preset (built-in or user): copies its assets and
+    /// rewrites preset.json with the draft id/name. The source preset is never modified.
+    /// </summary>
+    public PresetEntry? ForkToDraft(PresetEntry source, string draftId, string? newName,
+        out IReadOnlyList<PresetDiagnostic> diagnostics)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var messages = new List<PresetDiagnostic>();
+        string target = DraftPath(draftId);
+        if (target.Length == 0)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.IdInvalid, PresetSeverity.Error,
+                "Некорректный id черновика: «" + draftId + "».", paths.DraftDir));
+            diagnostics = messages;
+            return null;
+        }
+
+        if (Directory.Exists(target) || File.Exists(target))
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.IdDuplicate, PresetSeverity.Error,
+                "Папка черновика уже существует: " + draftId, target));
+            diagnostics = messages;
+            return null;
+        }
+
+        string sourceFolder;
+        try
+        {
+            sourceFolder = Path.GetFullPath(source.FolderPath);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
+                "Некорректный путь пресета: " + exception.Message, source.FolderPath));
+            diagnostics = messages;
+            return null;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(target);
+            foreach (string file in PresetPaths.EnumerateFiles(sourceFolder))
+            {
+                string relative = Path.GetRelativePath(sourceFolder, file);
+                if (!PresetPaths.TryResolveInside(sourceFolder, relative, out string full, out string error))
+                {
+                    messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid,
+                        PresetSeverity.Warning, "Файл пропущен при копировании: " + error, file));
+                    continue;
+                }
+
+                string destination = Path.Combine(target, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(full, destination, overwrite: false);
+            }
+
+            PresetLoadResult copied = PresetCatalog.LoadFolder(target, PresetSource.User);
+            if (copied.Manifest == null)
+            {
+                messages.AddRange(copied.Diagnostics);
+                TryDeleteFolder(target);
+                diagnostics = messages;
+                return null;
+            }
+
+            copied.Manifest.Id = draftId;
+            if (!string.IsNullOrWhiteSpace(newName))
+                copied.Manifest.Name = newName;
+            PresetJson.Save(Path.Combine(target, PresetJson.FileName), copied.Manifest);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Error,
+                "Черновик не создан: " + exception.Message, target));
+            TryDeleteFolder(target);
+            diagnostics = messages;
+            return null;
+        }
+
+        PresetLoadResult created = PresetCatalog.LoadFolder(target, PresetSource.User);
+        messages.AddRange(created.Diagnostics);
+        diagnostics = messages;
+        return created.Entry;
+    }
+
+    /// <summary>
+    /// Promote: moves .draft/&lt;id&gt; into &lt;UserRoot&gt;/&lt;newId&gt; (same volume, assets are not
+    /// copied again), writes preset.json atomically and, with overwrite, sends the old user
+    /// preset to .trash. The draft is gone after success (preset-format.md §11).
     /// </summary>
     public PresetEntry? PromoteDraft(PresetManifest manifest, string newId, string newName,
+        bool overwrite, out IReadOnlyList<PresetDiagnostic> diagnostics)
+        => PromoteDraft(manifest, FindDraftId(manifest), newId, newName, overwrite, out diagnostics);
+
+    public PresetEntry? PromoteDraft(PresetManifest manifest, string draftId, string newId, string newName,
         bool overwrite, out IReadOnlyList<PresetDiagnostic> diagnostics)
     {
         ArgumentNullException.ThrowIfNull(manifest);
@@ -826,6 +1173,23 @@ public sealed class PresetService
         {
             messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error, error,
                 paths.UserRoot));
+            diagnostics = messages;
+            return null;
+        }
+
+        string draftFolder = DraftPath(draftId);
+        if (draftFolder.Length == 0 || !File.Exists(Path.Combine(draftFolder, PresetJson.FileName)))
+        {
+            // The caller may pass the destination id as the draft id (old editor): fall back to
+            // the newest draft rather than failing the save.
+            IReadOnlyList<PresetDraftInfo> drafts = ListDrafts();
+            draftFolder = drafts.Count > 0 ? drafts[0].FolderPath : "";
+        }
+
+        if (draftFolder.Length == 0)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.DraftMigration, PresetSeverity.Error,
+                "Черновик не найден: " + draftId, paths.DraftDir));
             diagnostics = messages;
             return null;
         }
@@ -853,12 +1217,12 @@ public sealed class PresetService
         manifest.Id = id;
         if (!string.IsNullOrWhiteSpace(newName))
             manifest.Name = newName;
-        SaveDraft(manifest);
+        PresetJson.Save(Path.Combine(draftFolder, PresetJson.FileName), manifest);
 
         Directory.CreateDirectory(paths.UserRoot);
         try
         {
-            Directory.Move(paths.DraftDir, target);
+            Directory.Move(draftFolder, target);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -874,6 +1238,19 @@ public sealed class PresetService
         return promoted.Entry;
     }
 
+    /// <summary>Draft id used by <see cref="PromoteDraft(PresetManifest, string, string, bool, out IReadOnlyList{PresetDiagnostic})"/>.</summary>
+    string FindDraftId(PresetManifest manifest)
+    {
+        string id = manifest.Id ?? "";
+        string folder = DraftPath(id);
+        if (folder.Length > 0 && File.Exists(Path.Combine(folder, PresetJson.FileName)))
+            return id;
+
+        IReadOnlyList<PresetDraftInfo> drafts = ListDrafts();
+        return drafts.Count > 0 ? Path.GetFileName(drafts[0].FolderPath) : id;
+    }
+
+    /// <summary>Removes every draft folder and the legacy single file.</summary>
     public void ClearDraft()
     {
         if (Directory.Exists(paths.DraftDir))

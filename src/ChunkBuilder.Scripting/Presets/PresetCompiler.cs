@@ -27,7 +27,7 @@ public static class PresetCompiler
         var diagnostics = new List<PresetDiagnostic>();
         if (manifest.Runtime == PresetRuntime.Terrain)
         {
-            diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Error,
+            diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.TerrainNotScripts, PresetSeverity.Error,
                 "Terrain-пресет не компилируется в ScriptProgram: используйте GenerationRequest.", presetRoot));
             return new PresetCompileResult { Diagnostics = diagnostics };
         }
@@ -38,9 +38,10 @@ public static class PresetCompiler
 
         // ------------------------------------------------------------ wrappers of build nodes
         var wrappers = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (PresetLayer layer in manifest.Layers.Where(l => l.Enabled))
+        foreach (PresetLayer layer in manifest.Layers.Where(layer => layer.Enabled))
         {
-            foreach (PresetNode node in layer.Nodes.Where(n => n.Kind == PresetNodeKind.Build))
+            foreach (PresetNode node in layer.Nodes.Where(node =>
+                         node.Kind == PresetNodeKind.Build && node.Enabled))
             {
                 if (!PresetPaths.TryResolveInside(presetRoot, node.Build, out string full, out string error))
                 {
@@ -71,13 +72,13 @@ public static class PresetCompiler
         SourceSpan at = SourceSpan.At(1, 1);
 
         entries.Add(new ModeEntry(at, Manual: true));
-        foreach (PresetLayer layer in manifest.Layers.Where(l => l.Enabled))
+        foreach (PresetLayer layer in manifest.Layers.Where(layer => layer.Enabled))
             layerNames.Add(layer.Name);
         entries.Add(new LayersEntry(at, layerNames.Select(name => (Expr)new StringExpr(at, name)).ToList()));
 
-        foreach (PresetLayer layer in manifest.Layers.Where(l => l.Enabled))
+        foreach (PresetLayer layer in manifest.Layers.Where(layer => layer.Enabled))
         {
-            foreach (PresetNode node in layer.Nodes)
+            foreach (PresetNode node in layer.Nodes.Where(node => node.Enabled))
             {
                 string instanceName = layer.Id + "." + node.Id;
                 if (node.Kind == PresetNodeKind.Build)

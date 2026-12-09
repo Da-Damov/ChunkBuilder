@@ -48,6 +48,18 @@ public static partial class ScriptSelfTest
         if (presetRun != "ok")
             return presetRun;
 
+        string presetNodes = CheckPresetNodes();
+        if (presetNodes != "ok")
+            return presetNodes;
+
+        string terrainNode = CheckPresetTerrainNode();
+        if (terrainNode != "ok")
+            return terrainNode;
+
+        string drafts = CheckPresetDrafts();
+        if (drafts != "ok")
+            return drafts;
+
         using TestWorld root = TestWorld.Create("cubic", seed: null);
 
         ScriptCompileResult empty = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });

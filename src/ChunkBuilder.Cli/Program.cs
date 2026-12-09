@@ -100,6 +100,7 @@ internal static class Program
         "  relight --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --sun 0..15\n" +
         "      [--allow-over-limit] [--dry-run] [--yes] [--json]\n" +
         "  # generate: по умолчанию skip существующих, --overwrite, --rebuild = delete+create; только .chunk\n" +
+        "  # --threads: 0 = все ядра, иначе 1..CPU (на Android максимум 4)\n" +
         "  # relight: data = Water ? 0 : Sun; md-4/unknown и id>500 пропускаются с warning\n" +
         "  export --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] [--out <file.bsbuild> | --name <file>]\n" +
         "      [--dry-run] [--json] [--backup-root <dir>]\n" +
@@ -521,8 +522,9 @@ internal static class Program
         string? threadsError = ReadInt(f, "--threads", ref threads);
         if (threadsError != null)
             return ArgError(threadsError);
-        if (threads is < 0 or > 8)
-            return ArgError("--threads должно быть 0 (авто) или 1..8.");
+        if (threads is < 0 || threads > GenerateOperation.MaxThreads)
+            return ArgError("--threads должно быть 0 (все ядра) или 1.."
+                + GenerateOperation.MaxThreads.ToString(CultureInfo.InvariantCulture) + ".");
         OperationPlan operation = GenerateOperation.BuildOperation(world, request, preview, threads, Shutdown.Token);
         bool write = yes && !dryRun;
 
@@ -3096,8 +3098,9 @@ internal static class Program
         string? threadsError = ReadInt(f, "--threads", ref threads);
         if (threadsError != null)
             return ArgError(threadsError);
-        if (threads is < 0 or > 8)
-            return ArgError("--threads должно быть 0 (авто) или 1..8.");
+        if (threads is < 0 || threads > GenerateOperation.MaxThreads)
+            return ArgError("--threads должно быть 0 (все ядра) или 1.."
+                + GenerateOperation.MaxThreads.ToString(CultureInfo.InvariantCulture) + ".");
 
         ScriptBackupMode backup = ScriptBackupMode.Touched;
         string? backupText = f.Single("--backup");
@@ -3470,8 +3473,9 @@ internal static class Program
         string? threadsError = ReadInt(f, "--threads", ref threads);
         if (threadsError != null)
             return ArgError(threadsError);
-        if (threads is < 0 or > 8)
-            return ArgError("--threads должно быть 0 (авто) или 1..8.");
+        if (threads is < 0 || threads > GenerateOperation.MaxThreads)
+            return ArgError("--threads должно быть 0 (все ядра) или 1.."
+                + GenerateOperation.MaxThreads.ToString(CultureInfo.InvariantCulture) + ".");
 
         ScriptBackupMode backup = manifest.Run.Backup == PresetBackupMode.None
             ? ScriptBackupMode.None

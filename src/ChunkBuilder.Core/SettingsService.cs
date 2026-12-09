@@ -26,7 +26,7 @@ public sealed record Settings
     public string ScriptBackupMode { get; set; } = "touched";
     public int ScriptDefaultLight { get; set; } = 1;
 
-    /// <summary>Generation threads: 0 = Авто, otherwise 1..8.</summary>
+    /// <summary>Generation threads: 0 = «Все» (all cores, Android ≤ 4), otherwise 1..CPU.</summary>
     public int GenerationThreads { get; set; }
 
     public static Settings CreateDefault() => new();
@@ -230,7 +230,7 @@ public sealed class SettingsService
             ScriptChunkWarningThreshold = Math.Max(0, source.ScriptChunkWarningThreshold),
             ScriptBackupMode = NormalizeScriptBackupMode(source.ScriptBackupMode),
             ScriptDefaultLight = Math.Clamp(source.ScriptDefaultLight, 0, 15),
-            GenerationThreads = Math.Clamp(source.GenerationThreads, 0, 8)
+            GenerationThreads = Math.Clamp(source.GenerationThreads, 0, GenerateOperation.MaxThreads)
         };
     }
 

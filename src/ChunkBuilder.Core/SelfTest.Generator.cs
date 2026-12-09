@@ -42,6 +42,43 @@ public static partial class SelfTest
         if (limit != "ok")
             return limit;
 
+        string threads = CheckGenerateThreads();
+        if (threads != "ok")
+            return threads;
+
+        return "ok";
+    }
+
+    static string CheckGenerateThreads()
+    {
+        int cpu = Math.Max(1, Environment.ProcessorCount);
+        int expectedMax = OperatingSystem.IsAndroid() ? Math.Min(cpu, 4) : cpu;
+
+        // «Все» = all available cores (Android ≤ 4); the same value is the explicit upper bound.
+        if (GenerateOperation.MaxThreads != expectedMax)
+            return "threads: MaxThreads " + GenerateOperation.MaxThreads + " != " + expectedMax;
+        if (GenerateOperation.ResolveThreads(0) != expectedMax)
+            return "threads: 0 (все) не равно MaxThreads";
+        if (GenerateOperation.ResolveThreads(-5) != expectedMax)
+            return "threads: negative should mean все";
+        if (GenerateOperation.ResolveThreads(1) != 1)
+            return "threads: explicit 1";
+        if (GenerateOperation.ResolveThreads(expectedMax) != expectedMax)
+            return "threads: explicit max";
+        if (GenerateOperation.ResolveThreads(expectedMax + 10) != expectedMax)
+            return "threads: explicit above max is not clamped";
+
+        // The settings JSON is clamped to the same bound and keeps «Все» as 0.
+        using TestWorld world = TestWorld.Create("gen-threads", seed: null);
+        var settingsService = new SettingsService(new ConfigPaths(world.Root));
+        settingsService.Update(settings => settings.GenerationThreads = expectedMax + 100);
+        int clamped = settingsService.GetCurrent().GenerationThreads;
+        if (clamped != expectedMax)
+            return "threads: settings clamp " + clamped;
+        settingsService.Update(settings => settings.GenerationThreads = 0);
+        if (settingsService.GetCurrent().GenerationThreads != 0)
+            return "threads: settings lost «все»";
+
         return "ok";
     }
 
