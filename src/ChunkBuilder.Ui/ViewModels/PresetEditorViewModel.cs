@@ -207,6 +207,8 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     public bool HasReadOnlyBanner => ReadOnlyBanner.Length > 0;
 
+    public object Editor => this;
+
     public string Id
     {
         get => manifest?.Id ?? "";

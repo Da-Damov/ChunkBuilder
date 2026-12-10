@@ -82,6 +82,12 @@ public sealed class PresetLayerItem : ObservableObject
         }
     }
 
+    public bool IsExpanded { get; set; } = false;
+
+    public bool IsEditable => editor.IsEditable;
+
+    public ICommand ToggleExpandCommand { get; }
+
     public string Id => Model.Id;
     public bool HasNodes => Nodes.Count > 0;
     public string NodeCountText => "узлов: " + Nodes.Count.ToString(CultureInfo.InvariantCulture)
