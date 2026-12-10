@@ -1,8 +1,11 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Windows.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
 using ChunkBuilder.Scripting;
+using ChunkBuilder.Services;
 using ChunkBuilder.Views.Controls;
 
 namespace ChunkBuilder.Models;
@@ -187,18 +190,209 @@ public sealed class PresetFileItem
     public string UsedText => UsedByNodes ? "используется узлами" : "";
 }
 
-/// <summary>Элемент пула построек слоя или глобального пула.</summary>
-public sealed class PresetBuildPoolRow
+/// <summary>
+/// Элемент пула построек слоя или глобального пула: включение, удаление и предпросмотр.
+/// Настройки размещения есть только у узла-постройки и живут в строке узла.
+/// </summary>
+public sealed class PresetBuildPoolRow : ObservableObject
 {
-    public PresetBuildPoolRow(string relativePath, ICommand? removeCommand = null)
+    private bool isEnabled;
+    private bool isPreviewExpanded;
+
+    public PresetBuildPoolRow(string relativePath, ICommand? removeCommand = null,
+        bool isEnabled = true, Func<bool, bool>? setEnabled = null,
+        PresetBuildPreviewViewModel? preview = null)
     {
         RelativePath = relativePath;
         RemoveCommand = removeCommand;
+        SetEnabled = setEnabled;
+        this.isEnabled = isEnabled;
+        Preview = preview;
+        TogglePreviewCommand = new RelayCommand(() =>
+        {
+            IsPreviewExpanded = !IsPreviewExpanded;
+            if (IsPreviewExpanded)
+                _ = Preview?.RunNowAsync();
+        });
     }
 
     public string RelativePath { get; }
     public string FileName => Path.GetFileName(RelativePath);
     public ICommand? RemoveCommand { get; }
+    public ICommand TogglePreviewCommand { get; }
+
+    /// <summary>Чекбокс локальной постройки меняет layer.disabledBuilds; у общего пула его нет.</summary>
+    public bool CanToggleEnabled => SetEnabled != null;
+
+    Func<bool, bool>? SetEnabled { get; }
+
+    public bool IsEnabled
+    {
+        get => isEnabled;
+        set
+        {
+            if (isEnabled == value)
+                return;
+            if (SetEnabled is { } apply && !apply(value))
+                return;
+            SetProperty(ref isEnabled, value);
+        }
+    }
+
+    public bool IsPreviewExpanded
+    {
+        get => isPreviewExpanded;
+        set => SetProperty(ref isPreviewExpanded, value);
+    }
+
+    /// <summary>Предпросмотр 2D/3D по верхним блокам архива.</summary>
+    public PresetBuildPreviewViewModel? Preview { get; }
+    public bool HasPreview => Preview != null;
+}
+
+/// <summary>
+/// Предпросмотр одного .bsbuild: 2D/3D карта верхних блоков архива. Читает архив сервис
+/// ChunkBuilder.Core, сюда попадает только готовая карта; ничего не пишется на диск.
+/// </summary>
+public sealed class PresetBuildPreviewViewModel : ObservableObject
+{
+    readonly Func<string?> pathProvider;
+    readonly UiPreferencesService preferences;
+
+    CancellationTokenSource? previewCts;
+    int previewVersion;
+    Heightmap? map;
+    bool isBusy;
+    bool is3D;
+    string status = "Предпросмотр не рассчитан.";
+
+    public PresetBuildPreviewViewModel(Func<string?> pathProvider, UiPreferencesService preferences)
+    {
+        this.pathProvider = pathProvider ?? throw new ArgumentNullException(nameof(pathProvider));
+        this.preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
+        is3D = preferences.Preview3D;
+
+        RefreshCommand = new RelayCommand(() => _ = RunNowAsync());
+        Show2DCommand = new RelayCommand(() =>
+        {
+            if (!Is3D)
+                OnPropertyChanged(nameof(Is3D));
+            else
+                Is3D = false;
+        });
+        Show3DCommand = new RelayCommand(() =>
+        {
+            if (Is3D)
+                OnPropertyChanged(nameof(Is3D));
+            else
+                Is3D = true;
+        });
+    }
+
+    public Heightmap? Map
+    {
+        get => map;
+        private set => SetProperty(ref map, value);
+    }
+
+    public bool Is3D
+    {
+        get => is3D;
+        set => SetProperty(ref is3D, value);
+    }
+
+    public bool IsBusy
+    {
+        get => isBusy;
+        private set => SetProperty(ref isBusy, value);
+    }
+
+    public string Status
+    {
+        get => status;
+        private set => SetProperty(ref status, value);
+    }
+
+    public ICommand RefreshCommand { get; }
+    public ICommand Show2DCommand { get; }
+    public ICommand Show3DCommand { get; }
+
+    public void Cancel()
+    {
+        previewCts?.Cancel();
+        previewCts?.Dispose();
+        previewCts = null;
+        previewVersion++;
+        IsBusy = false;
+    }
+
+    public async Task RunNowAsync()
+    {
+        Cancel();
+        var cts = new CancellationTokenSource();
+        previewCts = cts;
+        int version = ++previewVersion;
+        try
+        {
+            string? path = pathProvider();
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                SetOnUi(version, null, "Файл постройки не выбран.");
+                return;
+            }
+
+            IsBusy = true;
+            var watch = Stopwatch.StartNew();
+            Heightmap result = await Task.Run(() => BsBuildPreview.Run(new BsBuildPreviewOptions
+            {
+                BuildPath = path,
+                Step = 0,
+                CancellationToken = cts.Token
+            }), cts.Token);
+            watch.Stop();
+
+            if (cts.Token.IsCancellationRequested || version != previewVersion)
+                return;
+
+            SetOnUi(version, result,
+                "Предпросмотр: " + result.Width.ToString(CultureInfo.InvariantCulture) + "×"
+                + result.Depth.ToString(CultureInfo.InvariantCulture) + ", шаг "
+                + result.Step.ToString(CultureInfo.InvariantCulture) + ", высоты "
+                + result.MinY.ToString(CultureInfo.InvariantCulture) + ".."
+                + result.MaxY.ToString(CultureInfo.InvariantCulture)
+                + ", " + watch.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) + " мс.");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                          or InvalidOperationException or ArgumentException
+                                          or NullReferenceException or FormatException)
+        {
+            SetOnUi(version, null, "Предпросмотр недоступен: " + exception.Message);
+        }
+        finally
+        {
+            if (version == previewVersion)
+                IsBusy = false;
+        }
+    }
+
+    void SetOnUi(int version, Heightmap? value, string text)
+    {
+        void Apply()
+        {
+            if (version != previewVersion)
+                return;
+            Map = value;
+            Status = text;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            Apply();
+        else
+            Dispatcher.UIThread.Post(Apply);
+    }
 }
 
 /// <summary>Тег пресета с кнопкой удаления в редакторе.</summary>

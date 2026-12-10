@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:models="using:ChunkBuilder.Models"
+             xmlns:controls="using:ChunkBuilder.Views.Controls"
+             x:Class="ChunkBuilder.Views.PresetBuildPreviewView"
+             x:DataType="models:PresetBuildPreviewViewModel">
+
+    <!-- Предпросмотр .bsbuild: карта верхних блоков архива, без записи на диск. -->
+    <StackPanel Spacing="{DynamicResource SpaceSm}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceMd}">
+            <TextBlock Grid.Column="0" Classes="field-label" Text="Предпросмотр постройки"
+                       VerticalAlignment="Center" />
+            <Border Grid.Column="1" Classes="segwrap" MinWidth="120">
+                <UniformGrid Rows="1">
+                    <ToggleButton Classes="seg" Content="2D"
+                                  IsChecked="{Binding !Is3D, Mode=OneWay}"
+                                  Command="{Binding Show2DCommand}" />
+                    <ToggleButton Classes="seg last" Content="3D"
+                                  IsChecked="{Binding Is3D, Mode=OneWay}"
+                                  Command="{Binding Show3DCommand}" />
+                </UniformGrid>
+            </Border>
+        </Grid>
+
+        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                CornerRadius="{DynamicResource CornerMd}" ClipToBounds="True">
+            <controls:HeightmapPreview Map="{Binding Map}" Is3D="{Binding Is3D}" Height="220" />
+        </Border>
+
+        <WrapPanel Orientation="Horizontal" ItemSpacing="{DynamicResource SpaceMd}"
+                   LineSpacing="{DynamicResource SpaceSm}">
+            <Button Content="Обновить" Command="{Binding RefreshCommand}" />
+            <TextBlock Classes="sub" Text="Пересчёт…" IsVisible="{Binding IsBusy}"
+                       VerticalAlignment="Center" />
+        </WrapPanel>
+        <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding Status}" />
+    </StackPanel>
+</UserControl>

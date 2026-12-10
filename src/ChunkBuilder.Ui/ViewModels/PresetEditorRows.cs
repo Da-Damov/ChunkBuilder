@@ -39,6 +39,17 @@ public sealed class PresetLayerItem : ObservableObject
             editor.SelectedLayer = this;
             editor.MoveLayerDownCommand.Execute(null);
         });
+        ToggleExpandCommand = new RelayCommand(() => IsExpanded = !IsExpanded);
+        AddScriptCommand = new RelayCommand(() =>
+        {
+            editor.SelectedLayer = this;
+            editor.AddScriptNodeCommand.Execute(null);
+        });
+        AddBuildCommand = new RelayCommand(() =>
+        {
+            editor.SelectedLayer = this;
+            editor.AddLayerBuildCommand.Execute(null);
+        });
         Reload();
     }
 
@@ -46,8 +57,12 @@ public sealed class PresetLayerItem : ObservableObject
     public ICommand DuplicateCommand { get; }
     public ICommand MoveUpCommand { get; }
     public ICommand MoveDownCommand { get; }
+    public ICommand ToggleExpandCommand { get; }
+    public ICommand AddScriptCommand { get; }
+    public ICommand AddBuildCommand { get; }
 
     public PresetLayer Model { get; }
+    public PresetEditorViewModel Editor => editor;
 
     public ObservableCollection<PresetNodeItem> Nodes { get; } = new();
     public ObservableCollection<PresetBuildPoolRow> Builds { get; } = new();
@@ -59,7 +74,7 @@ public sealed class PresetLayerItem : ObservableObject
         {
             if (string.Equals(Model.Name, value, StringComparison.Ordinal))
                 return;
-                if (!editor.EnsureWritable())
+            if (!editor.EnsureWritable())
                 return;
             Model.Name = value ?? "";
             OnPropertyChanged();
@@ -74,44 +89,91 @@ public sealed class PresetLayerItem : ObservableObject
         {
             if (Model.Enabled == value)
                 return;
-                if (!editor.EnsureWritable())
+            if (!editor.EnsureWritable())
                 return;
             Model.Enabled = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(NodeCountText));
             editor.OnManifestEdited();
         }
     }
 
-    public bool IsExpanded { get; set; } = false;
+    bool isExpanded;
+
+    /// <summary>Аккордеон: слой раскрыт по «Настроить» или двойному клику.</summary>
+    public bool IsExpanded
+    {
+        get => isExpanded;
+        set => SetProperty(ref isExpanded, value);
+    }
 
     public bool IsEditable => editor.IsEditable;
-
-    public ICommand ToggleExpandCommand { get; }
+    public bool IsTerrainLayer => editor.IsTerrain;
+    public bool CanEditStructure => editor.IsScripts;
+    public bool CanAddNodes => editor.IsEditable && editor.IsScripts;
 
     public string Id => Model.Id;
     public bool HasNodes => Nodes.Count > 0;
-    public string NodeCountText => "узлов: " + Nodes.Count.ToString(CultureInfo.InvariantCulture)
+    public bool HasBuilds => Builds.Count > 0;
+    public string NodeCountText => "Узлов: "
+        + Nodes.Count(node => !node.IsBuild).ToString(CultureInfo.InvariantCulture)
         + (Enabled ? "" : " · выключен");
 
     public void Reload()
     {
+        var expanded = new HashSet<string>(
+            Nodes.Where(node => node.IsExpanded).Select(node => node.Model.Id), StringComparer.Ordinal);
         Nodes.Clear();
         foreach (PresetNode node in Model.Nodes)
-            Nodes.Add(new PresetNodeItem(editor, this, node));
+        {
+            var item = new PresetNodeItem(editor, this, node);
+            item.IsExpanded = expanded.Contains(node.Id);
+            Nodes.Add(item);
+        }
+
         Builds.Clear();
         foreach (string build in Model.Builds)
-            Builds.Add(new PresetBuildPoolRow(build,
-                new RelayCommand(() => editor.RemoveLayerBuildCommand.Execute(build))));
+            Builds.Add(CreateBuildRow(build));
         OnPropertyChanged(nameof(HasNodes));
+        OnPropertyChanged(nameof(HasBuilds));
         OnPropertyChanged(nameof(NodeCountText));
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(Enabled));
+    }
+
+    public PresetBuildPoolRow CreateBuildRow(string relative)
+    {
+        string captured = relative;
+        return new PresetBuildPoolRow(captured,
+            new RelayCommand(() =>
+            {
+                editor.SelectedLayer = this;
+                editor.RemoveLayerBuildCommand.Execute(captured);
+            }),
+            isEnabled: !Model.DisabledBuilds.Contains(captured, StringComparer.Ordinal),
+            setEnabled: value =>
+            {
+                if (!editor.EnsureWritable())
+                    return false;
+                if (value)
+                    Model.DisabledBuilds.Remove(captured);
+                else if (!Model.DisabledBuilds.Contains(captured, StringComparer.Ordinal))
+                    Model.DisabledBuilds.Add(captured);
+                editor.OnManifestEdited();
+                return true;
+            },
+            preview: editor.CreateBuildPreview(() => captured));
     }
 
     public void NotifyNodesChanged()
     {
         OnPropertyChanged(nameof(HasNodes));
         OnPropertyChanged(nameof(NodeCountText));
+    }
+
+    public void NotifyBuildsChanged()
+    {
+        OnPropertyChanged(nameof(HasBuilds));
     }
 }
 
@@ -128,21 +190,25 @@ public sealed class PresetNodeItem : ObservableObject
         Model = model ?? throw new ArgumentNullException(nameof(model));
         RemoveCommand = new RelayCommand(() =>
         {
+            editor.SelectedLayer = layer;
             editor.SelectedNode = this;
             editor.RemoveNodeCommand.Execute(null);
         });
         DuplicateCommand = new RelayCommand(() =>
         {
+            editor.SelectedLayer = layer;
             editor.SelectedNode = this;
             editor.DuplicateNodeCommand.Execute(null);
         });
         MoveUpCommand = new RelayCommand(() =>
         {
+            editor.SelectedLayer = layer;
             editor.SelectedNode = this;
             editor.MoveNodeUpCommand.Execute(null);
         });
         MoveDownCommand = new RelayCommand(() =>
         {
+            editor.SelectedLayer = layer;
             editor.SelectedNode = this;
             editor.MoveNodeDownCommand.Execute(null);
         });
@@ -174,6 +240,13 @@ public sealed class PresetNodeItem : ObservableObject
             else
                 Anchor = BuildAnchor.Origin;
         });
+        ToggleExpandCommand = new RelayCommand(() => IsExpanded = !IsExpanded);
+        TogglePreviewCommand = new RelayCommand(() =>
+        {
+            IsPreviewExpanded = !IsPreviewExpanded;
+            if (IsPreviewExpanded)
+                _ = Preview?.RunNowAsync();
+        });
         RebuildParameters();
     }
 
@@ -185,13 +258,60 @@ public sealed class PresetNodeItem : ObservableObject
     public ICommand SetFixedCommand { get; }
     public ICommand SetSurfaceAnchorCommand { get; }
     public ICommand SetOriginAnchorCommand { get; }
+    public ICommand ToggleExpandCommand { get; }
+    public ICommand TogglePreviewCommand { get; }
 
     public PresetNode Model { get; }
     public PresetLayerItem Layer => layer;
+    public PresetEditorViewModel Editor => editor;
 
     public bool IsScript => Model.Kind == PresetNodeKind.Script;
-    public bool IsBuild => !IsScript;
-    public string KindText => IsScript ? "скрипт" : "постройка";
+    public bool IsBuild => Model.Kind == PresetNodeKind.Build;
+    public bool IsTerrain => Model.Kind == PresetNodeKind.Terrain;
+    public string KindText => IsScript ? "скрипт" : IsBuild ? "постройка" : "встроенный генератор";
+    public bool CanEditStructure => editor.IsScripts;
+    public bool CanRemove => editor.IsEditable && !IsTerrain;
+
+    public bool Enabled
+    {
+        get => Model.Enabled;
+        set
+        {
+            if (Model.Enabled == value)
+                return;
+            if (!editor.EnsureWritable())
+                return;
+            Model.Enabled = value;
+            OnPropertyChanged();
+            layer.NotifyNodesChanged();
+            editor.OnManifestEdited();
+        }
+    }
+
+    bool isExpanded;
+
+    /// <summary>Аккордеон: форма настроек узла раскрыта.</summary>
+    public bool IsExpanded
+    {
+        get => isExpanded;
+        set => SetProperty(ref isExpanded, value);
+    }
+
+    bool isPreviewExpanded;
+
+    /// <summary>Предпросмотр .bsbuild раскрыт по кнопке/двойному клику.</summary>
+    public bool IsPreviewExpanded
+    {
+        get => isPreviewExpanded;
+        set => SetProperty(ref isPreviewExpanded, value);
+    }
+
+    PresetBuildPreviewViewModel? buildPreview;
+
+    /// <summary>Предпросмотр постройки: только для узлов-построек.</summary>
+    public PresetBuildPreviewViewModel? Preview => IsBuild
+        ? buildPreview ??= editor.CreateBuildPreview(() => Model.Build)
+        : null;
 
     public string Name
     {
@@ -227,7 +347,9 @@ public sealed class PresetNodeItem : ObservableObject
 
     public string Summary => IsScript
         ? (Model.Script ?? "—") + (string.IsNullOrWhiteSpace(Model.Generator) ? "" : "::" + Model.Generator)
-        : (Model.Build ?? "—") + " · " + PlacementSummary;
+        : IsTerrain
+            ? "Параметры встроенного генератора"
+            : (Model.Build ?? "—") + " · " + PlacementSummary;
 
     public IReadOnlyList<string> ScriptOptions => editor.ScriptPaths;
     public IReadOnlyList<string> BuildOptions => editor.BuildPaths;
@@ -293,6 +415,8 @@ public sealed class PresetNodeItem : ObservableObject
             OnPropertyChanged();
             OnPropertyChanged(nameof(Summary));
             editor.OnManifestEdited();
+            if (IsPreviewExpanded)
+                _ = Preview?.RunNowAsync();
         }
     }
 

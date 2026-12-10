@@ -149,7 +149,12 @@ public sealed class PresetPickerViewModel : ViewModelBase
         {
             if (entry.Runtime == PresetRuntime.Terrain)
             {
-                GenerationMode mode = services.Presets.Load(entry).Manifest?.Terrain?.Mode ?? GenerationMode.Terrain;
+                PresetManifest? manifest = services.Presets.Load(entry).Manifest;
+                GenerationMode mode = manifest?.Layers
+                        .SelectMany(layer => layer.Nodes)
+                        .FirstOrDefault(node => node.Kind == PresetNodeKind.Terrain)?.Terrain?.Mode
+                    ?? manifest?.Terrain?.Mode
+                    ?? GenerationMode.Terrain;
                 PresetPickerKind kind = mode == GenerationMode.Fields
                     ? PresetPickerKind.Fields
                     : mode == GenerationMode.Beautiful

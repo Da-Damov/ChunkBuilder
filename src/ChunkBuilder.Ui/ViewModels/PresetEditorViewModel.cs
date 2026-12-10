@@ -123,6 +123,13 @@ public sealed class PresetEditorViewModel : ViewModelBase
     public bool CanEditId => IsEditable && IsDraft;
     public bool CanEditHeader => IsEditable;
 
+    /// <summary>Terrain-пресет: один слой и один узел, добавление структуры недоступно.</summary>
+    public bool CanAddStructure => IsEditable && IsScripts;
+    public bool ShowLayers => HasManifest;
+    public bool HasTerrainError => IsTerrain && manifest?.Layers
+        .SelectMany(layer => layer.Nodes)
+        .Count(node => node.Kind == PresetNodeKind.Terrain) != 1;
+
     /// <summary>
     /// Разрешает правку: встроенный пресет при первом изменении автоматически копируется
     /// в пользовательский корень, и дальше редактируется уже копия. Оригинал не меняется.
@@ -380,13 +387,28 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     // ---------------------------------------------------------------- terrain-форма
 
-    TerrainPresetSettings TerrainModel => terrainCache ??= manifest?.Terrain ?? new TerrainPresetSettings();
+    /// <summary>Узел «Встроенный генератор» текущего terrain-пресета (если он уже есть).</summary>
+    PresetNode? TerrainNode => manifest?.Layers
+        .SelectMany(layer => layer.Nodes)
+        .FirstOrDefault(node => node.Kind == PresetNodeKind.Terrain);
+
+    TerrainPresetSettings TerrainModel => terrainCache ??= TerrainNode?.Terrain
+        ?? manifest?.Terrain ?? new TerrainPresetSettings();
 
     void SetTerrain(Action<TerrainPresetSettings> change)
     {
         if (manifest == null || !EnsureWritable())
             return;
-        TerrainPresetSettings terrain = manifest.Terrain ??= new TerrainPresetSettings();
+        TerrainPresetSettings terrain;
+        if (TerrainNode is { } node)
+        {
+            terrain = node.Terrain ??= new TerrainPresetSettings();
+        }
+        else
+        {
+            terrain = manifest.Terrain ??= new TerrainPresetSettings();
+        }
+
         terrainCache = terrain;
         change(terrain);
         OnManifestEdited();
@@ -598,7 +620,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void AddLayer()
     {
-        if (manifest == null || !EnsureWritable())
+        if (manifest == null || IsTerrain || !EnsureWritable())
             return;
         var layer = new PresetLayer
         {
@@ -612,7 +634,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void RemoveLayer()
     {
-        if (manifest == null || selectedLayer == null || !EnsureWritable())
+        if (manifest == null || selectedLayer == null || IsTerrain || !EnsureWritable())
             return;
         int index = manifest.Layers.IndexOf(selectedLayer.Model);
         if (index < 0)
@@ -641,6 +663,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
         Name = source.Name,
         Enabled = source.Enabled,
         Builds = new List<string>(source.Builds),
+        DisabledBuilds = new List<string>(source.DisabledBuilds),
         Nodes = source.Nodes.Select(CloneNode).ToList()
     };
 
@@ -649,8 +672,26 @@ public sealed class PresetEditorViewModel : ViewModelBase
         Id = source.Id,
         Kind = source.Kind,
         Name = source.Name,
+        Enabled = source.Enabled,
         Script = source.Script,
         Generator = source.Generator,
+        Terrain = source.Terrain == null ? null : new TerrainPresetSettings
+        {
+            Mode = source.Terrain.Mode,
+            Seed = source.Terrain.Seed,
+            BaseHeight = source.Terrain.BaseHeight,
+            Amplitude = source.Terrain.Amplitude,
+            Frequency = source.Terrain.Frequency,
+            FadeWidth = source.Terrain.FadeWidth,
+            FlatHeight = source.Terrain.FlatHeight,
+            WaterLevel = source.Terrain.WaterLevel,
+            RiverDepth = source.Terrain.RiverDepth,
+            CoalPercent = source.Terrain.CoalPercent,
+            IronPercent = source.Terrain.IronPercent,
+            GoldPercent = source.Terrain.GoldPercent,
+            Waterfalls = source.Terrain.Waterfalls,
+            SunLevel = source.Terrain.SunLevel
+        },
         Parameters = source.Parameters.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
         Build = source.Build,
         Placement = source.Placement == null ? null : new BuildPlacement
@@ -680,7 +721,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void AddScriptNode()
     {
-        if (selectedLayer == null || !EnsureWritable())
+        if (selectedLayer == null || IsTerrain || !EnsureWritable())
             return;
         var node = new PresetNode
         {
@@ -698,7 +739,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void AddBuildNode()
     {
-        if (selectedLayer == null || !EnsureWritable())
+        if (selectedLayer == null || IsTerrain || !EnsureWritable())
             return;
         var node = new PresetNode
         {
@@ -716,7 +757,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     void RemoveNode()
     {
-        if (selectedLayer == null || selectedNode == null || !EnsureWritable())
+        if (selectedLayer == null || selectedNode == null || IsTerrain || !EnsureWritable())
             return;
         int index = selectedLayer.Model.Nodes.IndexOf(selectedNode.Model);
         if (index < 0)
@@ -795,9 +836,19 @@ public sealed class PresetEditorViewModel : ViewModelBase
         int keepIndex = selectIndex >= 0
             ? selectIndex
             : Layers.ToList().FindIndex(layer => layer.Model.Id == keepId);
+        var expanded = new HashSet<string>(
+            Layers.Where(layer => layer.IsExpanded).Select(layer => layer.Model.Id), StringComparer.Ordinal);
+
         Layers.Clear();
         foreach (PresetLayer layer in manifest?.Layers ?? new List<PresetLayer>())
-            Layers.Add(new PresetLayerItem(this, layer));
+        {
+            var item = new PresetLayerItem(this, layer);
+            item.IsExpanded = expanded.Contains(layer.Id)
+                || (selectId != null && string.Equals(layer.Id, selectId, StringComparison.Ordinal)
+                    && !expanded.Contains(layer.Id));
+            Layers.Add(item);
+        }
+
         OnPropertyChanged(nameof(HasLayers));
         OnPropertyChanged(nameof(ScriptPaths));
         OnPropertyChanged(nameof(BuildPaths));
@@ -818,13 +869,14 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     async Task AddGlobalBuildAsync()
     {
+        if (IsTerrain)
+            return;
         string? relative = await PickBuildAsync();
         if (relative == null || manifest == null)
             return;
         if (!manifest.BuildPool.Contains(relative, StringComparer.Ordinal))
             manifest.BuildPool.Add(relative);
-        GlobalBuildPool.Add(new PresetBuildPoolRow(relative,
-            new RelayCommand(() => RemoveGlobalBuild(relative))));
+        GlobalBuildPool.Add(CreateGlobalBuildRow(relative));
         OnManifestEdited();
     }
 
@@ -838,9 +890,17 @@ public sealed class PresetEditorViewModel : ViewModelBase
         OnManifestEdited();
     }
 
+    PresetBuildPoolRow CreateGlobalBuildRow(string relative)
+    {
+        string captured = relative;
+        return new PresetBuildPoolRow(captured,
+            new RelayCommand(() => RemoveGlobalBuild(captured)),
+            preview: CreateBuildPreview(() => captured));
+    }
+
     async Task AddLayerBuildAsync()
     {
-        if (selectedLayer == null)
+        if (selectedLayer == null || IsTerrain)
             return;
         string? relative = await PickBuildAsync();
         if (relative == null)
@@ -848,8 +908,8 @@ public sealed class PresetEditorViewModel : ViewModelBase
         if (!selectedLayer.Model.Builds.Contains(relative, StringComparer.Ordinal))
         {
             selectedLayer.Model.Builds.Add(relative);
-            selectedLayer.Builds.Add(new PresetBuildPoolRow(relative,
-                new RelayCommand(() => RemoveLayerBuild(relative))));
+            selectedLayer.Builds.Add(selectedLayer.CreateBuildRow(relative));
+            selectedLayer.NotifyBuildsChanged();
             OnManifestEdited();
         }
     }
@@ -859,9 +919,22 @@ public sealed class PresetEditorViewModel : ViewModelBase
         if (selectedLayer == null || !EnsureWritable() || relative == null)
             return;
         selectedLayer.Model.Builds.Remove(relative);
+        selectedLayer.Model.DisabledBuilds.Remove(relative);
         if (selectedLayer.Builds.FirstOrDefault(row => row.RelativePath == relative) is { } row)
             selectedLayer.Builds.Remove(row);
+        selectedLayer.NotifyBuildsChanged();
         OnManifestEdited();
+    }
+
+    /// <summary>Предпросмотр .bsbuild для строки слоя/пула: путь резолвится внутри пресета.</summary>
+    public PresetBuildPreviewViewModel CreateBuildPreview(Func<string?> relativeProvider)
+        => new(() => ResolvePresetPath(relativeProvider()), services.UiPreferences);
+
+    string? ResolvePresetPath(string? relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative) || string.IsNullOrWhiteSpace(root))
+            return null;
+        return Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
     }
 
     /// <summary>Импорт .bsbuild прямо в выбранный узел постройки.</summary>
@@ -1127,10 +1200,11 @@ public sealed class PresetEditorViewModel : ViewModelBase
             if (manifest.Runtime == PresetRuntime.Terrain)
             {
                 all.AddRange(PresetValidator.Validate(manifest, root));
-                if (manifest.Terrain != null)
+                TerrainPresetSettings? terrain = TerrainNode?.Terrain ?? manifest.Terrain;
+                if (terrain != null)
                 {
-                    GenerationRequest request = manifest.Terrain.ToRequest(
-                        new ChunkSpan(0, 0, 0, 0, 0, 0), manifest.Terrain.Seed, manifest.Terrain.SunLevel);
+                    GenerationRequest request = terrain.ToRequest(
+                        new ChunkSpan(0, 0, 0, 0, 0, 0), terrain.Seed, terrain.SunLevel);
                     var errors = new List<string>();
                     var warnings = new List<string>();
                     request.Validate(errors, warnings);
@@ -1320,8 +1394,14 @@ public sealed class PresetEditorViewModel : ViewModelBase
     public string DraftStatus
     {
         get => draftStatus;
-        private set => SetProperty(ref draftStatus, value);
+        private set
+        {
+            if (SetProperty(ref draftStatus, value))
+                OnPropertyChanged(nameof(HasDraftStatus));
+        }
     }
+
+    public bool HasDraftStatus => !string.IsNullOrWhiteSpace(draftStatus);
 
     public string StatusText
     {
@@ -1583,7 +1663,10 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
         manifest = loaded.Manifest;
         if (manifest != null)
+        {
             NormalizeManifest(manifest);
+            NormalizeTerrain(manifest);
+        }
         isReadOnly = loaded.ReadOnly || entry?.IsBroken == true || manifest == null;
         IsDirty = false;
         DraftStatus = IsDraft ? "Черновик восстановлен." : "";
@@ -1597,8 +1680,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
         GlobalBuildPool.Clear();
         foreach (string build in manifest?.BuildPool ?? new List<string>())
-            GlobalBuildPool.Add(new PresetBuildPoolRow(build,
-                new RelayCommand(() => RemoveGlobalBuild(build))));
+            GlobalBuildPool.Add(CreateGlobalBuildRow(build));
 
         RebuildLayers();
         RebuildFiles();
@@ -1630,6 +1712,8 @@ public sealed class PresetEditorViewModel : ViewModelBase
         {
             if (layer.Builds is null)
                 layer.Builds = new List<string>();
+            if (layer.DisabledBuilds is null)
+                layer.DisabledBuilds = new List<string>();
             if (layer.Nodes is null)
                 layer.Nodes = new List<PresetNode>();
             foreach (PresetNode node in layer.Nodes)
@@ -1638,6 +1722,57 @@ public sealed class PresetEditorViewModel : ViewModelBase
                     node.Parameters = new Dictionary<string, object?>();
             }
         }
+    }
+
+    /// <summary>
+    /// Terrain-пресет показывается одним слоем и узлом «Встроенный генератор». Старый
+    /// manifest.terrain остаётся fallback: при загрузке значения переносятся в узел, чтобы
+    /// редактор и запуск работали с одним источником.
+    /// </summary>
+    static void NormalizeTerrain(PresetManifest manifest)
+    {
+        if (manifest.Runtime != PresetRuntime.Terrain)
+            return;
+        if (manifest.Layers.Count == 0)
+        {
+            manifest.Layers.Add(new PresetLayer
+            {
+                Id = FreeTerrainLayerId(manifest),
+                Name = "Слои"
+            });
+        }
+
+        PresetLayer layer = manifest.Layers[0];
+        PresetNode? node = manifest.Layers
+            .SelectMany(item => item.Nodes)
+            .FirstOrDefault(item => item.Kind == PresetNodeKind.Terrain);
+        if (node == null)
+        {
+            layer.Nodes.Add(new PresetNode
+            {
+                Id = "terrain",
+                Kind = PresetNodeKind.Terrain,
+                Name = "Встроенный генератор",
+                Terrain = manifest.Terrain ?? new TerrainPresetSettings()
+            });
+        }
+        else
+        {
+            node.Terrain ??= manifest.Terrain ?? new TerrainPresetSettings();
+        }
+
+        // Узел стал единственным источником: старый fallback больше не нужен и не должен
+        // расходиться со значениями формы.
+        manifest.Terrain = null;
+    }
+
+    static string FreeTerrainLayerId(PresetManifest manifest)
+    {
+        var used = new HashSet<string>(manifest.Layers.Select(layer => layer.Id), StringComparer.Ordinal);
+        string candidate = "layers";
+        for (int i = 2; used.Contains(candidate); i++)
+            candidate = "layers-" + i.ToString(CultureInfo.InvariantCulture);
+        return candidate;
     }
 
     void ClearAll()
@@ -1680,7 +1815,8 @@ public sealed class PresetEditorViewModel : ViewModelBase
                      nameof(HasReadOnlyBanner), nameof(Id), nameof(Name), nameof(Description),
                      nameof(Author), nameof(HasTags), nameof(Seed), nameof(DefaultLight),
                      nameof(OverwriteExisting), nameof(SelectedBackupOption), nameof(IsDirty),
-                     nameof(DraftStatus), nameof(CanEditScript)
+                     nameof(DraftStatus), nameof(CanEditScript), nameof(CanAddStructure),
+                     nameof(ShowLayers), nameof(HasTerrainError)
                  })
             OnPropertyChanged(property);
         NotifyTerrainFields();

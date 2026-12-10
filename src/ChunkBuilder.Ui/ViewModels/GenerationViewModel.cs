@@ -842,12 +842,19 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
     }
 
+    /// <summary>Режим terrain-пресета: значения узла главнее старого блока terrain.</summary>
+    static GenerationMode? TerrainModeOf(PresetManifest manifest)
+        => manifest.Layers
+               .SelectMany(layer => layer.Nodes)
+               .FirstOrDefault(node => node.Kind == PresetNodeKind.Terrain)?.Terrain?.Mode
+           ?? manifest.Terrain?.Mode;
+
     async Task<bool> ConfirmRunAsync(PresetPlan plan, PresetManifest manifest, CancellationToken ct)
     {
         string summary = PlanSummary(plan);
         if (GenerateNewWorld)
             summary = "Новый мир: " + ResolvedNewWorldPath + "\n" + summary;
-        if (manifest.Runtime == PresetRuntime.Terrain && manifest.Terrain?.Mode == GenerationMode.Beautiful)
+        if (manifest.Runtime == PresetRuntime.Terrain && TerrainModeOf(manifest) == GenerationMode.Beautiful)
         {
             return await dialogs.ConfirmAsync(
                 "Красивый мир",
