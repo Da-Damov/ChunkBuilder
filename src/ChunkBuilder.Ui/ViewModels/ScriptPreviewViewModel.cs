@@ -14,9 +14,9 @@ public sealed record PreviewRequest(string PresetRoot, PresetManifest Manifest, 
     int Seed, int DefaultLight);
 
 /// <summary>
-/// Превью 2D/3D с настраиваемой областью 1/2/4/8/16 чанков: debounce, отмена прошлого расчёта,
-/// легенда блоков, сохранение размера и вида в UiPreferences. Расчёт выполняет Core/Scripting,
-/// ViewModel только готовит аргументы и отображает Heightmap.
+/// Превью 2D/3D с настраиваемой областью 2/4/8/16/32 чанка и шагом рендера: debounce, отмена
+/// прошлого расчёта, легенда блоков, сохранение размера, вида и шага в UiPreferences. Расчёт
+/// выполняет Core/Scripting, ViewModel только готовит аргументы и отображает Heightmap.
 /// </summary>
 public sealed class ScriptPreviewViewModel : ViewModelBase
 {
@@ -28,6 +28,7 @@ public sealed class ScriptPreviewViewModel : ViewModelBase
     bool autoPreview = true;
     bool isPreviewBusy;
     int previewDelayMs = 350;
+    int lastExplicitStep = 1;
     Heightmap? previewMap;
     string previewStatus = "Превью не рассчитано.";
     string elapsedText = "";
@@ -36,6 +37,7 @@ public sealed class ScriptPreviewViewModel : ViewModelBase
     {
         this.requestProvider = requestProvider ?? throw new ArgumentNullException(nameof(requestProvider));
         this.preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
+        lastExplicitStep = preferences.PreviewStep > 0 ? preferences.PreviewStep : 1;
 
         SizeOptions = UiPreferencesService.PreviewChunkSizes
             .Select(size => new PreviewSizeOption(size,
@@ -91,7 +93,7 @@ public sealed class ScriptPreviewViewModel : ViewModelBase
             int next = UiPreferencesService.NormalizePreviewSize(value);
             if (preferences.PreviewChunkSize == next)
                 return;
-            preferences.UpdatePreview(next, preferences.Preview3D);
+            preferences.UpdatePreview(next, preferences.Preview3D, preferences.PreviewStep);
             SyncSizeOptions();
             OnPropertyChanged();
             OnPropertyChanged(nameof(AreaText));
@@ -108,10 +110,74 @@ public sealed class ScriptPreviewViewModel : ViewModelBase
         {
             if (preferences.Preview3D == value)
                 return;
-            preferences.UpdatePreview(preferences.PreviewChunkSize, value);
+            preferences.UpdatePreview(preferences.PreviewChunkSize, value, preferences.PreviewStep);
             OnPropertyChanged();
         }
     }
+
+    /// <summary>
+    /// Шаг рендера превью: 0 — «Авто» (карта ≤256×256 точек), иначе 1..1024. Значение
+    /// хранится в UiPreferences и передаётся в расчёт как есть.
+    /// </summary>
+    public int PreviewStep
+    {
+        get => preferences.PreviewStep;
+        set
+        {
+            int next = UiPreferencesService.NormalizePreviewStep(value);
+            if (next > 0)
+                lastExplicitStep = next;
+            if (preferences.PreviewStep == next)
+                return;
+            preferences.UpdatePreview(preferences.PreviewChunkSize, preferences.Preview3D, next);
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(AutoStep));
+            OnPropertyChanged(nameof(PreviewStepValue));
+            OnPropertyChanged(nameof(StepText));
+            OnPropertyChanged(nameof(AreaText));
+            SchedulePreview();
+        }
+    }
+
+    /// <summary>«Авто»: шаг подбирается так, чтобы сторона карты была ≤ 256 точек.</summary>
+    public bool AutoStep
+    {
+        get => preferences.PreviewStep == 0;
+        set
+        {
+            int next = value ? 0 : lastExplicitStep;
+            if ((preferences.PreviewStep == 0) == value)
+            {
+                // Повторный клик не должен снимать отметку с выбранного варианта.
+                OnPropertyChanged(nameof(AutoStep));
+                return;
+            }
+            PreviewStep = next;
+        }
+    }
+
+    /// <summary>Поле явного шага: при «Авто» показывает последнее введённое значение.</summary>
+    public decimal PreviewStepValue
+    {
+        get => preferences.PreviewStep == 0 ? lastExplicitStep : preferences.PreviewStep;
+        set
+        {
+            int next = (int)decimal.Round(value);
+            if (preferences.PreviewStep == 0 && next == lastExplicitStep)
+            {
+                OnPropertyChanged(nameof(PreviewStepValue));
+                return;
+            }
+            PreviewStep = next;
+        }
+    }
+
+    public decimal StepMinimum => 1;
+    public decimal StepMaximum => UiPreferencesService.MaxPreviewStep;
+
+    public string StepText => preferences.PreviewStep == 0
+        ? "Шаг рендера: Авто"
+        : "Шаг рендера: " + preferences.PreviewStep.ToString(CultureInfo.InvariantCulture);
 
     public bool AutoPreview
     {
@@ -156,7 +222,7 @@ public sealed class ScriptPreviewViewModel : ViewModelBase
     /// <summary>
     /// Область превью: N×N чанков по X/Z вокруг центра диапазона. Если диапазон больше области,
     /// показывается его центральная часть; если меньше — область расширяется вокруг него,
-    /// чтобы выбор 1/2/4/8/16 всегда менял превью. Y всегда из диапазона.
+    /// чтобы выбор 2/4/8/16/32 всегда менял превью. Y всегда из диапазона.
     /// </summary>
     public static ChunkSpan AreaSpan(ChunkSpan span, int size)
     {
@@ -188,7 +254,7 @@ public sealed class ScriptPreviewViewModel : ViewModelBase
             if (request == null)
                 return "Область: выберите пресет и диапазон.";
             ChunkSpan area = AreaSpan(request.Span, PreviewChunkSize);
-            int step = ScriptPreview.EffectiveStep(area, 1);
+            int step = ScriptPreview.EffectiveStep(area, preferences.PreviewStep);
             int sizeX = area.Cx1 - area.Cx0 + 1;
             int sizeZ = area.Cz1 - area.Cz0 + 1;
             ChunkSpan range = request.Span;
@@ -285,7 +351,7 @@ public sealed class ScriptPreviewViewModel : ViewModelBase
                 Span = area,
                 Seed = request.Seed,
                 DefaultLight = request.DefaultLight,
-                Step = 1,
+                Step = preferences.PreviewStep,
                 CancellationToken = cts.Token
             }), cts.Token);
             watch.Stop();

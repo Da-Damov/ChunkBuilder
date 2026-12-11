@@ -8,7 +8,9 @@
              x:Class="ChunkBuilder.Views.GenerationView"
              x:DataType="vm:GenerationViewModel">
 
-    <ScrollViewer Classes="page">
+    <ScrollViewer Classes="page" BringIntoViewOnFocusChange="False"
+                  LayoutUpdated="OnScrollViewerLayoutUpdated"
+                  SizeChanged="OnScrollViewerSizeChanged">
         <StackPanel MaxWidth="1180" HorizontalAlignment="Stretch" Spacing="0">
 
             <!-- 1) Мир -->
@@ -221,27 +223,31 @@
             <Border Classes="card">
                 <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Запуск" />
-                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding RunSummary}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding RunPresetText}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding RunTotalChunksText}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding RunExistingChunksText}" />
 
                     <StackPanel Spacing="{DynamicResource SpaceSm}">
-                        <TextBlock Classes="field-label" Text="Существующие чанки в диапазоне:" />
+                        <TextBlock Classes="field-label" Text="Перезаписывать / Пропускать" />
                         <Border Classes="segwrap">
                             <UniformGrid Rows="1">
-                                <ToggleButton Classes="seg" Content="Пропускать"
-                                              IsChecked="{Binding SkipExisting, Mode=OneWay}"
-                                              Command="{Binding SelectConflictPolicyCommand}"
-                                              CommandParameter="skip" />
                                 <ToggleButton Classes="seg" Content="Перезаписывать"
-                                              IsChecked="{Binding OverwriteExisting, Mode=OneWay}"
-                                              Command="{Binding SelectConflictPolicyCommand}"
-                                              CommandParameter="overwrite" />
+                                              IsChecked="{Binding OverwriteExisting, Mode=TwoWay}" />
+                                <ToggleButton Classes="seg" Content="Пропускать"
+                                              IsChecked="{Binding SkipExisting, Mode=TwoWay}" />
                             </UniformGrid>
                         </Border>
-                        <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ConflictHint}" />
                     </StackPanel>
 
-                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ThreadsText}" />
-                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding ThreadsHint}" />
+                    <TextBlock Classes="sub" Text="Потоков задействовано:" />
+                    <ComboBox ItemsSource="{Binding ThreadOptions}"
+                              SelectedItem="{Binding SelectedThreadOption, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate DataType="models:ThreadOption">
+                                <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
 
                     <WrapPanel Orientation="Horizontal"
                                ItemSpacing="{DynamicResource SpaceMd}"
@@ -251,12 +257,7 @@
                     </WrapPanel>
 
                     <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" />
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
-                        <TextBlock Grid.Column="0" Classes="sub mono" Text="{Binding ProgressCount}"
-                                   VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" Classes="sub" Text="{Binding CurrentStep}"
-                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    </Grid>
+                    <TextBlock Classes="sub mono" Text="{Binding ProgressCount}" />
                 </StackPanel>
             </Border>
 

@@ -143,6 +143,14 @@ public sealed class AvaloniaDialogService : IDialogService
         }
     }
 
+    public async Task<string?> RenamePresetAsync(string currentName, string suggestedName, CancellationToken ct)
+    {
+        var vm = new RenamePresetDialogViewModel(currentName, suggestedName);
+        var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.Closed += name => result.TrySetResult(name);
+        return await ShowAsync(vm, result.Task, ct);
+    }
+
     public async Task<string?> PickFolderAsync(string title, CancellationToken ct)
     {
         IStorageProvider? storage = GetStorage();
@@ -287,14 +295,6 @@ public sealed class AvaloniaDialogService : IDialogService
         return target;
     }
 
-    public async Task<ScriptBackupMode?> ConfirmScriptBackupAsync(long plannedChunks, int threshold,
-        CancellationToken ct)
-    {
-        var vm = new ScriptBackupDialogViewModel(plannedChunks, threshold);
-        var result = new TaskCompletionSource<ScriptBackupMode?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        vm.Closed += choice => result.TrySetResult(choice);
-        return await ShowAsync(vm, result.Task, ct);
-    }
 
     public async Task<string?> ImportPresetFolderAsync(string title, CancellationToken ct)
         => await ImportFolderAsync(title, WorldWorkspace.CreatePresetImportRoot, ct);

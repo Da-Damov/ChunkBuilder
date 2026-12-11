@@ -176,7 +176,7 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                         <TextBlock Classes="sub" TextWrapping="Wrap"
-                                   Text="«Авто» = min(4, ядра−1); на Android осторожно из-за big.LITTLE и нагрева. Скрипты используют потоки только при радиус=0 и состоянии «чанк»." />
+                                   Text="«Все» = все доступные ядра; на Android не больше 4. Результат не зависит от числа потоков." />
                     </StackPanel>
 
                     <!-- Скриптовая генерация -->

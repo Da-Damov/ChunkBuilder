@@ -51,12 +51,6 @@ public sealed class PresetEditorViewModel : ViewModelBase
         this.services = services ?? throw new ArgumentNullException(nameof(services));
         this.dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
 
-        BackupOptions = new[]
-        {
-            new PresetBackupOption("Затронутые файлы", PresetBackupMode.Touched),
-            new PresetBackupOption("Без бэкапа", PresetBackupMode.None)
-        };
-
         AddTagCommand = new RelayCommand(AddTag);
         AddLayerCommand = new RelayCommand(AddLayer);
         RemoveLayerCommand = new RelayCommand(RemoveLayer, () => CanRemoveLayer);
@@ -363,23 +357,6 @@ public sealed class PresetEditorViewModel : ViewModelBase
             if (!EnsureWritable())
                 return;
             manifest.Run.Overwrite = value;
-            OnPropertyChanged();
-            OnManifestEdited();
-        }
-    }
-
-    public IReadOnlyList<PresetBackupOption> BackupOptions { get; }
-
-    public PresetBackupOption? SelectedBackupOption
-    {
-        get => BackupOptions.FirstOrDefault(option => option.Mode == (manifest?.Run.Backup ?? PresetBackupMode.Touched));
-        set
-        {
-            if (manifest == null || value == null || manifest.Run.Backup == value.Mode)
-                return;
-            if (!EnsureWritable())
-                return;
-            manifest.Run.Backup = value.Mode;
             OnPropertyChanged();
             OnManifestEdited();
         }
@@ -1568,6 +1545,8 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
         StatusText = "Черновик сохранён как пресет: " + id;
         DraftStatus = "";
+        // Удаляем временный черновик после успешного сохранения как пользовательский пресет
+        services.PresetService.ClearDraft();
         PresetListChanged?.Invoke(promoted.FolderPath);
         if (entry == null || IsDraft
             || !string.Equals(entry.FolderPath, promoted.FolderPath, StringComparison.Ordinal))
@@ -1814,7 +1793,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
                      nameof(SourceText), nameof(SchemaText), nameof(RuntimeText), nameof(ReadOnlyBanner),
                      nameof(HasReadOnlyBanner), nameof(Id), nameof(Name), nameof(Description),
                      nameof(Author), nameof(HasTags), nameof(Seed), nameof(DefaultLight),
-                     nameof(OverwriteExisting), nameof(SelectedBackupOption), nameof(IsDirty),
+                     nameof(OverwriteExisting), nameof(IsDirty),
                      nameof(DraftStatus), nameof(CanEditScript), nameof(CanAddStructure),
                      nameof(ShowLayers), nameof(HasTerrainError)
                  })

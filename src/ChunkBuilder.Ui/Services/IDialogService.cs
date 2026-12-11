@@ -92,12 +92,6 @@ public interface IDialogService
     Task<string?> PickScriptFileAsync(string title, CancellationToken ct);
 
     /// <summary>
-    /// Большой скриптовый прогон: «Затронутые файлы» / «Без бэкапа» / «Отмена».
-    /// null — пользователь закрыл диалог.
-    /// </summary>
-    Task<ScriptBackupMode?> ConfirmScriptBackupAsync(long plannedChunks, int threshold, CancellationToken ct);
-
-    /// <summary>
     /// Папка пресета через SAF. Если локального пути нет, дерево копируется во внутреннее
     /// хранилище приложения, и возвращается этот локальный путь.
     /// </summary>
@@ -117,4 +111,9 @@ public interface IDialogService
 
     /// <summary>Импорт пресета с уже занятым id: пропустить, перезаписать или переименовать.</summary>
     Task<PresetConflictChoice> ConfirmPresetConflictAsync(string presetId, CancellationToken ct);
+
+    /// <summary>
+    /// Конфликт имени пресета: возвращает новое имя или null («Отмена»).
+    /// </summary>
+    Task<string?> RenamePresetAsync(string currentName, string suggestedName, CancellationToken ct);
 }

@@ -43,11 +43,14 @@ public sealed class UiPreferencesService
     public const double MinSize = 10;
     public const double MaxSize = 28;
 
-    /// <summary>Допустимые области превью в чанках по стороне (ui-flow §8).</summary>
-    public static readonly int[] PreviewChunkSizes = { 1, 2, 4, 8, 16 };
+    /// <summary>Допустимые области превью в чанках по стороне (ui-flow §6); 1×1 нормализуется в 2×2.</summary>
+    public static readonly int[] PreviewChunkSizes = { 2, 4, 8, 16, 32 };
 
     /// <summary>На телефоне превью по умолчанию меньше: 2×2 чанка вместо 4×4.</summary>
     public static int DefaultPreviewChunkSize => OperatingSystem.IsAndroid() ? 2 : 4;
+
+    /// <summary>Верхняя граница явного шага рендера превью; 0 — «Авто».</summary>
+    public const int MaxPreviewStep = 1024;
 
     public const int MaxRecentPresets = 10;
 
@@ -86,8 +89,11 @@ public sealed class UiPreferencesService
     public double SectionFontSize { get; private set; } = DefaultSectionFontSize;
     public ShellLayoutMode Layout { get; private set; } = DefaultLayout;
 
-    /// <summary>Сторона области превью в чанках: 1/2/4/8/16.</summary>
+    /// <summary>Сторона области превью в чанках: 2/4/8/16/32.</summary>
     public int PreviewChunkSize { get; private set; } = DefaultPreviewChunkSize;
+
+    /// <summary>Шаг рендера превью: 0 — «Авто», иначе 1..1024 (ui-flow §6).</summary>
+    public int PreviewStep { get; private set; }
 
     /// <summary>Последний выбранный вид превью: 2D или 3D.</summary>
     public bool Preview3D { get; private set; }
@@ -117,14 +123,16 @@ public sealed class UiPreferencesService
         Changed?.Invoke();
     }
 
-    /// <summary>Область и вид превью запоминаются между сессиями (ui-flow §8).</summary>
-    public void UpdatePreview(int chunkSize, bool is3D)
+    /// <summary>Область, вид и шаг превью запоминаются между сессиями (ui-flow §6).</summary>
+    public void UpdatePreview(int chunkSize, bool is3D, int step)
     {
         int size = NormalizePreviewSize(chunkSize);
-        if (PreviewChunkSize == size && Preview3D == is3D)
+        int normalizedStep = NormalizePreviewStep(step);
+        if (PreviewChunkSize == size && Preview3D == is3D && PreviewStep == normalizedStep)
             return;
         PreviewChunkSize = size;
         Preview3D = is3D;
+        PreviewStep = normalizedStep;
         Save();
         Changed?.Invoke();
     }
@@ -176,7 +184,7 @@ public sealed class UiPreferencesService
         app.Resources["SectionItemFontSize"] = SectionFontSize;
     }
 
-    /// <summary>Область превью приводится к одному из допустимых значений 1/2/4/8/16.</summary>
+    /// <summary>Область превью приводится к одному из допустимых значений 2/4/8/16/32.</summary>
     public static int NormalizePreviewSize(int value)
     {
         int best = PreviewChunkSizes[0];
@@ -188,6 +196,10 @@ public sealed class UiPreferencesService
 
         return best;
     }
+
+    /// <summary>Шаг рендера: 0 — «Авто», иначе 1..1024; отрицательные значения тоже «Авто».</summary>
+    public static int NormalizePreviewStep(int value)
+        => value <= 0 ? 0 : Math.Clamp(value, 1, MaxPreviewStep);
 
     private static double Clamp(double value)
         => double.IsFinite(value) ? Math.Clamp(Math.Round(value), MinSize, MaxSize) : DefaultSidebarFontSize;
@@ -211,6 +223,7 @@ public sealed class UiPreferencesService
             Layout = ParseLayout(doc.Layout) ?? DefaultLayout;
             PreviewChunkSize = NormalizePreviewSize(doc.PreviewChunkSize ?? DefaultPreviewChunkSize);
             Preview3D = doc.Preview3D ?? false;
+            PreviewStep = NormalizePreviewStep(doc.PreviewStep ?? 0);
             LastPresetId = string.IsNullOrWhiteSpace(doc.LastPresetId) ? null : doc.LastPresetId;
             if (doc.FavoritePresetIds is { } favorites)
                 favoritePresetIds.AddRange(favorites.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal));
@@ -236,6 +249,7 @@ public sealed class UiPreferencesService
                 Layout = Layout.ToString(),
                 PreviewChunkSize = PreviewChunkSize,
                 Preview3D = Preview3D,
+                PreviewStep = PreviewStep,
                 FavoritePresetIds = favoritePresetIds.ToList(),
                 RecentPresetIds = recentPresetIds.ToList(),
                 LastPresetId = LastPresetId
@@ -258,6 +272,7 @@ public sealed class UiPreferencesService
         public string? Layout { get; set; }
         public int? PreviewChunkSize { get; set; }
         public bool? Preview3D { get; set; }
+        public int? PreviewStep { get; set; }
         public List<string>? FavoritePresetIds { get; set; }
         public List<string>? RecentPresetIds { get; set; }
         public string? LastPresetId { get; set; }

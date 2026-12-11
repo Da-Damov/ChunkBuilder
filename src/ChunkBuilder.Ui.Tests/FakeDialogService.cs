@@ -16,8 +16,6 @@ public sealed class FakeDialogService : IDialogService
 {
     public bool ConfirmResult { get; set; } = true;
     public LimitChoice? LimitResult { get; set; }
-    public ScriptBackupMode? ScriptBackupResult { get; set; }
-    public int ScriptBackupCalls { get; private set; }
     public int ConfirmCalls { get; private set; }
     public int LimitCalls { get; private set; }
     public List<(string Title, string Message)> Confirmations { get; } = new();
@@ -88,13 +86,6 @@ public sealed class FakeDialogService : IDialogService
     public Task<string?> PickScriptFileAsync(string title, CancellationToken ct)
         => Task.FromResult<string?>(null);
 
-    public Task<ScriptBackupMode?> ConfirmScriptBackupAsync(long plannedChunks, int threshold,
-        CancellationToken ct)
-    {
-        ScriptBackupCalls++;
-        return Task.FromResult(ScriptBackupResult);
-    }
-
     public string? PresetFolderResult { get; set; }
     public Stream? PresetArchiveStream { get; set; }
     public string? BuildFileResult { get; set; }
@@ -123,5 +114,14 @@ public sealed class FakeDialogService : IDialogService
     {
         ConflictCalls++;
         return Task.FromResult(ConflictResult);
+    }
+
+    public string? RenamePresetResult { get; set; }
+    public int RenamePresetCalls { get; private set; }
+
+    public Task<string?> RenamePresetAsync(string currentName, string suggestedName, CancellationToken ct)
+    {
+        RenamePresetCalls++;
+        return Task.FromResult(RenamePresetResult);
     }
 }

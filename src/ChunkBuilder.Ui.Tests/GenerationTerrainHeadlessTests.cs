@@ -18,10 +18,11 @@ using Xunit;
 namespace ChunkBuilder.Ui.Tests;
 
 /// <summary>
-/// Headless-приёмка раздела «Генерация»: terrain-форма, превью с областью, лимит 8192,
-/// план и подтверждения через PresetOperation. Пиксели и вёрстка не проверяются.
+/// Headless-проверки terrain-части «Генерации»: режимы и параметры встроенного генератора,
+/// мягкий лимит 8192, план/запуск, конфликт имени, область превью, потоки, shell и вёрстка
+/// без ошибок биндинга. Пиксели не проверяются.
 /// </summary>
-public class GenerationHeadlessTests
+public class GenerationTerrainHeadlessTests
 {
     [AvaloniaFact]
     public void SwitchingTerrainModes_ChangesParameterSetAndPresets()
@@ -150,7 +151,7 @@ public class GenerationHeadlessTests
     }
 
     [AvaloniaFact]
-    public async Task Run_CancelConfirmation_DoesNotRun()
+    public async Task Run_WithoutConfirm_DoesRun()
     {
         using var f = new PresetGenerationFixture();
         f.WriteTerrainPreset("terrain", "Рельеф");
@@ -158,14 +159,45 @@ public class GenerationHeadlessTests
         f.SetRange(0, 0, 0, 0, 0, 0);
         ChunkFiles.WriteFilled(f.World, 0, 0, 0, WorldGenerator.Stone, 0);
         f.Generation.Editor.OverwriteExisting = true;
-        f.Dialogs.ConfirmResult = false;
 
         await f.Generation.RunAsync();
 
-        Assert.True(f.Dialogs.ConfirmCalls > 0);
-        Assert.Contains(f.Dialogs.Confirmations, c => c.Title == "Запуск пресета");
-        Assert.Null(f.Generation.LastReport);
+        Assert.Equal(0, f.Dialogs.ConfirmCalls);
+        Assert.NotNull(f.Dialogs.LastReport);
         Assert.True(File.Exists(ChunkFiles.ChunkPath(f.World, 0, 0, 0)));
+    }
+
+    [AvaloniaFact]
+    public async Task Run_NameConflictCancel_DoesNotRun()
+    {
+        using var f = new PresetGenerationFixture();
+        f.WriteTerrainPreset("terrain", "Рельеф");
+        f.WriteTerrainPreset("terrain-copy", "Рельеф");
+        f.Select(Path.Combine(f.UserPresets, "terrain"));
+        f.SetRange(0, 0, 0, 0, 0, 0);
+
+        f.Dialogs.RenamePresetResult = null;
+        await f.Generation.RunAsync();
+
+        Assert.Equal(1, f.Dialogs.RenamePresetCalls);
+        Assert.Null(f.Generation.LastReport);
+    }
+
+    [AvaloniaFact]
+    public async Task Run_NameConflictRename_UpdatesNameAndRuns()
+    {
+        using var f = new PresetGenerationFixture();
+        f.WriteTerrainPreset("terrain", "Рельеф");
+        f.WriteTerrainPreset("terrain-copy", "Рельеф");
+        f.Select(Path.Combine(f.UserPresets, "terrain"));
+        f.SetRange(0, 0, 0, 0, 0, 0);
+        f.Dialogs.RenamePresetResult = "Рельеф 2";
+
+        await f.Generation.RunAsync();
+
+        Assert.Equal(1, f.Dialogs.RenamePresetCalls);
+        Assert.Equal("Рельеф 2", f.Generation.Editor.Name);
+        Assert.NotNull(f.Dialogs.LastReport);
     }
 
     [AvaloniaFact]
@@ -176,7 +208,7 @@ public class GenerationHeadlessTests
         f.Select(Path.Combine(f.UserPresets, "terrain"));
         f.SetRange(0, 0, 0, 96, 0, 0); // 4×1 чанков
 
-        f.Generation.Preview.PreviewChunkSize = 1;
+        f.Generation.Preview.PreviewChunkSize = 2;
         await f.Generation.Preview.RunNowAsync();
         Heightmap small = f.Generation.Preview.PreviewMap!;
 
@@ -184,7 +216,7 @@ public class GenerationHeadlessTests
         await f.Generation.Preview.RunNowAsync();
         Heightmap large = f.Generation.Preview.PreviewMap!;
 
-        Assert.Equal(32, small.Width);
+        Assert.Equal(64, small.Width);
         Assert.Equal(128, large.Width);
         Assert.True(large.Width > small.Width);
         Assert.Contains("Область:", f.Generation.Preview.AreaText);
@@ -212,7 +244,7 @@ public class GenerationHeadlessTests
     }
 
     [AvaloniaFact]
-    public void Settings_GenerationThreads_RoundTripAndReachRunSummary()
+    public void Settings_GenerationThreads_RoundTrip()
     {
         using var f = new PresetGenerationFixture();
         var settings = new SettingsViewModel(f.Services);
@@ -220,11 +252,12 @@ public class GenerationHeadlessTests
         settings.GenerationThreads = settings.GenerationThreadOptions.Single(option => option.Value == 4);
         Assert.Equal(4, f.Services.Settings.GetCurrent().GenerationThreads);
         Assert.Equal(4, f.Generation.Threads);
-        Assert.Contains("Потоков: 4", f.Generation.ThreadsText);
+        Assert.Contains("Все", f.Generation.ThreadOptions.Select(option => option.Label));
+        Assert.Contains("4", f.Generation.ThreadOptions.Select(option => option.Label));
 
         settings.GenerationThreads = settings.GenerationThreadOptions.Single(option => option.Value == 0);
         Assert.Equal(0, f.Services.Settings.GetCurrent().GenerationThreads);
-        Assert.Contains("Авто", f.Generation.ThreadsText);
+        Assert.Equal(0, f.Generation.Threads);
     }
 
     [AvaloniaFact]

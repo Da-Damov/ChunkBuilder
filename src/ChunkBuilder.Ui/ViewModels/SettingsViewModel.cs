@@ -188,15 +188,8 @@ public sealed class SettingsViewModel : ViewModelBase
 
     // ---------------------------------------------------------------- генерация
 
-    /// <summary>Потоки генерации: «Авто» (0) или фиксированное число 1/2/4/8.</summary>
-    public IReadOnlyList<ThreadOption> GenerationThreadOptions { get; } = new[]
-    {
-        new ThreadOption("Авто", 0),
-        new ThreadOption("1", 1),
-        new ThreadOption("2", 2),
-        new ThreadOption("4", 4),
-        new ThreadOption("8", 8)
-    };
+    /// <summary>Потоки генерации: «Все» (0) или фиксированное число 1..CPU (Android — до 4).</summary>
+    public IReadOnlyList<ThreadOption> GenerationThreadOptions { get; } = ThreadOption.GenerationOptions();
 
     public ThreadOption? GenerationThreads
     {
@@ -312,7 +305,7 @@ public sealed class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(ScriptBackup));
         scriptDefaultLight = Math.Clamp(current.ScriptDefaultLight, 0, 15);
         OnPropertyChanged(nameof(ScriptDefaultLight));
-        generationThreads = Math.Clamp(current.GenerationThreads, 0, 8);
+        generationThreads = Math.Clamp(current.GenerationThreads, 0, GenerateOperation.MaxThreads);
         OnPropertyChanged(nameof(GenerationThreads));
         sidebarIconSize = (decimal?)services.UiPreferences.SidebarIconSize;
         sidebarFontSize = (decimal?)services.UiPreferences.SidebarFontSize;

@@ -56,6 +56,24 @@
                 </Border>
             </StackPanel>
 
+            <!-- Шаг рендера: «Авто» или явное число 1..1024, значение хранится в UiPreferences. -->
+            <StackPanel Spacing="{DynamicResource SpaceSm}">
+                <TextBlock Classes="field-label" Text="Шаг рендера:" />
+                <WrapPanel Orientation="Horizontal"
+                           ItemSpacing="{DynamicResource SpaceLg}"
+                           LineSpacing="{DynamicResource SpaceSm}">
+                    <CheckBox Content="Авто" IsChecked="{Binding AutoStep, Mode=TwoWay}"
+                              VerticalAlignment="Center" />
+                    <NumericUpDown Classes="mono" Width="130"
+                                   Minimum="{Binding StepMinimum}"
+                                   Maximum="{Binding StepMaximum}"
+                                   Increment="1"
+                                   FormatString="0"
+                                   IsEnabled="{Binding !AutoStep}"
+                                   Value="{Binding PreviewStepValue, Mode=TwoWay}" />
+                </WrapPanel>
+            </StackPanel>
+
             <WrapPanel Orientation="Horizontal"
                        ItemSpacing="{DynamicResource SpaceLg}"
                        LineSpacing="{DynamicResource SpaceSm}">

@@ -16,11 +16,12 @@ using Xunit;
 namespace ChunkBuilder.Ui.Tests;
 
 /// <summary>
-/// Headless-приёмка раздела «Генерация» через выпадающий список пресетов (прежний браузер убран):
-/// каталог, битые пресеты, read-only встроенных, редактор слоёв/скриптов, черновик, превью без записи,
-/// план и запуск пресета.
+/// Headless-проверки каталога пресетов (прежний браузер убран, выбор идёт выпадающим списком):
+/// пользовательский пресет перекрывает встроенный, битые пресеты, read-only встроенных,
+/// редактор слоёв/скриптов, черновик, импорт/экспорт, настройки скриптов.
+/// Порядок секций, диапазон, превью и запуск — в <c>GenerationAcceptanceHeadlessTests</c>.
 /// </summary>
-public class PresetBrowserHeadlessTests
+public class PresetCatalogHeadlessTests
 {
     [AvaloniaFact]
     public void Picker_ReadsCatalog_AndUserOverrideWins()
@@ -310,54 +311,6 @@ public class PresetBrowserHeadlessTests
         f.Services.Settings.Update(s => s.ScriptChunkWarningThreshold = 77);
         vm.Refresh();
         Assert.Equal(77, vm.ScriptWarningThreshold);
-    }
-
-    [AvaloniaFact]
-    public async Task Picker_ConfirmScriptBackupAsync_HostsDialogAndReturnsChoice()
-    {
-        ScriptBackupDialogViewModel? captured = null;
-        AvaloniaDialogService.DialogHost = vm => captured = vm as ScriptBackupDialogViewModel;
-        try
-        {
-            var service = new AvaloniaDialogService();
-            Task<ScriptBackupMode?> task = service.ConfirmScriptBackupAsync(9000, 8192, CancellationToken.None);
-            Assert.NotNull(captured);
-            captured!.NoneCommand.Execute(null);
-            Assert.Equal(ScriptBackupMode.None, await task);
-        }
-        finally
-        {
-            AvaloniaDialogService.DialogHost = _ => { };
-        }
-    }
-
-    [AvaloniaFact]
-    public void Picker_ScriptBackupDialogView_MountsInHeadlessWindow()
-    {
-        var vm = new ScriptBackupDialogViewModel(9000, 8192);
-        Window window = new() { Width = 640, Height = 480 };
-        var view = new ScriptBackupDialogView { DataContext = vm };
-        window.Content = view;
-        window.Show();
-        Assert.NotNull(window.Content);
-        window.Close();
-    }
-
-    [AvaloniaFact]
-    public void Picker_BackupDialog_ReturnsChosenMode()
-    {
-        var vm = new ScriptBackupDialogViewModel(9000, 8192);
-        ScriptBackupMode? result = null;
-        vm.Closed += choice => result = choice;
-
-        vm.TouchedCommand.Execute(null);
-        Assert.Equal(ScriptBackupMode.Touched, result);
-
-        vm.NoneCommand.Execute(null);
-        Assert.Equal(ScriptBackupMode.None, result);
-
-        vm.CancelCommand.Execute(null);
-        Assert.Null(result);
     }
 
     [AvaloniaFact]

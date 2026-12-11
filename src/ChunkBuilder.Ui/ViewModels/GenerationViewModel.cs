@@ -21,16 +21,19 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     readonly IDialogService dialogs;
 
     CancellationTokenSource? runCts;
+    CancellationTokenSource? countsCts;
     long limitDecisionPlanned = -1;
     LimitChoice? limitDecision;
+    int countsVersion;
 
     bool isBusy;
     string planText = "Настройте пресет и диапазон — план появится здесь.";
     string statusText = "Готово.";
-    int progressCurrent;
-    int progressTotal;
+    long progressCurrent;
+    long progressTotal;
     double progressPercent;
-    string currentStep = "";
+    long runExistingChunks;
+    int runCountsDelayMs = 250;
     PresetPlan? lastPresetPlan;
     OperationReportUi? lastReport;
 
@@ -72,18 +75,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             OnPropertyChanged(nameof(NewWorldMode));
         });
         RandomizeNewWorldSeedCommand = new RelayCommand(() => NewWorldSeed = RandomSeedText());
-        SelectConflictPolicyCommand = new RelayCommand<string?>(policy =>
-        {
-            bool overwrite = string.Equals(policy, "overwrite", StringComparison.Ordinal);
-            if (Editor.OverwriteExisting == overwrite)
-            {
-                // Повторный клик не должен снимать отметку у выбранного варианта.
-                OnPropertyChanged(nameof(OverwriteExisting));
-                OnPropertyChanged(nameof(SkipExisting));
-                return;
-            }
-            Editor.OverwriteExisting = overwrite;
-        });
 
         newWorldName = RandomWorldName();
         newWorldSeed = RandomSeedText();
@@ -92,24 +83,33 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         PresetPicker.SelectionChanged += OnPresetSelected;
         PresetPicker.OpenFolderRequested += path => OpenFolderRequested?.Invoke(path);
         Editor.ManifestChanged += OnEditorChanged;
+        Editor.PropertyChanged += (sender, args) =>
+        {
+            if (args.PropertyName is nameof(Editor.OverwriteExisting) or nameof(Editor.Name)
+                or nameof(Editor.HasManifest) or nameof(Editor.CurrentEntry))
+                NotifyRunBlock();
+        };
         Editor.DraftSaved += _ => PresetPicker.RefreshDrafts();
         Editor.PresetListChanged += folder =>
         {
             PresetPicker.RefreshPresets();
             if (folder != null)
                 PresetPicker.SelectPreset(folder);
-            UpdateRunSummary();
+            NotifyRunBlock();
+            ScheduleRunCounts();
         };
         home.PropertyChanged += OnHomePropertyChanged;
         services.Settings.SettingsChanged += _ =>
         {
+            OnPropertyChanged(nameof(ThreadOptions));
+            OnPropertyChanged(nameof(SelectedThreadOption));
             OnPropertyChanged(nameof(Threads));
-            OnPropertyChanged(nameof(ThreadsText));
         };
 
         if (PresetPicker.SelectedEntry != null)
             Editor.Load(PresetPicker.SelectedEntry);
-        UpdateRunSummary();
+        NotifyRunBlock();
+        ScheduleRunCounts();
     }
 
     // ---------------------------------------------------------------- подразделы
@@ -120,6 +120,44 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
 
     // Диапазон чанков для раздела «Генерация»: сохраняется между сменой разделов.
     public ChunkRangeViewModel ChunkRange { get; }
+
+    // Реализация интерфейса IChunkRangeEditor для ChunkRangePicker
+    // (delegates to ChunkRangeViewModel, а не home.FromXText и т.д.)
+    string IChunkRangeEditor.FromXText
+    {
+        get => ChunkRange.FromXText;
+        set => ChunkRange.FromXText = value;
+    }
+
+    string IChunkRangeEditor.FromYText
+    {
+        get => ChunkRange.FromYText;
+        set => ChunkRange.FromYText = value;
+    }
+
+    string IChunkRangeEditor.FromZText
+    {
+        get => ChunkRange.FromZText;
+        set => ChunkRange.FromZText = value;
+    }
+
+    string IChunkRangeEditor.ToXText
+    {
+        get => ChunkRange.ToXText;
+        set => ChunkRange.ToXText = value;
+    }
+
+    string IChunkRangeEditor.ToYText
+    {
+        get => ChunkRange.ToYText;
+        set => ChunkRange.ToYText = value;
+    }
+
+    string IChunkRangeEditor.ToZText
+    {
+        get => ChunkRange.ToZText;
+        set => ChunkRange.ToZText = value;
+    }
 
     /// <summary>Пользователь закончил операцию: оболочка обновляет контейнеры и списки.</summary>
     public event Action? OperationCompleted;
@@ -133,7 +171,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         Preview.RefreshArea();
         Preview.SchedulePreview();
         ResetLimitDecision();
-        UpdateRunSummary();
+        NotifyRunBlock();
+        ScheduleRunCounts();
         NotifyRunState();
     }
 
@@ -142,7 +181,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         Preview.RefreshArea();
         Preview.SchedulePreview();
         ResetLimitDecision();
-        UpdateRunSummary();
+        NotifyRunBlock();
         NotifyRunState();
     }
 
@@ -183,7 +222,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
 
     public ICommand SelectNewWorldModeCommand { get; }
     public ICommand RandomizeNewWorldSeedCommand { get; }
-    public ICommand SelectConflictPolicyCommand { get; }
 
     public bool GenerateNewWorld
     {
@@ -201,7 +239,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             }
             OnPropertyChanged(nameof(ResolvedNewWorldPath));
             OnPropertyChanged(nameof(NewWorldPathHint));
-            UpdateRunSummary();
+            NotifyRunBlock();
             NotifyRunState();
         }
     }
@@ -215,7 +253,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
                 return;
             OnPropertyChanged(nameof(ResolvedNewWorldPath));
             OnPropertyChanged(nameof(NewWorldPathHint));
-            UpdateRunSummary();
+            NotifyRunBlock();
         }
     }
 
@@ -326,15 +364,33 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     }
 
     /// <summary>Настройка из «Запуска»: та же Editor.OverwriteExisting, что в редакторе пресета.</summary>
-    public bool OverwriteExisting => Editor.OverwriteExisting;
-    public bool SkipExisting => !Editor.OverwriteExisting;
+    public bool OverwriteExisting
+    {
+        get => Editor.OverwriteExisting;
+        set
+        {
+            if (Editor.OverwriteExisting == value)
+            {
+                OnPropertyChanged(nameof(OverwriteExisting));
+                OnPropertyChanged(nameof(SkipExisting));
+                return;
+            }
+            Editor.OverwriteExisting = value;
+            OnPropertyChanged(nameof(OverwriteExisting));
+            OnPropertyChanged(nameof(SkipExisting));
+        }
+    }
 
-    public string FromXText { get => home.FromXText; set => home.FromXText = value; }
-    public string FromYText { get => home.FromYText; set => home.FromYText = value; }
-    public string FromZText { get => home.FromZText; set => home.FromZText = value; }
-    public string ToXText { get => home.ToXText; set => home.ToXText = value; }
-    public string ToYText { get => home.ToYText; set => home.ToYText = value; }
-    public string ToZText { get => home.ToZText; set => home.ToZText = value; }
+    public bool SkipExisting
+    {
+        get => !OverwriteExisting;
+        set => OverwriteExisting = !value;
+    }
+
+    // Диапазон чанков теперь полностью управляем через ChunkRangeViewModel и ChunkRangeState,
+    // независимо от HomeViewModel 'Миров'. Текст полей сохраняется между сменой разделов.
+
+    // FromXText/FromYText/FromZText/ToXText/ToYText/ToZText переключаются через ChunkRangeViewModel
 
     void OnHomePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
@@ -350,25 +406,20 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             Preview.RefreshArea();
             Preview.SchedulePreview();
             ResetLimitDecision();
-            UpdateRunSummary();
-            NotifyRunState();
-        }
-
-        if (args.PropertyName is nameof(HomeViewModel.FromX) or nameof(HomeViewModel.FromY) or nameof(HomeViewModel.FromZ)
-            or nameof(HomeViewModel.ToX) or nameof(HomeViewModel.ToY) or nameof(HomeViewModel.ToZ)
-            or nameof(HomeViewModel.ToIsEmpty))
-        {
-            OnPropertyChanged(nameof(ChunkCountText));
-            Preview.RefreshArea();
-            Preview.SchedulePreview();
-            ResetLimitDecision();
-            UpdateRunSummary();
+            NotifyRunBlock();
+            ScheduleRunCounts();
             NotifyRunState();
         }
     }
 
-    /// <summary>Останавливает фоновый пересчёт превью (например, при закрытии теста).</summary>
-    public void CancelPendingPreview() => Preview.Cancel();
+    /// <summary>Останавливает фоновый пересчёт превью и счётчиков запуска (например, при закрытии теста).</summary>
+    public void CancelPendingPreview()
+    {
+        Preview.Cancel();
+        countsCts?.Cancel();
+        countsCts?.Dispose();
+        countsCts = null;
+    }
 
     /// <summary>Запрос превью из текущего пресета и диапазона; null - превью недоступно.</summary>
     PreviewRequest? BuildPreviewRequest()
@@ -388,21 +439,60 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     public void Refresh()
     {
         PresetPicker.Refresh();
-        UpdateRunSummary();
+        NotifyRunBlock();
+        ScheduleRunCounts();
+    }
+
+    void NotifyRunBlock()
+    {
+        OnPropertyChanged(nameof(RunPresetText));
+        OnPropertyChanged(nameof(RunTotalChunksText));
+        OnPropertyChanged(nameof(RunExistingChunksText));
+        OnPropertyChanged(nameof(ChunkCountText));
+        OnPropertyChanged(nameof(ThreadOptions));
+        OnPropertyChanged(nameof(SelectedThreadOption));
+        OnPropertyChanged(nameof(OverwriteExisting));
+        OnPropertyChanged(nameof(SkipExisting));
+        OnPropertyChanged(nameof(ResolvedNewWorldPath));
+        OnPropertyChanged(nameof(NewWorldPathHint));
     }
 
     // ---------------------------------------------------------------- потоки
 
-    /// <summary>Из Settings.GenerationThreads: 0 = «Авто», иначе 1..8.</summary>
-    public int Threads => services.Settings.GetCurrent().GenerationThreads;
+    IReadOnlyList<ThreadOption>? threadOptions;
 
-    public string ThreadsText => Threads == 0
-        ? "Потоков: Авто"
-        : "Потоков: " + Threads.ToString(CultureInfo.InvariantCulture);
+    /// <summary>Список потоков запуска: «Все» и 1..CPU (на Android до 4).</summary>
+    public IReadOnlyList<ThreadOption> ThreadOptions => threadOptions ??= ThreadOption.GenerationOptions();
 
-    public string ThreadsHint => Editor.IsScripts
-        ? "Скрипты используют несколько потоков только при радиус=0 и состоянии «чанк»; иначе один поток. Результат не зависит от числа потоков."
-        : "Рельеф параллелится по чанкам; результат не зависит от числа потоков.";
+    /// <summary>
+    /// Выбранный вариант потоков; значение хранится в Settings.GenerationThreads (0 = «Все»)
+    /// и зеркалится в «Настройках».
+    /// </summary>
+    public ThreadOption? SelectedThreadOption
+    {
+        get
+        {
+            int threads = services.Settings.GetCurrent().GenerationThreads;
+            return ThreadOptions.FirstOrDefault(option => option.Value == threads) ?? ThreadOptions[0];
+        }
+        set
+        {
+            if (value == null)
+                return;
+            if (services.Settings.GetCurrent().GenerationThreads == value.Value)
+            {
+                // Повторный выбор не должен снимать отметку с текущего варианта.
+                OnPropertyChanged();
+                return;
+            }
+            services.Settings.Update(settings => settings.GenerationThreads = value.Value);
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Threads));
+        }
+    }
+
+    /// <summary>Число потоков для запуска: 0 = «Все» = все доступные ядра.</summary>
+    public int Threads => SelectedThreadOption?.Value ?? 0;
 
     // ---------------------------------------------------------------- план
 
@@ -433,9 +523,109 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         private set => SetProperty(ref statusText, value);
     }
 
-    public string ConflictHint => Editor.OverwriteExisting
-        ? "Перезапись: существующие чанки будут заменены новыми."
-        : "По умолчанию существующие чанки пропускаются (skip).";
+    // ---------------------------------------------------------------- запуск: сводка
+
+    /// <summary>«Пресет: Имя» в блоке «Запуск».</summary>
+    public string RunPresetText => "Пресет: " + (Editor.HasManifest ? Editor.Name : "не выбран");
+
+    /// <summary>Всего чанков в выбранном диапазоне.</summary>
+    public long RunTotalChunks => HasWorld ? CurrentSpan.Count : 0;
+
+    public string RunTotalChunksText => "Всего чанков: " + RunTotalChunks.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Существующие чанки диапазона: из read-only плана (пропуск + перезапись). Считается
+    /// сервисами Core, UI только показывает число.
+    /// </summary>
+    public long RunExistingChunks
+    {
+        get => runExistingChunks;
+        private set
+        {
+            if (SetProperty(ref runExistingChunks, value))
+                OnPropertyChanged(nameof(RunExistingChunksText));
+        }
+    }
+
+    public string RunExistingChunksText => "Существующие чанки: " + RunExistingChunks.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Задержка пересчёта счётчиков запуска; тесты выставляют 1 мс.</summary>
+    public int RunCountsDelayMs
+    {
+        get => runCountsDelayMs;
+        set => runCountsDelayMs = Math.Max(1, value);
+    }
+
+    public Task RefreshRunCountsAsync() => RefreshRunCountsCoreAsync(CancellationToken.None);
+
+    void ScheduleRunCounts()
+    {
+        countsCts?.Cancel();
+        countsCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        countsCts = cts;
+        _ = RefreshRunCountsAfterDelayAsync(cts.Token);
+    }
+
+    async Task RefreshRunCountsAfterDelayAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(RunCountsDelayMs, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        await RefreshRunCountsCoreAsync(ct);
+    }
+
+    /// <summary>
+    /// Read-only пересчёт «Существующие чанки» для блока «Запуск»: план без лимита и без
+    /// диалогов, ничего не пишет.
+    /// </summary>
+    async Task RefreshRunCountsCoreAsync(CancellationToken ct)
+    {
+        int version = ++countsVersion;
+        PresetManifest? manifest = Editor.Manifest;
+        PresetEntry? entry = Editor.CurrentEntry;
+        if (!HasWorld || manifest == null || entry == null)
+        {
+            RunExistingChunks = 0;
+            return;
+        }
+
+        string root = entry.FolderPath;
+        ChunkSpan span = CurrentSpan;
+        string worldPath = home.WorldPath;
+        try
+        {
+            PresetPlan plan = await Task.Run(
+                () => PresetOperation.BuildPlan(root, manifest, span, worldPath, overwrite: true), ct);
+            if (ct.IsCancellationRequested || version != countsVersion)
+                return;
+            RunExistingChunks = Math.Max(0, plan.SkipChunks + plan.OverwriteChunks);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                          or InvalidOperationException or ArgumentException
+                                          or NullReferenceException or FormatException)
+        {
+            if (version == countsVersion)
+                RunExistingChunks = 0;
+        }
+    }
+
+    void UpdateCountsFromPlan(PresetPlan plan)
+    {
+        countsVersion++;
+        RunExistingChunks = Math.Max(0, plan.SkipChunks + plan.OverwriteChunks);
+        OnPropertyChanged(nameof(RunTotalChunks));
+        OnPropertyChanged(nameof(RunTotalChunksText));
+    }
 
     void ResetLimitDecision()
     {
@@ -525,6 +715,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             home.CurrentSpan, home.WorldPath, Editor.OverwriteExisting, limit));
         LastPresetPlan = plan;
         PlanText = FormatPresetPlan(plan);
+        UpdateCountsFromPlan(plan);
         return (plan, limit);
     }
 
@@ -581,20 +772,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         _ => "Рельеф"
     };
 
-    static string PlanSummary(PresetPlan plan)
-        => "Пресет: " + plan.PresetId + "\n"
-           + "Диапазон: " + plan.TotalChunks.ToString(CultureInfo.InvariantCulture) + " чанков.\n"
-           + "Создать: " + plan.CreateChunks.ToString(CultureInfo.InvariantCulture)
-           + ", перезаписать: " + plan.OverwriteChunks.ToString(CultureInfo.InvariantCulture)
-           + ", пропустить: " + plan.SkipChunks.ToString(CultureInfo.InvariantCulture)
-           + (plan.Limited
-               ? "\nЛимит: обрабатываются первые " + plan.Limit.ToString(CultureInfo.InvariantCulture)
-                 + " из " + plan.TotalChunks.ToString(CultureInfo.InvariantCulture) + "."
-               : "")
-           + (plan.CountsAreUpperBound
-               ? "\nОценка: точное число затронутых чанков определяется при запуске."
-               : "");
-
     // ---------------------------------------------------------------- выполнение
 
     public bool IsBusy
@@ -608,7 +785,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
     }
 
-    public int ProgressCurrent
+    public long ProgressCurrent
     {
         get => progressCurrent;
         private set
@@ -618,7 +795,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
     }
 
-    public int ProgressTotal
+    public long ProgressTotal
     {
         get => progressTotal;
         private set
@@ -634,15 +811,10 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         private set => SetProperty(ref progressPercent, value);
     }
 
+    /// <summary>«Сгенерировано: X из Y» — Y = чанки к созданию + перезаписи.</summary>
     public string ProgressCount =>
-        "Чанк " + ProgressCurrent.ToString(CultureInfo.InvariantCulture)
+        "Сгенерировано: " + ProgressCurrent.ToString(CultureInfo.InvariantCulture)
         + " из " + ProgressTotal.ToString(CultureInfo.InvariantCulture);
-
-    public string CurrentStep
-    {
-        get => currentStep;
-        private set => SetProperty(ref currentStep, value);
-    }
 
     /// <summary>
     /// Создаёт папку нового мира и пишет мета-файлы через Core (WorldMetaService → OperationRunner).
@@ -752,6 +924,58 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         try
         {
             IsBusy = true;
+
+            // 1) проверка имени пресета: конфликт → диалог переименования.
+            string presetName = (manifest.Name ?? "").Trim();
+            if (services.PresetService.NameExists(presetName, manifest.Id))
+            {
+                string? newName = await dialogs.RenamePresetAsync(presetName,
+                    services.PresetService.FreeName(presetName), ct);
+                if (newName is null)
+                {
+                    StatusText = "Переименование отменено.";
+                    return;
+                }
+                if (!string.IsNullOrWhiteSpace(newName))
+                {
+                    if (Editor.IsEditable)
+                        Editor.Name = newName;
+                    else
+                        manifest.Name = newName;
+                }
+            }
+
+            // 2) черновик поднимается в пользовательский пресет.
+            if (Editor.IsDraft)
+            {
+                string draftId = manifest.Id;
+                if (string.IsNullOrWhiteSpace(draftId))
+                    draftId = services.PresetService.FreeId(draftId);
+                string draftName = (manifest.Name ?? "").Trim();
+                if (string.IsNullOrWhiteSpace(draftName))
+                    draftName = "Свой пресет";
+                bool draftOverwrite = services.PresetService.UserPresetExists(draftId);
+                PresetEntry? promoted = services.PresetWorkspace.PromoteDraft(manifest, draftId,
+                    draftName, draftOverwrite, out _);
+                if (promoted == null)
+                {
+                    StatusText = "Черновик не сохранён как пресет.";
+                    return;
+                }
+                Editor.Load(promoted);
+                // Удаляем временный черновик после успешного продвижения в пользовательский пресет
+                services.PresetService.ClearDraft();
+                PresetPicker.RefreshPresets();
+                PresetPicker.SelectPreset(promoted.FolderPath);
+                manifest = Editor.Manifest ?? manifest;
+                entry = Editor.CurrentEntry;
+                if (entry is null || manifest is null)
+                {
+                    StatusText = "Выберите пресет.";
+                    return;
+                }
+            }
+
             if (GenerateNewWorld && !await PrepareNewWorldAsync(ct))
                 return;
             Preview.Cancel();
@@ -771,33 +995,8 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
                 return;
             }
 
-            ScriptBackupMode backup = Editor.SelectedBackupOption?.Mode == PresetBackupMode.None
-                ? ScriptBackupMode.None
-                : ScriptBackupMode.Touched;
-            if (manifest.Runtime == PresetRuntime.Scripts)
-            {
-                int threshold = services.Settings.GetCurrent().ScriptChunkWarningThreshold;
-                if (threshold > 0 && plan.TotalChunks > threshold)
-                {
-                    ScriptBackupMode? choice = await dialogs.ConfirmScriptBackupAsync(plan.TotalChunks, threshold, ct);
-                    if (choice is null)
-                    {
-                        StatusText = "Операция отменена.";
-                        return;
-                    }
-
-                    backup = choice.Value;
-                }
-            }
-
-            bool confirmed = await ConfirmRunAsync(plan, manifest, ct);
-            if (!confirmed)
-            {
-                StatusText = "Операция отменена пользователем.";
-                return;
-            }
-
-            StartProgress(plan.TotalChunks);
+            // Прогресс: знаменатель — чанки к созданию + перезаписи; пропуски не входят.
+            StartProgress(plan.CreateChunks + plan.OverwriteChunks);
             var options = new PresetRunOptions
             {
                 PresetRoot = entry.FolderPath,
@@ -810,7 +1009,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
                 Limit = limit,
                 Threads = Threads,
                 OverwriteExisting = Editor.OverwriteExisting,
-                Backup = backup,
+                Backup = ScriptBackupMode.Touched,
                 CancellationToken = ct,
                 Progress = new Progress<ScriptProgress>(ReportScriptProgress),
                 DryRun = false,
@@ -840,33 +1039,6 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             runCts?.Dispose();
             runCts = null;
         }
-    }
-
-    /// <summary>Режим terrain-пресета: значения узла главнее старого блока terrain.</summary>
-    static GenerationMode? TerrainModeOf(PresetManifest manifest)
-        => manifest.Layers
-               .SelectMany(layer => layer.Nodes)
-               .FirstOrDefault(node => node.Kind == PresetNodeKind.Terrain)?.Terrain?.Mode
-           ?? manifest.Terrain?.Mode;
-
-    async Task<bool> ConfirmRunAsync(PresetPlan plan, PresetManifest manifest, CancellationToken ct)
-    {
-        string summary = PlanSummary(plan);
-        if (GenerateNewWorld)
-            summary = "Новый мир: " + ResolvedNewWorldPath + "\n" + summary;
-        if (manifest.Runtime == PresetRuntime.Terrain && TerrainModeOf(manifest) == GenerationMode.Beautiful)
-        {
-            return await dialogs.ConfirmAsync(
-                "Красивый мир",
-                "КРАСИВЫЙ МИР?\nГоры, реки, озёра, водопады, снег, руды + свет.\n"
-                + "Существующие чанки не тронуты!\n\n" + summary,
-                ct, "Сгенерировать");
-        }
-
-        return await dialogs.ConfirmAsync(
-            "Запуск пресета",
-            "Сгенерировать чанки?\n\n" + summary,
-            ct, "Запустить", danger: plan.OverwriteChunks > 0);
     }
 
     /// <summary>Пробный прогон без записи: точный план по всему диапазону.</summary>
@@ -973,23 +1145,20 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
 
     void StartProgress(long total)
     {
-        ProgressTotal = (int)Math.Max(1, Math.Min(int.MaxValue, total));
+        ProgressTotal = Math.Max(0, total);
         ProgressCurrent = 0;
         ProgressPercent = 0;
-        CurrentStep = "";
     }
 
     void ReportScriptProgress(ScriptProgress progress)
     {
         void Apply()
         {
-            int total = progress.TotalChunks > 0 ? progress.TotalChunks : ProgressTotal;
-            ProgressTotal = Math.Max(1, total);
+            // Знаменатель фиксирован из плана: только чанки к созданию и перезаписи.
+            if (ProgressTotal <= 0)
+                return;
             ProgressCurrent = Math.Clamp(progress.DoneChunks, 0, ProgressTotal);
             ProgressPercent = Math.Clamp(100d * ProgressCurrent / ProgressTotal, 0, 100);
-            CurrentStep = string.IsNullOrEmpty(progress.CurrentInstance)
-                ? "Слой: " + progress.CurrentLayer
-                : "Слой: " + progress.CurrentLayer + " · " + progress.CurrentInstance;
         }
 
         if (Dispatcher.UIThread.CheckAccess())
@@ -1001,43 +1170,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     void FinishProgress()
     {
         ProgressCurrent = ProgressTotal;
-        ProgressPercent = 100;
-        CurrentStep = "";
-    }
-
-    // ---------------------------------------------------------------- сводка и команды
-
-    public string RunSummary
-    {
-        get
-        {
-            PresetManifest? manifest = Editor.Manifest;
-            if (manifest == null)
-                return "Пресет не выбран.";
-            int seed = PresetOperation.EffectiveSeed(manifest, null);
-            int light = PresetOperation.EffectiveLight(manifest, null);
-            string newWorld = GenerateNewWorld ? "\nНовый мир: " + ResolvedNewWorldPath : "";
-            return "Пресет: " + manifest.Name + " (" + (Editor.IsTerrain ? "рельеф" : "скрипты") + ")\n"
-                + "Диапазон: " + CurrentSpan.Count.ToString(CultureInfo.InvariantCulture) + " чанков.\n"
-                + "Seed: " + seed.ToString(CultureInfo.InvariantCulture)
-                + ", свет: " + light.ToString(CultureInfo.InvariantCulture)
-                + ", перезапись: " + (Editor.OverwriteExisting ? "да" : "нет") + "."
-                + newWorld;
-        }
-    }
-
-    void UpdateRunSummary()
-    {
-        OnPropertyChanged(nameof(RunSummary));
-        OnPropertyChanged(nameof(ConflictHint));
-        OnPropertyChanged(nameof(ChunkCountText));
-        OnPropertyChanged(nameof(Threads));
-        OnPropertyChanged(nameof(ThreadsText));
-        OnPropertyChanged(nameof(ThreadsHint));
-        OnPropertyChanged(nameof(OverwriteExisting));
-        OnPropertyChanged(nameof(SkipExisting));
-        OnPropertyChanged(nameof(ResolvedNewWorldPath));
-        OnPropertyChanged(nameof(NewWorldPathHint));
+        ProgressPercent = ProgressTotal > 0 ? 100 : 0;
     }
 
     void NotifyRunState()

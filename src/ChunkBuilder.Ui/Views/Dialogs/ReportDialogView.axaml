@@ -56,7 +56,7 @@
         </Border>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource SpaceLg}">
-            <Button Classes="primary" Content="Готово" MinWidth="100" Command="{Binding CloseCommand}" />
+            <Button Classes="primary" Content="Закрыть" MinWidth="100" Command="{Binding CloseCommand}" />
         </StackPanel>
     </StackPanel>
     </ScrollViewer>

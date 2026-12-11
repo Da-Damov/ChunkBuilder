@@ -24,13 +24,13 @@ UI-проекты coder не создаёт и не правит. Бизнес-�
 Грузить только нужный. Не цитировать skill целиком в отчёте.
 
 ## Текущая работа: переделка «Генерации»
-Планирование завершено, код раздела ещё не переделан. Новая сессия начинает с
-`.opencode/plan/generation-rework-start.md`; этапы — команды `gen01..gen06`
-(coder: gen01; designer: gen02..gen05; оба: gen06). Целевое состояние — skill
-`generation-presets`; фактическая база и статус — `roadmap.md` §Статус и
-`generation-rework-plan.md` §7. База: ветка `slop`, HEAD `489b1bb`, дерево
-чистое, build/tests/self-test зелёные. Коммит и push только в `slop`, `main`
-не трогать. Незакоммиченные правки не откатывать.
+Этапы 1–5 в коде (`gen01` — Core/Scripting, `gen02..gen05` — UI); идёт этап 6 —
+документы, тесты и приёмка (`gen06`). Целевое состояние — skill
+`generation-presets`; статус этапов и открытые пункты — `roadmap.md` §Статус,
+фактическое состояние API — `generation-rework-plan.md` §7. Ветка `slop`,
+build/tests/self-test зелёные. Коммит и push только в `slop`, `main` не трогать.
+Незакоммиченные правки не откатывать; открытые пункты для designer перечислены
+в `roadmap.md` §Статус.
 
 ## Формат .chunk (истина: ChunkFiles.cs) — заморожен
 ushort runCount; N × {ushort length, ushort blockId, byte data}. LE. Размер = 2+5N.

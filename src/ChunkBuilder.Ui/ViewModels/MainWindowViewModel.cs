@@ -87,7 +87,8 @@ public sealed class MainWindowViewModel : ViewModelBase
         SettingsPage.ClearHistoryRequested += ConfirmClearHistoryAsync;
 
         AppServices appServices = this.services;
-        appServices.Settings.SettingsChanged += _ => SetOnUiThread(RefreshAfterOperation);
+        // SettingsChanged не должен перезагружать редактор генерации.
+        // Подписка удалена: обновление потоков и состояние происходит отдельно.
         appServices.RecentWorlds.RecentWorldsChanged += _ => SetOnUiThread(SettingsPage.RefreshRecents);
         appServices.UiPreferences.Changed += () => SetOnUiThread(NotifyLayoutChanged);
 

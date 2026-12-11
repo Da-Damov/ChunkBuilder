@@ -27,7 +27,7 @@ public class GenerationFeaturesTests
         f.Select(Path.Combine(f.UserPresets, "surface"));
         f.SetRange(0, 0, 0, 96, 0, 0); // 4×1 чанков
 
-        f.Generation.Preview.PreviewChunkSize = 1;
+        f.Generation.Preview.PreviewChunkSize = 2;
         await f.Generation.Preview.RunNowAsync();
         Heightmap small = f.Generation.Preview.PreviewMap!;
 
@@ -47,7 +47,7 @@ public class GenerationFeaturesTests
         f.Select(Path.Combine(f.UserPresets, "surface"));
         f.SetRange(0, 0, 0, 0, 0, 0); // диапазон 1 чанк
 
-        f.Generation.Preview.PreviewChunkSize = 1;
+        f.Generation.Preview.PreviewChunkSize = 2;
         await f.Generation.Preview.RunNowAsync();
         Heightmap small = f.Generation.Preview.PreviewMap!;
 
@@ -55,7 +55,7 @@ public class GenerationFeaturesTests
         await f.Generation.Preview.RunNowAsync();
         Heightmap large = f.Generation.Preview.PreviewMap!;
 
-        Assert.Equal(32, small.Width);
+        Assert.Equal(64, small.Width);
         Assert.Equal(128, large.Width);
         Assert.Contains("показано вокруг него", f.Generation.Preview.AreaText);
     }
@@ -85,14 +85,14 @@ public class GenerationFeaturesTests
         Assert.Equal(8, f.Generation.Preview.PreviewChunkSize);
         Assert.True(target.IsChecked);
 
-        ToggleButton one = all.First(b => (b.Content as string) == "1×1");
-        Point point1 = one.TranslatePoint(new Point(one.Bounds.Width / 2, one.Bounds.Height / 2), window)
+        ToggleButton two = all.First(b => (b.Content as string) == "2×2");
+        Point point1 = two.TranslatePoint(new Point(two.Bounds.Width / 2, two.Bounds.Height / 2), window)
                        ?? new Point(0, 0);
         window.MouseDown(point1, MouseButton.Left);
         window.MouseUp(point1, MouseButton.Left);
 
-        Assert.Equal(1, f.Generation.Preview.PreviewChunkSize);
-        Assert.True(one.IsChecked);
+        Assert.Equal(2, f.Generation.Preview.PreviewChunkSize);
+        Assert.True(two.IsChecked);
         Assert.False(target.IsChecked);
         window.Close();
     }
