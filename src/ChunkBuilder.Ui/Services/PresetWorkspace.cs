@@ -79,19 +79,26 @@ public sealed class PresetWorkspace
 
     // ---------------------------------------------------------------- draft
 
-    /// <summary>Сохраняет черновик и возвращает его как запись каталога (без индексации в списке).</summary>
+    /// <summary>Сохраняет черновик: id = manifest.id (или «draft»); возвращает запись папки.</summary>
     public PresetEntry SaveDraft(PresetManifest manifest)
+        => SaveDraft(manifest, string.IsNullOrWhiteSpace(manifest.Id) ? "draft" : manifest.Id);
+
+    /// <summary>Сохраняет черновик в <c>.draft/&lt;id&gt;/</c> и возвращает запись папки.</summary>
+    public PresetEntry SaveDraft(PresetManifest manifest, string id)
     {
-        presets.SaveDraft(manifest);
+        PresetSaveResult result = presets.SaveDraft(manifest, id);
+        PresetLoadResult? savedLoad = presets.LoadDraft(id);
+        if (savedLoad is { } savedResult && savedResult.Entry is { } savedEntry)
+            return savedEntry;
         return new PresetEntry
         {
-            Id = manifest.Id,
+            Id = id,
             Name = manifest.Name,
             Description = manifest.Description,
             Tags = manifest.Tags,
             Runtime = manifest.Runtime,
             Source = PresetSource.User,
-            FolderPath = paths.DraftDir,
+            FolderPath = result.FolderPath,
             SchemaVersion = manifest.SchemaVersion
         };
     }
@@ -100,4 +107,9 @@ public sealed class PresetWorkspace
     public PresetEntry? PromoteDraft(PresetManifest manifest, string newId, string newName,
         bool overwrite, out IReadOnlyList<PresetDiagnostic> diagnostics)
         => presets.PromoteDraft(manifest, newId, newName, overwrite, out diagnostics);
+
+    /// <summary>«Сохранить как…» с указанием папки черновика: Promote переносит именно <c>.draft/&lt;draftId&gt;</c>.</summary>
+    public PresetEntry? PromoteDraft(PresetManifest manifest, string draftId, string newId, string newName,
+        bool overwrite, out IReadOnlyList<PresetDiagnostic> diagnostics)
+        => presets.PromoteDraft(manifest, draftId, newId, newName, overwrite, out diagnostics);
 }

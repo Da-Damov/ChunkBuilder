@@ -187,8 +187,6 @@
                     <!-- Тумблер: Координаты / Чанки -->
                     <ToggleButton Content="Координаты" IsChecked="{Binding ChunkRange.ChunkMode, Mode=TwoWay}"
                                   Classes="chunk-range-toggle"/>
-                    <TextBlock Classes="sub" TextWrapping="Wrap"
-                               Text="Порядок полей HUD: X, Z, Y (второе — глубина, третье — высота). Пустое поле «До» = один чанк. Правка выполняется только целыми чанками 32×32×32."/>
                     <controls:ChunkRangePicker DataContext="{Binding ChunkRange}" />
                 </StackPanel>
             </Border>

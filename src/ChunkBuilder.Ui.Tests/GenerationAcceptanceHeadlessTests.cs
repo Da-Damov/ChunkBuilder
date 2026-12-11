@@ -410,4 +410,127 @@ public class GenerationAcceptanceHeadlessTests
         Assert.Equal(before, File.ReadAllBytes(path));
         Assert.Equal(2, f.Generation.LastPresetPlan!.TotalChunks);
     }
+
+    [AvaloniaFact]
+    public async Task Range_InvalidText_HasNoSpan_PlansAndRunUnavailable()
+    {
+        using var f = new PresetGenerationFixture();
+        f.WriteTerrainPreset("terrain", "Рельеф");
+        f.Select(Path.Combine(f.UserPresets, "terrain"));
+        f.Generation.ChunkRange.ToXText = "abc";
+
+        Assert.False(f.Generation.HasValidRange);
+        Assert.False(f.Generation.CanRun);
+        Assert.False(f.Generation.ChunkRange.TryGetSpan(out _));
+
+        await f.Generation.BuildPlanAsync();
+        Assert.Contains("Проверьте диапазон", f.Generation.StatusText);
+    }
+
+    [AvaloniaFact]
+    public void Range_ChunkModeParsesChunkOrder_X_Y_Z()
+    {
+        using var f = new PresetGenerationFixture();
+        var range = f.Generation.ChunkRange;
+        range.ChunkMode = true;
+        range.FromXText = "1";
+        range.FromYText = "2";
+        range.FromZText = "3";
+        range.ToXText = "3";
+        range.ToYText = "4";
+        range.ToZText = "5";
+        Assert.True(range.TryGetSpan(out ChunkSpan span));
+        Assert.Equal(27, span.Count);
+        Assert.Equal(1, span.Cx0);
+        Assert.Equal(3, span.Cx1);
+        Assert.Equal(2, span.Cy0);
+        Assert.Equal(4, span.Cy1);
+        Assert.Equal(3, span.Cz0);
+        Assert.Equal(5, span.Cz1);
+    }
+
+    [AvaloniaFact]
+    public void Draft_SecondSelected_LoadsSecondDraft()
+    {
+        using var f = new PresetGenerationFixture();
+        // «Второй» раньше по времени: самый новый — «Первый».
+        f.Services.PresetService.SaveDraft(CreateDraft("Второй"), "draft-2");
+        f.Services.PresetService.SaveDraft(CreateDraft("Первый"), "draft");
+        f.Generation.PresetPicker.RefreshDrafts();
+        f.Generation.PresetPicker.SelectPreset("draft-2");
+
+        Assert.True(f.Generation.Editor.IsDraft);
+        Assert.Equal("Второй", f.Generation.Editor.Name);
+    }
+
+    [AvaloniaFact]
+    public void Own_SelectsExactlyOneEmptyDraft_AndReusesIt()
+    {
+        using var f = new PresetGenerationFixture();
+        f.Generation.PresetPicker.RefreshPresets();
+        PresetPickerItem own = f.Generation.PresetPicker.PresetOptions
+            .Single(option => option.Kind == PresetPickerKind.Own);
+
+        f.Generation.PresetPicker.SelectedPresetOption = own;
+        Assert.Single(f.Services.PresetService.ListDrafts());
+        PresetEntry? entry = f.Generation.PresetPicker.SelectedEntry;
+        Assert.NotNull(entry);
+        Assert.True(f.Generation.Editor.IsDraft);
+
+        // Повторный выбор «Свой» открывает тот же пустой черновик, без нового.
+        f.Generation.PresetPicker.SelectedPresetOption = own;
+        Assert.Single(f.Services.PresetService.ListDrafts());
+        Assert.Equal(entry!.FolderPath, f.Generation.PresetPicker.SelectedEntry?.FolderPath);
+    }
+
+    [AvaloniaFact]
+    public async Task PlanAndRun_UseGenerationRange_NotHomeRange()
+    {
+        using var f = new PresetGenerationFixture();
+        f.WriteTerrainPreset("terrain", "Рельеф");
+        f.Select(Path.Combine(f.UserPresets, "terrain"));
+        f.SetRange(0, 0, 0, 32, 0, 0); // 2 чанка по X в диапазоне «Генерации»
+
+        // Диапазон «Мир» остаётся пустым: один чанк.
+        Assert.Equal(1, f.Home.CurrentSpan.Count);
+
+        await f.Generation.BuildPlanAsync();
+        Assert.Equal(2, f.Generation.LastPresetPlan!.TotalChunks);
+
+        await f.Generation.RunAsync();
+
+        Assert.Equal(2, f.Generation.ProgressTotal);
+        Assert.True(File.Exists(ChunkFiles.ChunkPath(f.World, 0, 0, 0)));
+        Assert.True(File.Exists(ChunkFiles.ChunkPath(f.World, 1, 0, 0)));
+    }
+
+    static PresetManifest CreateDraft(string name)
+    {
+        return new PresetManifest
+        {
+            SchemaVersion = PresetManifest.CurrentSchemaVersion,
+            Id = "draft",
+            Name = name,
+            Runtime = PresetRuntime.Scripts,
+            Layers =
+            {
+                new PresetLayer
+                {
+                    Id = "layer",
+                    Name = "Слой",
+                    Nodes =
+                    {
+                        new PresetNode
+                        {
+                            Id = "node",
+                            Kind = PresetNodeKind.Script,
+                            Name = "Узел",
+                            Script = "scripts/gen.cubic",
+                            Generator = "г"
+                        }
+                    }
+                }
+            }
+        };
+    }
 }

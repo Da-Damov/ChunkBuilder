@@ -30,6 +30,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
     PresetFileItem? selectedFile;
     TerrainPresetSettings? terrainCache;
     CancellationTokenSource? draftCts;
+    string draftId = "";
     bool isReadOnly;
     bool isDirty;
     bool isChecking;
@@ -109,6 +110,10 @@ public sealed class PresetEditorViewModel : ViewModelBase
     public bool HasManifest => manifest != null;
     public bool IsDraft => entry != null
         && PresetPaths.IsInside(services.PresetPaths.DraftDir, entry.FolderPath);
+
+    /// <summary>Папка текущего черновика (пусто, если выбран не черновик).</summary>
+    public string CurrentDraftId => IsDraft ? draftId : "";
+
     public bool IsBuiltIn => entry?.Source == PresetSource.BuiltIn;
     public bool IsReadOnly => isReadOnly;
     public bool IsEditable => manifest != null && !isReadOnly;
@@ -1487,7 +1492,11 @@ public sealed class PresetEditorViewModel : ViewModelBase
             return;
         try
         {
-            PresetEntry draft = services.PresetWorkspace.SaveDraft(manifest);
+            string id = draftId.Length > 0 ? draftId : DraftIdOf(entry!);
+            PresetEntry draft = services.PresetWorkspace.SaveDraft(manifest, id);
+            draftId = id;
+            entry = draft;
+            root = draft.FolderPath;
             DraftStatus = "Черновик сохранён.";
             IsDirty = false;
             DraftSaved?.Invoke(draft);
@@ -1521,6 +1530,12 @@ public sealed class PresetEditorViewModel : ViewModelBase
     {
         if (manifest == null || !IsDraft)
             return;
+        string draftId = CurrentDraftId;
+        if (draftId.Length == 0)
+        {
+            StatusText = "Черновик не найден.";
+            return;
+        }
         string id = SanitizeId(Id, "preset");
         string name = string.IsNullOrWhiteSpace(Name) ? "Свой пресет" : Name.Trim();
         bool overwrite = false;
@@ -1534,7 +1549,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
                 return;
         }
 
-        PresetEntry? promoted = services.PresetWorkspace.PromoteDraft(manifest, id, name, overwrite,
+        PresetEntry? promoted = services.PresetWorkspace.PromoteDraft(manifest, draftId, id, name, overwrite,
             out IReadOnlyList<PresetDiagnostic> promote);
         LoadDiagnostics(promote);
         if (promoted == null)
@@ -1545,8 +1560,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
         StatusText = "Черновик сохранён как пресет: " + id;
         DraftStatus = "";
-        // Удаляем временный черновик после успешного сохранения как пользовательский пресет
-        services.PresetService.ClearDraft();
+        // PromoteDraft переносит папку черновика: удалять его отдельно не нужно.
         PresetListChanged?.Invoke(promoted.FolderPath);
         if (entry == null || IsDraft
             || !string.Equals(entry.FolderPath, promoted.FolderPath, StringComparison.Ordinal))
@@ -1559,11 +1573,15 @@ public sealed class PresetEditorViewModel : ViewModelBase
         if (!IsDraft)
             return;
         draftCts?.Cancel();
-        services.PresetService.ClearDraft();
+        draftCts?.Dispose();
+        draftCts = null;
+        if (draftId.Length > 0)
+            services.PresetService.DeleteDraft(draftId);
         DraftStatus = "";
         entry = null;
         manifest = null;
         root = "";
+        draftId = "";
         IsDirty = false;
         ClearAll();
         PresetListChanged?.Invoke(null);
@@ -1613,14 +1631,17 @@ public sealed class PresetEditorViewModel : ViewModelBase
         {
             manifest = null;
             isReadOnly = false;
+            draftId = "";
             ClearAll();
             return;
         }
 
+        draftId = IsDraft ? DraftIdOf(preset) : "";
+
         PresetLoadResult loaded;
         try
         {
-            loaded = IsDraft && services.PresetService.LoadDraft() is { } draft
+            loaded = IsDraft && services.PresetService.LoadDraft(draftId) is { } draft
                 ? draft
                 : services.PresetService.Load(preset.FolderPath);
         }
@@ -1671,6 +1692,14 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
         NotifyHeader();
         CheckAsync();
+    }
+
+    /// <summary>Папка черновика задаёт его id; fallback — manifest.id.</summary>
+    static string DraftIdOf(PresetEntry entry)
+    {
+        string folder = Path.GetFileName(entry.FolderPath.TrimEnd(
+            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        return folder.Length > 0 ? folder : entry.Id;
     }
 
     /// <summary>

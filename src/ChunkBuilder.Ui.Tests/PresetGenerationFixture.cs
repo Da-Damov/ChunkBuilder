@@ -58,15 +58,16 @@ public sealed class PresetGenerationFixture : IDisposable
         "функция г(чанк):\n" +
         "    чанк.поставить(\"stone\", 0, 0, 0)\n";
 
-    /// <summary>Координаты в порядке HUD: X, Z, Y.</summary>
+    /// <summary>Координаты в порядке HUD: X, Z, Y. Записывает в диапазон раздела «Генерация».</summary>
     public void SetRange(int fromX, int fromZ, int fromY, int toX, int toZ, int toY)
     {
-        Home.FromXText = fromX.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        Home.FromYText = fromZ.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        Home.FromZText = fromY.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        Home.ToXText = toX.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        Home.ToYText = toZ.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        Home.ToZText = toY.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var range = Generation.ChunkRange;
+        range.FromXText = fromX.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        range.FromYText = fromZ.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        range.FromZText = fromY.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        range.ToXText = toX.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        range.ToYText = toZ.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        range.ToZText = toY.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public string WriteScriptPreset(string id, string name, string scriptText = SimpleGenerator,

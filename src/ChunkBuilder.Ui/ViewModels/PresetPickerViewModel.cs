@@ -37,7 +37,8 @@ public sealed class PresetPickerViewModel : ViewModelBase
             OnPropertyChanged(nameof(SelectedSubItems));
             OnPropertyChanged(nameof(HasSelectedSubItems));
             OnPropertyChanged(nameof(SelectedPresetName));
-            SelectedEntry = value.Entry;
+            // «Свой» открывает существующий пустой черновик или создаёт один.
+            SelectedEntry = value.Kind == PresetPickerKind.Own ? EnsureOwnDraftEntry() : value.Entry;
         }
     }
 
@@ -250,6 +251,36 @@ public sealed class PresetPickerViewModel : ViewModelBase
 
     PresetEntry? LoadCurrentDraftEntry()
         => services.PresetService.LoadDraft() is { } loaded ? loaded.Entry : null;
+
+    /// <summary>
+    /// «Свой»: открывает существующий пустой черновик (структурно пустой, без узлов),
+    /// иначе создаёт ровно один пустой черновик через FreeDraftId("draft") и SaveDraft.
+    /// </summary>
+    PresetEntry? EnsureOwnDraftEntry()
+    {
+        foreach (PresetDraftInfo draft in services.PresetService.ListDrafts())
+        {
+            if (draft.IsEmpty && !draft.IsBroken)
+                return LoadDraftEntry(draft);
+        }
+
+        string id = services.PresetService.FreeDraftId("draft");
+        var manifest = new PresetManifest
+        {
+            SchemaVersion = PresetManifest.CurrentSchemaVersion,
+            Id = id,
+            Name = "Свой пресет",
+            Runtime = PresetRuntime.Scripts,
+            Layers = { new PresetLayer { Id = "layer", Name = "Слой 1" } }
+        };
+        PresetSaveResult saved = services.PresetService.SaveDraft(manifest, id);
+        if (string.IsNullOrEmpty(saved.FolderPath))
+            return null;
+        PresetEntry? entry = services.PresetService.LoadDraft(id)?.Entry;
+        if (entry is not null)
+            RefreshDrafts();
+        return entry;
+    }
 
     void AddReadySubitem(PresetPickerKind kind, PresetEntry entry)
     {

@@ -99,6 +99,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             ScheduleRunCounts();
         };
         home.PropertyChanged += OnHomePropertyChanged;
+        ChunkRange.PropertyChanged += (sender, args) => OnRangeChanged();
         services.Settings.SettingsChanged += _ =>
         {
             OnPropertyChanged(nameof(ThreadOptions));
@@ -185,6 +186,20 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         NotifyRunState();
     }
 
+    /// <summary>Ввод в «Диапазон чанков»: пересчитать превью, счётчики запуска и доступность команд.</summary>
+    void OnRangeChanged()
+    {
+        Preview.RefreshArea();
+        Preview.SchedulePreview();
+        ResetLimitDecision();
+        NotifyRunBlock();
+        OnPropertyChanged(nameof(RunTotalChunks));
+        OnPropertyChanged(nameof(RunTotalChunksText));
+        OnPropertyChanged(nameof(ChunkCountText));
+        ScheduleRunCounts();
+        NotifyRunState();
+    }
+
     // ---------------------------------------------------------------- мир и диапазон
 
     public event Action<string>? WorldPathChangeRequested;
@@ -214,8 +229,15 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         : WorldPaths.WorldName(home.WorldPath);
 
     public bool HasWorld => home.HasWorld;
-    public string ChunkCountText => home.ChunkCountText;
-    public ChunkSpan CurrentSpan => home.CurrentSpan;
+    public string ChunkCountText => "чанков: " + CurrentSpan.Count.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Диапазон задаётся только полями «Генерации» (ChunkRangeState), а не «Мирами»:
+    /// пустое «До» = один чанк, невалидный ввод диапазон не определяет.
+    /// </summary>
+    public ChunkSpan CurrentSpan => ChunkRange.TryGetSpan(out ChunkSpan span) ? span : default;
+
+    public bool HasValidRange => ChunkRange.TryGetSpan(out _);
     public ICommand OpenWorldPickerCommand => home.OpenWorldPickerCommand;
 
     // ---------------------------------------------------------------- новый мир
@@ -424,13 +446,13 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     /// <summary>Запрос превью из текущего пресета и диапазона; null - превью недоступно.</summary>
     PreviewRequest? BuildPreviewRequest()
     {
-        if (!HasWorld)
+        if (!HasWorld || !HasValidRange)
             return null;
         PresetManifest? manifest = Editor.Manifest;
         PresetEntry? entry = Editor.CurrentEntry;
         if (manifest == null || entry == null)
             return null;
-        return new PreviewRequest(entry.FolderPath, manifest, home.CurrentSpan,
+        return new PreviewRequest(entry.FolderPath, manifest, CurrentSpan,
             PresetOperation.EffectiveSeed(manifest, null),
             PresetOperation.EffectiveLight(manifest, null));
     }
@@ -496,7 +518,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
 
     // ---------------------------------------------------------------- план
 
-    public bool CanBuildPlan => !IsBusy && HasWorld && Editor.HasManifest;
+    public bool CanBuildPlan => !IsBusy && HasWorld && Editor.HasManifest && HasValidRange;
     public bool CanRun => CanBuildPlan && !Editor.HasErrors;
 
     public PresetPlan? LastPresetPlan
@@ -529,7 +551,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     public string RunPresetText => "Пресет: " + (Editor.HasManifest ? Editor.Name : "не выбран");
 
     /// <summary>Всего чанков в выбранном диапазоне.</summary>
-    public long RunTotalChunks => HasWorld ? CurrentSpan.Count : 0;
+    public long RunTotalChunks => HasWorld && HasValidRange ? CurrentSpan.Count : 0;
 
     public string RunTotalChunksText => "Всего чанков: " + RunTotalChunks.ToString(CultureInfo.InvariantCulture);
 
@@ -590,7 +612,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         int version = ++countsVersion;
         PresetManifest? manifest = Editor.Manifest;
         PresetEntry? entry = Editor.CurrentEntry;
-        if (!HasWorld || manifest == null || entry == null)
+        if (!HasWorld || !HasValidRange || manifest == null || entry == null)
         {
             RunExistingChunks = 0;
             return;
@@ -697,11 +719,16 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         PresetEntry? entry = Editor.CurrentEntry;
         if (entry == null)
             return (null, null);
+        if (!HasValidRange)
+        {
+            StatusText = "Проверьте диапазон: в полях есть неверные значения.";
+            return (null, null);
+        }
 
         long? limit = null;
         if (manifest.Runtime == PresetRuntime.Terrain)
         {
-            (bool proceed, long? resolved) = await ResolveLimitAsync(home.CurrentSpan.Count, ct);
+            (bool proceed, long? resolved) = await ResolveLimitAsync(CurrentSpan.Count, ct);
             if (!proceed)
             {
                 StatusText = "План не построен: выбор лимита отменён.";
@@ -712,7 +739,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
 
         PresetPlan plan = await Task.Run(() => PresetOperation.BuildPlan(entry.FolderPath, manifest,
-            home.CurrentSpan, home.WorldPath, Editor.OverwriteExisting, limit));
+            CurrentSpan, home.WorldPath, Editor.OverwriteExisting, limit));
         LastPresetPlan = plan;
         PlanText = FormatPresetPlan(plan);
         UpdateCountsFromPlan(plan);
@@ -910,6 +937,11 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     {
         if (!HasWorld || IsBusy)
             return;
+        if (!HasValidRange)
+        {
+            StatusText = "Проверьте диапазон: в полях есть неверные значения.";
+            return;
+        }
         PresetManifest? manifest = Editor.Manifest;
         PresetEntry? entry = Editor.CurrentEntry;
         if (manifest == null || entry == null)
@@ -945,26 +977,31 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
                 }
             }
 
-            // 2) черновик поднимается в пользовательский пресет.
+            // 2) текущий черновик поднимается в пользовательский пресет.
             if (Editor.IsDraft)
             {
-                string draftId = manifest.Id;
+                string draftId = Editor.CurrentDraftId;
+                string newId = (manifest.Id ?? "").Trim();
+                if (newId.Length == 0)
+                    newId = draftId;
                 if (string.IsNullOrWhiteSpace(draftId))
-                    draftId = services.PresetService.FreeId(draftId);
+                {
+                    StatusText = "Черновик не найден.";
+                    return;
+                }
                 string draftName = (manifest.Name ?? "").Trim();
                 if (string.IsNullOrWhiteSpace(draftName))
                     draftName = "Свой пресет";
-                bool draftOverwrite = services.PresetService.UserPresetExists(draftId);
+                bool draftOverwrite = services.PresetService.UserPresetExists(newId);
                 PresetEntry? promoted = services.PresetWorkspace.PromoteDraft(manifest, draftId,
-                    draftName, draftOverwrite, out _);
+                    newId, draftName, draftOverwrite, out _);
                 if (promoted == null)
                 {
                     StatusText = "Черновик не сохранён как пресет.";
                     return;
                 }
+                // PromoteDraft переносит папку черновика: удалять его отдельно не нужно.
                 Editor.Load(promoted);
-                // Удаляем временный черновик после успешного продвижения в пользовательский пресет
-                services.PresetService.ClearDraft();
                 PresetPicker.RefreshPresets();
                 PresetPicker.SelectPreset(promoted.FolderPath);
                 manifest = Editor.Manifest ?? manifest;
@@ -1002,7 +1039,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
                 PresetRoot = entry.FolderPath,
                 Manifest = manifest,
                 WorldPath = home.WorldPath,
-                Span = home.CurrentSpan,
+                Span = CurrentSpan,
                 // null = значения пресета: terrain.seed/sunLevel или manifest.seed/defaultLight.
                 Seed = null,
                 DefaultLight = null,
@@ -1057,6 +1094,11 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             StatusText = "Выберите пресет.";
             return;
         }
+        if (!HasValidRange)
+        {
+            StatusText = "Проверьте диапазон: в полях есть неверные значения.";
+            return;
+        }
 
         bool confirmed = await dialogs.ConfirmAsync(
             "Точный план",
@@ -1075,7 +1117,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             long? limit = null;
             if (manifest.Runtime == PresetRuntime.Terrain)
             {
-                (bool proceed, long? resolved) = await ResolveLimitAsync(home.CurrentSpan.Count, ct);
+                (bool proceed, long? resolved) = await ResolveLimitAsync(CurrentSpan.Count, ct);
                 if (!proceed)
                     return;
                 limit = resolved;
@@ -1086,7 +1128,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
                 PresetRoot = entry.FolderPath,
                 Manifest = manifest,
                 WorldPath = home.WorldPath,
-                Span = home.CurrentSpan,
+                Span = CurrentSpan,
                 Seed = null,
                 DefaultLight = null,
                 Limit = limit,

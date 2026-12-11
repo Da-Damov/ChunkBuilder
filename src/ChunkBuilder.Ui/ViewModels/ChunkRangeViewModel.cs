@@ -2,7 +2,8 @@ namespace ChunkBuilder.ViewModels;
 
 /// <summary>
 /// ViewModel for chunk range editor. Implements IChunkRangeEditor for ChunkRangePicker.
-/// Holds a ChunkRangeState that is preserved across section changes.
+/// Holds a ChunkRangeState that is preserved across section changes and converts the
+/// entered text into a <see cref="ChunkSpan"/> for the 'Generation' plan, preview and run.
 /// </summary>
 public sealed class ChunkRangeViewModel : ViewModelBase, IChunkRangeEditor
 {
@@ -11,11 +12,21 @@ public sealed class ChunkRangeViewModel : ViewModelBase, IChunkRangeEditor
     public ChunkRangeViewModel()
     {
         state = new ChunkRangeState();
+        ForwardStateChanges();
     }
 
     public ChunkRangeViewModel(ChunkRangeState state)
     {
         this.state = state;
+        ForwardStateChanges();
+    }
+
+    void ForwardStateChanges()
+    {
+        // Поля диапазона правятся через ChunkRangePicker (потеря фокуса/Enter) и через
+        // прямые присваивания в тестах: уведомления state поднимаются здесь, чтобы
+        // GenerationViewModel пересчитала план, запуск и превью.
+        state.PropertyChanged += (_, args) => OnPropertyChanged(args.PropertyName);
     }
 
     public string FromXText
@@ -59,4 +70,13 @@ public sealed class ChunkRangeViewModel : ViewModelBase, IChunkRangeEditor
         get => state.ChunkMode;
         set => state.ChunkMode = value;
     }
+
+    /// <summary>Диапазон из введённых полей; false — в полях есть невалидный текст.</summary>
+    public bool TryGetSpan(out ChunkSpan span) => state.TryGetSpan(out span);
+
+    /// <summary>Текущий диапазон или пустой при невалидном вводе.</summary>
+    public ChunkSpan Span => state.TryGetSpan(out ChunkSpan span) ? span : default;
+
+    /// <summary>Диапазон задан и готов для плана/запуска.</summary>
+    public bool HasSpan => state.HasSpan;
 }

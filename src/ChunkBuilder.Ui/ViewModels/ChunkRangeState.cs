@@ -1,8 +1,11 @@
+using System.Globalization;
+
 namespace ChunkBuilder.ViewModels;
 
 /// <summary>
 /// State of the chunk range editor for the 'Generation' section.
 /// Holds coordinate and chunk fields as strings; not reset on section change.
+/// Координаты — X, Z, Y (HUD); чанки — X, Y, Z (как в имени cx_cy_cz.chunk).
 /// </summary>
 public sealed class ChunkRangeState : ViewModelBase
 {
@@ -80,6 +83,50 @@ public sealed class ChunkRangeState : ViewModelBase
         {
             return string.IsNullOrWhiteSpace(FromXText) && string.IsNullOrWhiteSpace(FromYText) && string.IsNullOrWhiteSpace(FromZText);
         }
+    }
+
+    /// <summary>
+    /// Диапазон чанков из введённых полей. Пустое поле «От» = 0, пустое «До» = один чанк
+    /// (по каждому полю — значение «От»). Невалидный текст сохраняется в поле, а диапазон
+    /// считается незаданным. В режиме «Чанки» поля идут X, Y, Z; в «Координатах» — X, Z, Y.
+    /// </summary>
+    public bool TryGetSpan(out ChunkSpan span)
+    {
+        span = default;
+        if (!TryRead(FromXText, 0, out int fromX)
+            || !TryRead(FromYText, 0, out int fromY)
+            || !TryRead(FromZText, 0, out int fromZ)
+            || !TryRead(ToXText, fromX, out int toX)
+            || !TryRead(ToYText, fromY, out int toY)
+            || !TryRead(ToZText, fromZ, out int toZ))
+        {
+            return false;
+        }
+
+        if (ChunkMode)
+        {
+            span = new ChunkSpan(
+                Math.Min(fromX, toX), Math.Min(fromY, toY), Math.Min(fromZ, toZ),
+                Math.Max(fromX, toX), Math.Max(fromY, toY), Math.Max(fromZ, toZ));
+            return true;
+        }
+
+        span = ChunkSpan.Between(new HudPoint(fromX, fromY, fromZ), new HudPoint(toX, toY, toZ));
+        return true;
+    }
+
+    /// <summary>Диапазон задан и в полях нет невалидного текста.</summary>
+    public bool HasSpan => TryGetSpan(out _);
+
+    static bool TryRead(string? text, int fallback, out int value)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            value = fallback;
+            return true;
+        }
+
+        return int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
     }
 
     public ChunkRangeState()
