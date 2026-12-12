@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using ChunkBuilder.Models;
+using ChunkBuilder.Scripting;
 using ChunkBuilder.ViewModels;
 using ChunkBuilder.ViewModels.Dialogs;
 using ChunkBuilder.Views;
@@ -60,8 +61,20 @@ public sealed class AvaloniaDialogService : IDialogService
         vm.Cancelled += () => result.TrySetResult(null);
         vm.FolderPickRequested += async () =>
         {
-            string? path = await PickFolderAsync(title, ct);
-            if (path is not null) result.TrySetResult(path);
+            if (vm.IsImporting)
+                return;
+            vm.IsImporting = true;
+            try
+            {
+                // На Android SAF не отдаёт локальный путь папки мира: дерево копируется
+                // во внутреннее хранилище приложения через IStorageFolder/IStorageFile.
+                string? path = await ImportWorldFolderAsync(title, ct);
+                if (path is not null) result.TrySetResult(path);
+            }
+            finally
+            {
+                vm.IsImporting = false;
+            }
         };
 
         return await ShowAsync(vm, result.Task, ct);
@@ -128,6 +141,14 @@ public sealed class AvaloniaDialogService : IDialogService
         {
             dialog.Close();
         }
+    }
+
+    public async Task<string?> RenamePresetAsync(string currentName, string suggestedName, CancellationToken ct)
+    {
+        var vm = new RenamePresetDialogViewModel(currentName, suggestedName);
+        var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.Closed += name => result.TrySetResult(name);
+        return await ShowAsync(vm, result.Task, ct);
     }
 
     public async Task<string?> PickFolderAsync(string title, CancellationToken ct)
@@ -243,6 +264,116 @@ public sealed class AvaloniaDialogService : IDialogService
     }
 
     public async Task<string?> ImportWorldFolderAsync(string title, CancellationToken ct)
+        => await ImportFolderAsync(title, WorldWorkspace.CreateImportRoot, ct);
+
+    public async Task<string?> ImportScriptsFolderAsync(string title, CancellationToken ct)
+        => await ImportFolderAsync(title, WorldWorkspace.CreateScriptsRoot, ct);
+
+    public async Task<string?> PickScriptFileAsync(string title, CancellationToken ct)
+    {
+        IStorageFile? file = await PickStorageFileAsync(title, "*.cubic", "Скрипт");
+        if (file is null)
+            return null;
+
+        string? local = file.TryGetLocalPath();
+        if (local is not null && File.Exists(local))
+            return local;
+
+        // SAF: локального пути нет. Копируем файл в приватный каталог, чтобы компилятор
+        // и прогон работали с обычным локальным путём.
+        string name = SafeName(file.Name);
+        if (name.Length == 0 || !name.EndsWith(".cubic", StringComparison.OrdinalIgnoreCase))
+            name = "скрипт.cubic";
+        string root = WorldWorkspace.CreateScriptsRoot("Entry");
+        string target = Path.Combine(root, name);
+        Stream? input = await file.OpenReadAsync();
+        if (input is null)
+            return null;
+        await using (input)
+        await using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
+            await input.CopyToAsync(output, ct);
+        return target;
+    }
+
+
+    public async Task<string?> ImportPresetFolderAsync(string title, CancellationToken ct)
+        => await ImportFolderAsync(title, WorldWorkspace.CreatePresetImportRoot, ct);
+
+    public async Task<Stream?> PickPresetArchiveAsync(CancellationToken ct)
+        => await PickFileStreamAsync("Архив пресета", "*.zip", "Архив пресета (.zip)", ct);
+
+    public async Task<Stream?> SavePresetArchiveStreamAsync(string suggestedName, CancellationToken ct)
+    {
+        IStorageProvider? storage = GetStorage();
+        if (storage is not { CanSave: true })
+            return null;
+
+        IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Экспорт пресета",
+            SuggestedFileName = suggestedName,
+            DefaultExtension = "zip",
+            FileTypeChoices = new[]
+            {
+                new FilePickerFileType("Архив пресета") { Patterns = new[] { "*.zip" } }
+            }
+        });
+        if (file is null)
+            return null;
+
+        string? local = file.TryGetLocalPath();
+        return local is not null
+            ? new FileStream(local, FileMode.Create, FileAccess.Write, FileShare.None)
+            : await file.OpenWriteAsync();
+    }
+
+    public async Task<string?> PickBuildFileAsync(CancellationToken ct)
+        => await PickLocalAssetAsync("Файл постройки .bsbuild", "*.bsbuild", "Постройка",
+            WorldWorkspace.CreatePresetImportRoot, "постройка.bsbuild", ct);
+
+    public async Task<string?> PickCubicFileAsync(CancellationToken ct)
+        => await PickLocalAssetAsync("Файл скрипта .cubic", "*.cubic", "Скрипт",
+            WorldWorkspace.CreateScriptsRoot, "скрипт.cubic", ct);
+
+    public async Task<PresetConflictChoice> ConfirmPresetConflictAsync(string presetId, CancellationToken ct)
+    {
+        var vm = new PresetConflictDialogViewModel(presetId);
+        var result = new TaskCompletionSource<PresetConflictChoice>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.Closed += choice => result.TrySetResult(choice);
+        return await ShowAsync(vm, result.Task, ct);
+    }
+
+    /// <summary>
+    /// Выбор файла-ассета пресета: локальный путь как есть, иначе копия через потоки в приватный
+    /// каталог (Android SAF не отдаёт локальный путь).
+    /// </summary>
+    async Task<string?> PickLocalAssetAsync(string title, string filterPattern, string typeName,
+        Func<string, string> createRoot, string fallbackName, CancellationToken ct)
+    {
+        IStorageFile? file = await PickStorageFileAsync(title, filterPattern, typeName);
+        if (file is null)
+            return null;
+
+        string? local = file.TryGetLocalPath();
+        if (local is not null && File.Exists(local))
+            return local;
+
+        string name = SafeName(file.Name);
+        if (name.Length == 0)
+            name = fallbackName;
+        string root = createRoot("Asset");
+        string target = Path.Combine(root, name);
+        Stream? input = await file.OpenReadAsync();
+        if (input is null)
+            return null;
+        await using (input)
+        await using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
+            await input.CopyToAsync(output, ct);
+        return target;
+    }
+
+    private static async Task<string?> ImportFolderAsync(string title, Func<string, string> createRoot,
+        CancellationToken ct)
     {
         IStorageProvider? storage = GetStorage();
         if (storage is not { CanOpen: true })
@@ -259,8 +390,8 @@ public sealed class AvaloniaDialogService : IDialogService
             return local;
 
         // SAF: локального пути нет. Копируем дерево в приватный каталог через потоки,
-        // после чего Core работает с обычным локальным путём.
-        string root = WorldWorkspace.CreateImportRoot(folder.Name);
+        // после чего с папкой можно работать как с обычным локальным путём.
+        string root = createRoot(folder.Name);
         await CopyFolderAsync(folder, root, ct);
         return root;
     }

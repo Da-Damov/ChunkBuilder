@@ -1,0 +1,19 @@
+id = "cubic"
+name = "cubic script"
+description = "Подсветка синтаксиса cubic script для ChunkBuilder"
+version = "0.1.0"
+schema_version = 1
+authors = ["ChunkBuilder"]
+
+# Грамматика Tree-sitter лежит в этом же репозитории:
+#   ChunkBuilder/Extentions/Zed/tree-sitter-cubic
+#
+# rev должен указывать на ветку или коммит, где грамматика уже есть в удалённом
+# репозитории. Для стабильной версии замените "slop" на SHA коммита.
+# Для локальной разработки можно указать file:// URL текущего чекаута и его SHA:
+#   repository = "file:///home/user/Проекты/repo/ChunkBuilder"
+#   rev = "<вывод git rev-parse HEAD>"
+[grammars.cubic]
+repository = "https://github.com/Da-Damov/ChunkBuilder"
+rev = "slop"
+path = "Extentions/Zed/tree-sitter-cubic"

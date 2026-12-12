@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "caves",
+  "name": "Пещеры",
+  "description": "Пещеры из 3D-шума.",
+  "tags": ["пещеры"],
+  "runtime": "scripts",
+  "layers": [
+    {
+      "id": "caves",
+      "name": "Пещеры",
+      "nodes": [
+        {
+          "id": "caves",
+          "kind": "script",
+          "name": "Пещеры",
+          "script": "scripts/пещеры.cubic",
+          "generator": "пещеры"
+        }
+      ]
+    }
+  ]
+}

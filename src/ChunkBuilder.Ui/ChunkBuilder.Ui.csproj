@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ChunkBuilder.Core\ChunkBuilder.Core.csproj" />
+    <ProjectReference Include="..\ChunkBuilder.Scripting\ChunkBuilder.Scripting.csproj" />
   </ItemGroup>
 
 </Project>

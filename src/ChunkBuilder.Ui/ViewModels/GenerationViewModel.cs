@@ -3,232 +3,215 @@ using System.Text;
 using System.Windows.Input;
 using Avalonia.Threading;
 using ChunkBuilder.Models;
+using ChunkBuilder.Scripting;
 using ChunkBuilder.Services;
 
 namespace ChunkBuilder.ViewModels;
 
 /// <summary>
-/// Раздел «Генерация»: режимы рельефа, параметры и пресеты из Core, превью по heightmap,
-/// план до записи и запуск через общий runner. UI не читает и не пишет .chunk сам,
-/// не повторяет формулы рельефа и освещения.
+/// Раздел «Генерация»: мир, браузер пресетов, редактор пресета, превью с настраиваемой областью,
+/// план и запуск. UI не читает и не пишет .chunk, preset.json, .cubic и .bsbuild сам и не
+/// исполняет скрипты: всё идёт через сервисы ChunkBuilder.Core/Scripting и OperationRunner.
+/// Оба runtime (рельеф и скрипты) планируются и запускаются через PresetOperation.
 /// </summary>
 public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
 {
-    private readonly HomeViewModel home;
-    private readonly AppServices services;
-    private readonly IDialogService dialogs;
-    private readonly GenerationRequest defaults = new();
+    readonly HomeViewModel home;
+    readonly AppServices services;
+    readonly IDialogService dialogs;
 
-    private CancellationTokenSource? previewCts;
-    private CancellationTokenSource? runCts;
-    private int previewVersion;
-    private bool initialized;
-    private long limitDecisionPlanned = -1;
-    private LimitChoice? limitDecision;
+    CancellationTokenSource? runCts;
+    CancellationTokenSource? countsCts;
+    long limitDecisionPlanned = -1;
+    LimitChoice? limitDecision;
+    int countsVersion;
 
-    private GenerationMode selectedMode = GenerationMode.Terrain;
-    private GenerationPreset? selectedPreset;
-    private int seed;
-    private int baseHeight;
-    private int amplitude;
-    private decimal frequency;
-    private int fadeWidth;
-    private int flatHeight;
-    private int waterLevel;
-    private int riverDepth;
-    private int coalPercent;
-    private int ironPercent;
-    private int goldPercent;
-    private bool waterfalls;
-    private int sunLevel;
-    private bool overwriteExisting;
-    private bool rebuildExisting;
-    private bool autoPreview = true;
-    private bool preview3D;
-    private bool isPreviewBusy;
-    private Heightmap? previewMap;
-    private string previewStatus = "Превью не рассчитано.";
-    private bool isBusy;
-    private string statusText = "Готово.";
-    private string planText = "Настройте параметры и диапазон — план появится здесь.";
-    private int progressCurrent;
-    private int progressTotal;
-    private double progressPercent;
-    private GeneratePlan? lastPlan;
-    private RelightPlan? lastRelightPlan;
-    private GenerationRequest? lastRequest;
-    private OperationReportUi? lastReport;
+    bool isBusy;
+    string planText = "Настройте пресет и диапазон — план появится здесь.";
+    string statusText = "Готово.";
+    long progressCurrent;
+    long progressTotal;
+    double progressPercent;
+    long runExistingChunks;
+    int runCountsDelayMs = 250;
+    PresetPlan? lastPresetPlan;
+    OperationReportUi? lastReport;
+
+    // Новый мир: при включённом флаге мета-файлы пишутся в отдельную папку до генерации.
+    bool generateNewWorld;
+    string newWorldName = "";
+    string newWorldSeed = "";
+    string newWorldVersion = WorldMetaReader.DefaultVersion;
+    WorldMode newWorldMode = WorldMode.Survival;
+    int newSpawnX;
+    int newSpawnY = 64;
+    int newSpawnZ;
 
     public GenerationViewModel(HomeViewModel home, AppServices services, IDialogService dialogs)
     {
-        this.home = home;
-        this.services = services;
-        this.dialogs = dialogs;
+        this.home = home ?? throw new ArgumentNullException(nameof(home));
+        this.services = services ?? throw new ArgumentNullException(nameof(services));
+        this.dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
 
-        ApplyPresetValues(GenerationPresets.DefaultFor(GenerationMode.Terrain));
-        selectedPreset = GenerationPresets.DefaultFor(GenerationMode.Terrain);
-        seed = defaults.Seed;
-        sunLevel = defaults.SunLevel;
-        waterfalls = defaults.Waterfalls;
+        Editor = new PresetEditorViewModel(services, dialogs);
+        Preview = new ScriptPreviewViewModel(BuildPreviewRequest, services.UiPreferences);
+        PresetPicker = new PresetPickerViewModel(services, dialogs);
+        ChunkRange = new ChunkRangeViewModel();
 
-        SelectModeCommand = new RelayCommand<GenerationMode?>(mode =>
-        {
-            if (mode is GenerationMode value)
-                SelectedMode = value;
-        });
-        SelectPresetCommand = new RelayCommand<GenerationPreset?>(preset =>
-        {
-            if (preset is not null)
-                SelectedPreset = preset;
-        });
         BuildPlanCommand = new AsyncRelayCommand(BuildPlanAsync, () => CanBuildPlan);
-        BuildRelightPlanCommand = new AsyncRelayCommand(BuildRelightPlanAsync, () => CanBuildPlan);
+        ExactPlanCommand = new AsyncRelayCommand(ExactPlanAsync, () => CanBuildPlan);
         RunCommand = new AsyncRelayCommand(RunAsync, () => CanRun);
-        RebuildWithLightCommand = new AsyncRelayCommand(RebuildWithLightAsync, () => CanRun);
-        RelightCommand = new AsyncRelayCommand(RelightAsync, () => CanRun);
+        SavePresetCommand = new AsyncRelayCommand(SavePresetAsync, () => Editor.HasManifest && Editor.IsEditable);
         CancelCommand = new RelayCommand(() => runCts?.Cancel(), () => IsBusy);
-        RefreshPreviewCommand = new RelayCommand(() => SchedulePreview(immediate: true));
-        Show2DCommand = new RelayCommand(() => Preview3D = false);
-        Show3DCommand = new RelayCommand(() => Preview3D = true);
-
-        home.PropertyChanged += OnHomePropertyChanged;
-        initialized = true;
-    }
-
-    #region Режимы и параметры
-
-    public GenerationMode SelectedMode
-    {
-        get => selectedMode;
-        set
+        SelectNewWorldModeCommand = new RelayCommand<WorldMode?>(mode =>
         {
-            if (!SetProperty(ref selectedMode, value))
+            if (mode is not WorldMode value)
                 return;
-            OnPropertyChanged(nameof(ShowAmplitude));
-            OnPropertyChanged(nameof(ShowWaterfalls));
-            OnPropertyChanged(nameof(ShowFlatHeight));
-            OnPropertyChanged(nameof(ShowPresets));
-            OnPropertyChanged(nameof(AmplitudeHint));
-            SchedulePreview();
-        }
-    }
-
-    public IReadOnlyList<GenerationPreset> Presets => GenerationPresets.All;
-
-    public GenerationPreset? SelectedPreset
-    {
-        get => selectedPreset;
-        set
-        {
-            if (!SetProperty(ref selectedPreset, value) || value is null)
+            if (newWorldMode == value)
+            {
+                OnPropertyChanged(nameof(NewWorldMode));
                 return;
-            ApplyPresetValues(value);
-        }
-    }
+            }
+            newWorldMode = value;
+            OnPropertyChanged(nameof(NewWorldMode));
+        });
+        RandomizeNewWorldSeedCommand = new RelayCommand(() => NewWorldSeed = RandomSeedText());
 
-    public bool ShowAmplitude => SelectedMode != GenerationMode.Fields;
-    public bool ShowWaterfalls => SelectedMode != GenerationMode.Fields;
-    public bool ShowFlatHeight => SelectedMode != GenerationMode.Beautiful;
-    public bool ShowPresets => SelectedMode == GenerationMode.Beautiful;
+        newWorldName = RandomWorldName();
+        newWorldSeed = RandomSeedText();
+        newWorldMode = RandomWorldMode();
 
-    public string AmplitudeHint => ShowAmplitude
-        ? string.Empty
-        : "Поля: амплитуда принудительно 0.";
-
-    public int Seed { get => seed; set => SetParameter(ref seed, value); }
-    public int BaseHeight { get => baseHeight; set => SetParameter(ref baseHeight, value); }
-    public int Amplitude { get => amplitude; set => SetParameter(ref amplitude, value); }
-    public decimal Frequency { get => frequency; set => SetParameter(ref frequency, value); }
-    public int FadeWidth { get => fadeWidth; set => SetParameter(ref fadeWidth, value); }
-    public int FlatHeight { get => flatHeight; set => SetParameter(ref flatHeight, value); }
-    public int WaterLevel { get => waterLevel; set => SetParameter(ref waterLevel, value); }
-    public int RiverDepth { get => riverDepth; set => SetParameter(ref riverDepth, value); }
-    public int CoalPercent { get => coalPercent; set => SetParameter(ref coalPercent, value); }
-    public int IronPercent { get => ironPercent; set => SetParameter(ref ironPercent, value); }
-    public int GoldPercent { get => goldPercent; set => SetParameter(ref goldPercent, value); }
-    public bool Waterfalls { get => waterfalls; set => SetParameter(ref waterfalls, value); }
-    public int SunLevel { get => sunLevel; set => SetParameter(ref sunLevel, value); }
-
-    public bool OverwriteExisting
-    {
-        get => overwriteExisting;
-        set
+        PresetPicker.SelectionChanged += OnPresetSelected;
+        PresetPicker.OpenFolderRequested += path => OpenFolderRequested?.Invoke(path);
+        Editor.ManifestChanged += OnEditorChanged;
+        Editor.PropertyChanged += (sender, args) =>
         {
-            if (SetProperty(ref overwriteExisting, value))
-                OnPropertyChanged(nameof(ConflictHint));
-        }
-    }
-
-    public bool RebuildExisting
-    {
-        get => rebuildExisting;
-        set
-        {
-            if (SetProperty(ref rebuildExisting, value))
-                OnPropertyChanged(nameof(ConflictHint));
-        }
-    }
-
-    public string ConflictHint => rebuildExisting
-        ? "Пересоздание: существующие чанки будут удалены и созданы заново (постройки уничтожаются)."
-        : overwriteExisting
-            ? "Перезапись: существующие чанки будут заменены новыми."
-            : "По умолчанию существующие чанки пропускаются (skip).";
-
-    /// <summary>Запрос генерации из текущих полей; «Поля» всегда дают amplitude 0.</summary>
-    public GenerationRequest BuildRequest(GenerationMode? modeOverride = null,
-        bool? rebuildOverride = null, bool? overwriteOverride = null)
-    {
-        GenerationMode mode = modeOverride ?? SelectedMode;
-        bool rebuild = rebuildOverride ?? RebuildExisting;
-        bool overwrite = rebuild || (overwriteOverride ?? OverwriteExisting);
-        return new GenerationRequest
-        {
-            Span = home.CurrentSpan,
-            Mode = mode,
-            Seed = Seed,
-            BaseHeight = BaseHeight,
-            Amplitude = mode == GenerationMode.Fields ? 0 : Amplitude,
-            Frequency = (double)Frequency,
-            FadeWidth = FadeWidth,
-            // В «Красивом мире» плоской высоты нет (как в старом UI), в «Полях» нет водопадов.
-            FlatHeight = mode == GenerationMode.Beautiful ? 0 : FlatHeight,
-            WaterLevel = WaterLevel,
-            RiverDepth = RiverDepth,
-            CoalPercent = CoalPercent,
-            IronPercent = IronPercent,
-            GoldPercent = GoldPercent,
-            Waterfalls = mode != GenerationMode.Fields && Waterfalls,
-            SunLevel = SunLevel,
-            OverwriteExisting = overwrite,
-            DeleteExisting = rebuild
+            if (args.PropertyName is nameof(Editor.OverwriteExisting) or nameof(Editor.Name)
+                or nameof(Editor.HasManifest) or nameof(Editor.CurrentEntry))
+                NotifyRunBlock();
+            if (args.PropertyName is nameof(Editor.HasManifest) or nameof(Editor.IsEditable)
+                or nameof(Editor.IsDraft) or nameof(Editor.CurrentEntry))
+                NotifyRunState();
         };
+        Editor.DraftSaved += _ => PresetPicker.RefreshDrafts();
+        Editor.PresetListChanged += folder =>
+        {
+            PresetPicker.RefreshPresets();
+            if (folder != null)
+                PresetPicker.SelectPreset(folder);
+            NotifyRunBlock();
+            ScheduleRunCounts();
+        };
+        home.PropertyChanged += OnHomePropertyChanged;
+        ChunkRange.PropertyChanged += (sender, args) => OnRangeChanged();
+        services.Settings.SettingsChanged += _ =>
+        {
+            OnPropertyChanged(nameof(ThreadOptions));
+            OnPropertyChanged(nameof(SelectedThreadOption));
+            OnPropertyChanged(nameof(Threads));
+        };
+
+        if (PresetPicker.SelectedEntry != null)
+            Editor.Load(PresetPicker.SelectedEntry);
+        NotifyRunBlock();
+        ScheduleRunCounts();
     }
 
-    private void SetParameter<T>(ref T field, T value, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
+    // ---------------------------------------------------------------- подразделы
+
+    public PresetPickerViewModel PresetPicker { get; }
+    public PresetEditorViewModel Editor { get; }
+    public ScriptPreviewViewModel Preview { get; }
+
+    // Диапазон чанков для раздела «Генерация»: сохраняется между сменой разделов.
+    public ChunkRangeViewModel ChunkRange { get; }
+
+    // Реализация интерфейса IChunkRangeEditor для ChunkRangePicker
+    // (delegates to ChunkRangeViewModel, а не home.FromXText и т.д.)
+    string IChunkRangeEditor.FromXText
     {
-        if (!SetProperty(ref field, value, name))
-            return;
-        if (initialized)
-            SchedulePreview();
+        get => ChunkRange.FromXText;
+        set => ChunkRange.FromXText = value;
     }
 
-    private void ApplyPresetValues(GenerationPreset preset)
+    string IChunkRangeEditor.FromYText
     {
-        BaseHeight = preset.BaseHeight;
-        Amplitude = preset.Amplitude;
-        Frequency = (decimal)Math.Round(preset.Frequency, 6);
-        FadeWidth = preset.FadeWidth;
-        WaterLevel = preset.WaterLevel;
-        CoalPercent = preset.CoalPercent;
-        IronPercent = preset.IronPercent;
-        GoldPercent = preset.GoldPercent;
-        RiverDepth = preset.RiverDepth;
+        get => ChunkRange.FromYText;
+        set => ChunkRange.FromYText = value;
     }
 
-    #endregion
+    string IChunkRangeEditor.FromZText
+    {
+        get => ChunkRange.FromZText;
+        set => ChunkRange.FromZText = value;
+    }
 
-    #region Мир и диапазон (общие контролы)
+    string IChunkRangeEditor.ToXText
+    {
+        get => ChunkRange.ToXText;
+        set => ChunkRange.ToXText = value;
+    }
+
+    string IChunkRangeEditor.ToYText
+    {
+        get => ChunkRange.ToYText;
+        set => ChunkRange.ToYText = value;
+    }
+
+    string IChunkRangeEditor.ToZText
+    {
+        get => ChunkRange.ToZText;
+        set => ChunkRange.ToZText = value;
+    }
+
+    bool IChunkRangeEditor.ChunkMode => ChunkRange.ChunkMode;
+    string IChunkRangeEditor.SecondAxisLabel => ChunkRange.SecondAxisLabel;
+    string IChunkRangeEditor.ThirdAxisLabel => ChunkRange.ThirdAxisLabel;
+
+    /// <summary>Пользователь закончил операцию: оболочка обновляет контейнеры и списки.</summary>
+    public event Action? OperationCompleted;
+
+    /// <summary>Открыть папку пресета в файловом менеджере (десктоп).</summary>
+    public event Action<string>? OpenFolderRequested;
+
+    void OnPresetSelected(PresetEntry? entry)
+    {
+        Editor.Load(entry);
+        Preview.RefreshArea();
+        Preview.SchedulePreview();
+        ResetLimitDecision();
+        NotifyRunBlock();
+        ScheduleRunCounts();
+        NotifyRunState();
+    }
+
+    void OnEditorChanged()
+    {
+        Preview.RefreshArea();
+        Preview.SchedulePreview();
+        ResetLimitDecision();
+        NotifyRunBlock();
+        NotifyRunState();
+    }
+
+    /// <summary>Ввод в «Диапазон чанков»: пересчитать превью, счётчики запуска и доступность команд.</summary>
+    void OnRangeChanged()
+    {
+        Preview.RefreshArea();
+        Preview.SchedulePreview();
+        ResetLimitDecision();
+        NotifyRunBlock();
+        OnPropertyChanged(nameof(RunTotalChunks));
+        OnPropertyChanged(nameof(RunTotalChunksText));
+        OnPropertyChanged(nameof(ChunkCountText));
+        OnPropertyChanged(nameof(HasValidRange));
+        OnPropertyChanged(nameof(RangeStatusText));
+        OnPropertyChanged(nameof(RangeModeHint));
+        ScheduleRunCounts();
+        NotifyRunState();
+    }
+
+    // ---------------------------------------------------------------- мир и диапазон
 
     public event Action<string>? WorldPathChangeRequested;
 
@@ -245,6 +228,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
                 home.WorldPath = string.Empty;
                 return;
             }
+
             if (!Directory.Exists(next))
                 return;
             WorldPathChangeRequested?.Invoke(next);
@@ -254,18 +238,208 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
     public string WorldName => string.IsNullOrWhiteSpace(home.WorldPath)
         ? string.Empty
         : WorldPaths.WorldName(home.WorldPath);
+
     public bool HasWorld => home.HasWorld;
-    public string ChunkCountText => home.ChunkCountText;
+
+    /// <summary>Подпись «Всего чанков» под полями диапазона (только при валидном вводе).</summary>
+    public string ChunkCountText => "Всего чанков: "
+        + (HasValidRange ? CurrentSpan.Count : 0).ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Подсказка о порядке полей в текущем режиме диапазона.</summary>
+    public string RangeModeHint => ChunkRange.ChunkMode
+        ? "Порядок полей: X, Y, Z — как в имени файла чанка."
+        : "Порядок полей: X, Z, Y — как координаты в игре.";
+
+    /// <summary>Пояснение под полями диапазона, если ввод невалиден.</summary>
+    public string RangeStatusText => HasValidRange
+        ? ""
+        : "Проверьте диапазон: в полях есть неверные значения.";
+
+    /// <summary>
+    /// Диапазон задаётся только полями «Генерации» (ChunkRangeState), а не «Мирами»:
+    /// пустое «До» = один чанк, невалидный ввод диапазон не определяет.
+    /// </summary>
+    public ChunkSpan CurrentSpan => ChunkRange.TryGetSpan(out ChunkSpan span) ? span : default;
+
+    public bool HasValidRange => ChunkRange.TryGetSpan(out _);
     public ICommand OpenWorldPickerCommand => home.OpenWorldPickerCommand;
 
-    public string FromXText { get => home.FromXText; set => home.FromXText = value; }
-    public string FromYText { get => home.FromYText; set => home.FromYText = value; }
-    public string FromZText { get => home.FromZText; set => home.FromZText = value; }
-    public string ToXText { get => home.ToXText; set => home.ToXText = value; }
-    public string ToYText { get => home.ToYText; set => home.ToYText = value; }
-    public string ToZText { get => home.ToZText; set => home.ToZText = value; }
+    // ---------------------------------------------------------------- новый мир
 
-    private void OnHomePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    public ICommand SelectNewWorldModeCommand { get; }
+    public ICommand RandomizeNewWorldSeedCommand { get; }
+
+    public bool GenerateNewWorld
+    {
+        get => generateNewWorld;
+        set
+        {
+            if (!SetProperty(ref generateNewWorld, value))
+                return;
+            if (value)
+            {
+                if (string.IsNullOrWhiteSpace(newWorldName))
+                    NewWorldName = RandomWorldName();
+                if (string.IsNullOrWhiteSpace(newWorldSeed))
+                    NewWorldSeed = RandomSeedText();
+            }
+            OnPropertyChanged(nameof(ResolvedNewWorldPath));
+            OnPropertyChanged(nameof(NewWorldPathHint));
+            NotifyRunBlock();
+            NotifyRunState();
+        }
+    }
+
+    public string NewWorldName
+    {
+        get => newWorldName;
+        set
+        {
+            if (!SetProperty(ref newWorldName, value ?? ""))
+                return;
+            OnPropertyChanged(nameof(ResolvedNewWorldPath));
+            OnPropertyChanged(nameof(NewWorldPathHint));
+            NotifyRunBlock();
+        }
+    }
+
+    public string NewWorldSeed
+    {
+        get => newWorldSeed;
+        set => SetProperty(ref newWorldSeed, value ?? "");
+    }
+
+    /// <summary>Содержимое файла version; Core не имеет поля версии в WorldMetaEdit, файл добавляется в тот же план.</summary>
+    public string NewWorldVersion
+    {
+        get => newWorldVersion;
+        set => SetProperty(ref newWorldVersion, value ?? "");
+    }
+
+    public WorldMode NewWorldMode => newWorldMode;
+
+    public int NewSpawnX
+    {
+        get => newSpawnX;
+        set => SetProperty(ref newSpawnX, value);
+    }
+
+    /// <summary>Высота Y (третье поле HUD).</summary>
+    public int NewSpawnY
+    {
+        get => newSpawnY;
+        set => SetProperty(ref newSpawnY, value);
+    }
+
+    /// <summary>Глубина Z (второе поле HUD).</summary>
+    public int NewSpawnZ
+    {
+        get => newSpawnZ;
+        set => SetProperty(ref newSpawnZ, value);
+    }
+
+    /// <summary>Папка нового мира: имя мира как имя папки; существующий мир с тем же именем не дублируется вложенной папкой.</summary>
+    public string ResolvedNewWorldPath
+    {
+        get
+        {
+            string parent = WorldPath;
+            if (string.IsNullOrWhiteSpace(parent))
+                return "";
+            string name = SafeFolderName(newWorldName);
+            if (name.Length == 0)
+                return parent;
+            try
+            {
+                bool sameFolder = string.Equals(WorldPaths.WorldName(parent), name, StringComparison.Ordinal)
+                                  && (LooksLikeWorld(parent) || IsEmptyFolder(parent));
+                return sameFolder ? parent : Path.Combine(parent, name);
+            }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return "";
+            }
+        }
+    }
+
+    public string NewWorldPathHint => ResolvedNewWorldPath.Length == 0
+        ? "Выберите папку, в которой создать новый мир."
+        : "Папка нового мира: " + ResolvedNewWorldPath;
+
+    static bool LooksLikeWorld(string folder) =>
+        File.Exists(Path.Combine(folder, WorldMetaNames.Seed))
+        || File.Exists(Path.Combine(folder, WorldMetaNames.Mode))
+        || File.Exists(Path.Combine(folder, WorldMetaNames.Version));
+
+    static bool IsEmptyFolder(string folder)
+    {
+        try
+        {
+            return Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    static string SafeFolderName(string? name)
+    {
+        string text = (name ?? "").Trim();
+        if (text.Length == 0)
+            return "";
+        var builder = new StringBuilder(text.Length);
+        foreach (char c in text)
+            builder.Append(char.IsControl(c) || c is '<' or '>' or ':' or '"' or '/' or '\\' or '|' or '?' or '*'
+                ? '-'
+                : c);
+        string result = builder.ToString().Trim(' ', '.');
+        return result.Length > 64 ? result[..64] : result;
+    }
+
+    static string RandomSeedText()
+        => Random.Shared.Next(0, 1_000_000).ToString(CultureInfo.InvariantCulture);
+
+    static string RandomWorldName()
+        => "Мир-" + Guid.NewGuid().ToString("N")[..4].ToUpperInvariant();
+
+    static WorldMode RandomWorldMode()
+    {
+        WorldMode[] modes = Enum.GetValues<WorldMode>();
+        return modes[Random.Shared.Next(modes.Length)];
+    }
+
+    /// <summary>Настройка из «Запуска»: та же Editor.OverwriteExisting, что в редакторе пресета.</summary>
+    public bool OverwriteExisting
+    {
+        get => Editor.OverwriteExisting;
+        set
+        {
+            if (Editor.OverwriteExisting != value)
+                Editor.OverwriteExisting = value;
+            OnPropertyChanged(nameof(OverwriteExisting));
+            OnPropertyChanged(nameof(SkipExisting));
+            OnPropertyChanged(nameof(OverwriteModeHint));
+        }
+    }
+
+    public bool SkipExisting
+    {
+        get => !OverwriteExisting;
+        set => OverwriteExisting = !value;
+    }
+
+    /// <summary>Пояснение под тумблером «Перезаписывать ↔ Пропускать».</summary>
+    public string OverwriteModeHint => OverwriteExisting
+        ? "Существующие чанки диапазона будут перезаписаны."
+        : "Существующие чанки диапазона будут пропущены.";
+
+    // Диапазон чанков теперь полностью управляем через ChunkRangeViewModel и ChunkRangeState,
+    // независимо от HomeViewModel 'Миров'. Текст полей сохраняется между сменой разделов.
+
+    // FromXText/FromYText/FromZText/ToXText/ToYText/ToZText переключаются через ChunkRangeViewModel
+
+    void OnHomePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
         if (args.PropertyName is null)
             return;
@@ -276,165 +450,127 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         {
             OnPropertyChanged(nameof(HasWorld));
             OnPropertyChanged(nameof(WorldName));
-            OnPropertyChanged(nameof(CanBuildPlan));
-            OnPropertyChanged(nameof(CanRun));
+            Preview.RefreshArea();
+            Preview.SchedulePreview();
             ResetLimitDecision();
-            SchedulePreview();
-        }
-
-        if (args.PropertyName is nameof(HomeViewModel.FromX) or nameof(HomeViewModel.FromY) or nameof(HomeViewModel.FromZ)
-            or nameof(HomeViewModel.ToX) or nameof(HomeViewModel.ToY) or nameof(HomeViewModel.ToZ)
-            or nameof(HomeViewModel.ToIsEmpty))
-        {
-            OnPropertyChanged(nameof(ChunkCountText));
-            OnPropertyChanged(nameof(CanRun));
-            ResetLimitDecision();
-            SchedulePreview();
+            NotifyRunBlock();
+            ScheduleRunCounts();
+            NotifyRunState();
         }
     }
 
-    #endregion
-
-    #region Превью heightmap
-
-    public bool AutoPreview
-    {
-        get => autoPreview;
-        set => SetProperty(ref autoPreview, value);
-    }
-
-    public bool Preview3D
-    {
-        get => preview3D;
-        set => SetProperty(ref preview3D, value);
-    }
-
-    public Heightmap? PreviewMap
-    {
-        get => previewMap;
-        private set => SetProperty(ref previewMap, value);
-    }
-
-    public bool IsPreviewBusy
-    {
-        get => isPreviewBusy;
-        private set => SetProperty(ref isPreviewBusy, value);
-    }
-
-    public string PreviewStatus
-    {
-        get => previewStatus;
-        private set => SetProperty(ref previewStatus, value);
-    }
-
-    /// <summary>Шаг выборки heightmap: чем больше диапазон, тем реже сетка.</summary>
-    public static int PreviewStep(ChunkSpan span)
-    {
-        long blocksX = (long)span.LastX - span.OriginX + 1;
-        long blocksZ = (long)span.LastZ - span.OriginZ + 1;
-        long longest = Math.Max(blocksX, blocksZ);
-        return (int)Math.Max(1, Math.Min(8, (longest + 255) / 256));
-    }
-
-    private void SchedulePreview(bool immediate = false)
-    {
-        if (!AutoPreview && !immediate)
-            return;
-
-        previewCts?.Cancel();
-        previewCts?.Dispose();
-        var cts = new CancellationTokenSource();
-        previewCts = cts;
-        int version = ++previewVersion;
-        _ = ComputePreviewAsync(version, immediate, cts.Token);
-    }
-
-    /// <summary>Останавливает фоновый пересчёт превью (например, при закрытии теста).</summary>
+    /// <summary>Останавливает фоновый пересчёт превью и счётчиков запуска (например, при закрытии теста).</summary>
     public void CancelPendingPreview()
     {
-        previewCts?.Cancel();
-        previewCts?.Dispose();
-        previewCts = null;
-        previewVersion++;
+        Preview.Cancel();
+        countsCts?.Cancel();
+        countsCts?.Dispose();
+        countsCts = null;
     }
 
-    private async Task ComputePreviewAsync(int version, bool immediate, CancellationToken ct)
+    /// <summary>Запрос превью из текущего пресета и диапазона; null - превью недоступно.</summary>
+    PreviewRequest? BuildPreviewRequest()
     {
-        try
-        {
-            if (!immediate)
-                await Task.Delay(350, ct);
+        if (!HasWorld || !HasValidRange)
+            return null;
+        PresetManifest? manifest = Editor.Manifest;
+        PresetEntry? entry = Editor.CurrentEntry;
+        if (manifest == null || entry == null)
+            return null;
+        return new PreviewRequest(entry.FolderPath, manifest, CurrentSpan,
+            PresetOperation.EffectiveSeed(manifest, null),
+            PresetOperation.EffectiveLight(manifest, null));
+    }
 
-            if (!HasWorld)
+    /// <summary>Перечитывает каталог пресетов: после операции или смены мира.</summary>
+    public void Refresh()
+    {
+        PresetPicker.Refresh();
+        NotifyRunBlock();
+        ScheduleRunCounts();
+    }
+
+    /// <summary>
+    /// «Сохранить пресет»: черновик переносится в пользовательский каталог (папка черновика
+    /// удаляется), пользовательский пресет сохраняется, встроенный — копируется.
+    /// </summary>
+    public async Task SavePresetAsync()
+    {
+        if (!Editor.HasManifest)
+            return;
+        if (Editor.IsDraft)
+            await Editor.SaveDraftAsAsync();
+        else if (Editor.IsBuiltIn)
+            await Editor.DuplicateToUserAsync();
+        else
+            await Editor.SaveAsync();
+
+        NotifyRunBlock();
+        ScheduleRunCounts();
+        NotifyRunState();
+    }
+
+    void NotifyRunBlock()
+    {
+        OnPropertyChanged(nameof(RunPresetText));
+        OnPropertyChanged(nameof(RunTotalChunksText));
+        OnPropertyChanged(nameof(RunExistingChunksText));
+        OnPropertyChanged(nameof(ChunkCountText));
+        OnPropertyChanged(nameof(ThreadOptions));
+        OnPropertyChanged(nameof(SelectedThreadOption));
+        OnPropertyChanged(nameof(OverwriteExisting));
+        OnPropertyChanged(nameof(SkipExisting));
+        OnPropertyChanged(nameof(OverwriteModeHint));
+        OnPropertyChanged(nameof(ResolvedNewWorldPath));
+        OnPropertyChanged(nameof(NewWorldPathHint));
+    }
+
+    // ---------------------------------------------------------------- потоки
+
+    IReadOnlyList<ThreadOption>? threadOptions;
+
+    /// <summary>Список потоков запуска: «Все» и 1..CPU (на Android до 4).</summary>
+    public IReadOnlyList<ThreadOption> ThreadOptions => threadOptions ??= ThreadOption.GenerationOptions();
+
+    /// <summary>
+    /// Выбранный вариант потоков; значение хранится в Settings.GenerationThreads (0 = «Все»)
+    /// и зеркалится в «Настройках».
+    /// </summary>
+    public ThreadOption? SelectedThreadOption
+    {
+        get
+        {
+            int threads = services.Settings.GetCurrent().GenerationThreads;
+            return ThreadOptions.FirstOrDefault(option => option.Value == threads) ?? ThreadOptions[0];
+        }
+        set
+        {
+            if (value == null)
+                return;
+            if (services.Settings.GetCurrent().GenerationThreads == value.Value)
             {
-                SetPreviewOnUi(null, "Превью: выберите папку мира.");
+                // Повторный выбор не должен снимать отметку с текущего варианта.
+                OnPropertyChanged();
                 return;
             }
-
-            GenerationRequest request = BuildRequest();
-            int step = PreviewStep(request.Span);
-            IsPreviewBusy = true;
-            try
-            {
-                Heightmap map = await Task.Run(
-                    () => WorldGenerator.SampleHeightmap(request, step, ct), ct);
-                if (ct.IsCancellationRequested || version != previewVersion)
-                    return;
-                SetPreviewOnUi(map,
-                    $"Превью: {map.Width}×{map.Depth}, шаг {map.Step}, высоты {map.MinY}..{map.MaxY}, вода {map.WaterLevel}.");
-            }
-            finally
-            {
-                IsPreviewBusy = false;
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-                                      or InvalidOperationException or ArgumentException)
-        {
-            SetPreviewOnUi(null, "Превью недоступно: " + ex.Message);
+            services.Settings.Update(settings => settings.GenerationThreads = value.Value);
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Threads));
         }
     }
 
-    private void SetPreviewOnUi(Heightmap? map, string status)
+    /// <summary>Число потоков для запуска: 0 = «Все» = все доступные ядра.</summary>
+    public int Threads => SelectedThreadOption?.Value ?? 0;
+
+    // ---------------------------------------------------------------- план
+
+    public bool CanBuildPlan => !IsBusy && HasWorld && Editor.HasManifest && HasValidRange;
+    public bool CanRun => CanBuildPlan && !Editor.HasErrors;
+
+    public PresetPlan? LastPresetPlan
     {
-        void Apply()
-        {
-            PreviewMap = map;
-            PreviewStatus = status;
-        }
-
-        if (Dispatcher.UIThread.CheckAccess())
-            Apply();
-        else
-            Dispatcher.UIThread.Post(Apply);
-    }
-
-    #endregion
-
-    #region План
-
-    public bool CanBuildPlan => !IsBusy && HasWorld;
-    public bool CanRun => CanBuildPlan;
-
-    public GeneratePlan? LastPlan
-    {
-        get => lastPlan;
-        private set => SetProperty(ref lastPlan, value);
-    }
-
-    public RelightPlan? LastRelightPlan
-    {
-        get => lastRelightPlan;
-        private set => SetProperty(ref lastRelightPlan, value);
-    }
-
-    public GenerationRequest? LastRequest
-    {
-        get => lastRequest;
-        private set => SetProperty(ref lastRequest, value);
+        get => lastPresetPlan;
+        private set => SetProperty(ref lastPresetPlan, value);
     }
 
     public OperationReportUi? LastReport
@@ -455,13 +591,117 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         private set => SetProperty(ref statusText, value);
     }
 
-    private void ResetLimitDecision()
+    // ---------------------------------------------------------------- запуск: сводка
+
+    /// <summary>«Пресет: Имя» в блоке «Запуск».</summary>
+    public string RunPresetText => "Пресет: " + (Editor.HasManifest ? Editor.Name : "не выбран");
+
+    /// <summary>Всего чанков в выбранном диапазоне.</summary>
+    public long RunTotalChunks => HasWorld && HasValidRange ? CurrentSpan.Count : 0;
+
+    public string RunTotalChunksText => "Всего чанков: " + RunTotalChunks.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Существующие чанки диапазона: из read-only плана (пропуск + перезапись). Считается
+    /// сервисами Core, UI только показывает число.
+    /// </summary>
+    public long RunExistingChunks
+    {
+        get => runExistingChunks;
+        private set
+        {
+            if (SetProperty(ref runExistingChunks, value))
+                OnPropertyChanged(nameof(RunExistingChunksText));
+        }
+    }
+
+    public string RunExistingChunksText => "Существующие чанки: " + RunExistingChunks.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Задержка пересчёта счётчиков запуска; тесты выставляют 1 мс.</summary>
+    public int RunCountsDelayMs
+    {
+        get => runCountsDelayMs;
+        set => runCountsDelayMs = Math.Max(1, value);
+    }
+
+    public Task RefreshRunCountsAsync() => RefreshRunCountsCoreAsync(CancellationToken.None);
+
+    void ScheduleRunCounts()
+    {
+        countsCts?.Cancel();
+        countsCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        countsCts = cts;
+        _ = RefreshRunCountsAfterDelayAsync(cts.Token);
+    }
+
+    async Task RefreshRunCountsAfterDelayAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(RunCountsDelayMs, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        await RefreshRunCountsCoreAsync(ct);
+    }
+
+    /// <summary>
+    /// Read-only пересчёт «Существующие чанки» для блока «Запуск»: план без лимита и без
+    /// диалогов, ничего не пишет.
+    /// </summary>
+    async Task RefreshRunCountsCoreAsync(CancellationToken ct)
+    {
+        int version = ++countsVersion;
+        PresetManifest? manifest = Editor.Manifest;
+        PresetEntry? entry = Editor.CurrentEntry;
+        if (!HasWorld || !HasValidRange || manifest == null || entry == null)
+        {
+            RunExistingChunks = 0;
+            return;
+        }
+
+        string root = entry.FolderPath;
+        ChunkSpan span = CurrentSpan;
+        string worldPath = home.WorldPath;
+        try
+        {
+            PresetPlan plan = await Task.Run(
+                () => PresetOperation.BuildPlan(root, manifest, span, worldPath, overwrite: true), ct);
+            if (ct.IsCancellationRequested || version != countsVersion)
+                return;
+            RunExistingChunks = Math.Max(0, plan.SkipChunks + plan.OverwriteChunks);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                          or InvalidOperationException or ArgumentException
+                                          or NullReferenceException or FormatException)
+        {
+            if (version == countsVersion)
+                RunExistingChunks = 0;
+        }
+    }
+
+    void UpdateCountsFromPlan(PresetPlan plan)
+    {
+        countsVersion++;
+        RunExistingChunks = Math.Max(0, plan.SkipChunks + plan.OverwriteChunks);
+        OnPropertyChanged(nameof(RunTotalChunks));
+        OnPropertyChanged(nameof(RunTotalChunksText));
+    }
+
+    void ResetLimitDecision()
     {
         limitDecisionPlanned = -1;
         limitDecision = null;
     }
 
-    private async Task<(bool Proceed, long? Limit)> ResolveLimitAsync(long planned, CancellationToken ct)
+    async Task<(bool Proceed, long? Limit)> ResolveLimitAsync(long planned, CancellationToken ct)
     {
         if (planned <= ChunkSpan.MaxChunks)
             return (true, null);
@@ -491,124 +731,121 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             return;
         }
 
+        PresetManifest? manifest = Editor.Manifest;
+        if (manifest == null)
+        {
+            StatusText = "Выберите пресет.";
+            return;
+        }
+
         try
         {
             StatusText = "Построение плана…";
-            GenerationRequest request = BuildRequest();
-            (bool proceed, long? limit) = await ResolveLimitAsync(request.Span.Count, CancellationToken.None);
-            if (!proceed)
+            (PresetPlan? plan, _) = await BuildPresetPlanAsync(manifest, CancellationToken.None);
+            if (plan != null)
             {
-                StatusText = "План не построен: выбор лимита отменён.";
-                return;
+                StatusText = plan.Ok
+                    ? GenerateNewWorld
+                        ? "План готов. Новый мир будет создан при запуске: " + ResolvedNewWorldPath
+                        : "План готов."
+                    : "План содержит ошибки.";
             }
-
-            GeneratePlan plan = await Task.Run(
-                () => GenerateOperation.BuildPlan(home.WorldPath, request, limit));
-            LastRequest = request;
-            LastPlan = plan;
-            PlanText = FormatGeneratePlan(plan);
-            StatusText = plan.Ok ? "План готов." : "План содержит ошибки.";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-                                      or InvalidOperationException or ArgumentException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                          or InvalidOperationException or ArgumentException
+                                          or NullReferenceException or FormatException)
         {
-            StatusText = "Ошибка построения плана: " + ex.Message;
+            StatusText = "Ошибка построения плана: " + exception.Message;
         }
     }
 
-    public async Task BuildRelightPlanAsync()
+    /// <summary>Read-only план через PresetOperation: оба runtime, мягкий лимит только для рельефа.</summary>
+    async Task<(PresetPlan? Plan, long? Limit)> BuildPresetPlanAsync(PresetManifest manifest, CancellationToken ct)
     {
-        if (!HasWorld)
+        PresetEntry? entry = Editor.CurrentEntry;
+        if (entry == null)
+            return (null, null);
+        if (!HasValidRange)
         {
-            StatusText = "Выберите папку мира.";
+            StatusText = "Проверьте диапазон: в полях есть неверные значения.";
+            return (null, null);
+        }
+
+        long? limit = null;
+        if (manifest.Runtime == PresetRuntime.Terrain)
+        {
+            (bool proceed, long? resolved) = await ResolveLimitAsync(CurrentSpan.Count, ct);
+            if (!proceed)
+            {
+                StatusText = "План не построен: выбор лимита отменён.";
+                return (null, null);
+            }
+
+            limit = resolved;
+        }
+
+        PresetPlan plan = await Task.Run(() => PresetOperation.BuildPlan(entry.FolderPath, manifest,
+            CurrentSpan, home.WorldPath, Editor.OverwriteExisting, limit));
+        LastPresetPlan = plan;
+        PlanText = FormatPresetPlan(plan);
+        UpdateCountsFromPlan(plan);
+        return (plan, limit);
+    }
+
+    static string FormatPresetPlan(PresetPlan plan)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("Пресет: " + plan.PresetId + " (" + (plan.Runtime == PresetRuntime.Terrain ? "рельеф" : "скрипты") + ")");
+        if (plan.TerrainRequest is { } terrain)
+            builder.AppendLine("Режим рельефа: " + ModeTitle(terrain.Mode));
+        builder.AppendLine("Чанков в диапазоне: " + plan.TotalChunks.ToString(CultureInfo.InvariantCulture));
+        builder.AppendLine("Создать: " + plan.CreateChunks.ToString(CultureInfo.InvariantCulture));
+        builder.AppendLine("Перезаписать: " + plan.OverwriteChunks.ToString(CultureInfo.InvariantCulture));
+        builder.AppendLine("Пропустить: " + plan.SkipChunks.ToString(CultureInfo.InvariantCulture));
+        if (plan.Runtime == PresetRuntime.Terrain)
+        {
+            long processed = plan.CreateChunks + plan.OverwriteChunks + plan.SkipChunks;
+            builder.AppendLine(plan.Limited
+                ? $"Лимит: limited=true, limit={plan.Limit}, planned={plan.TotalChunks}, processed={processed}"
+                : $"Лимит: limited=false, planned={plan.TotalChunks}, processed={processed}");
+        }
+
+        if (plan.CountsAreUpperBound)
+            builder.AppendLine("Оценка: точное число затронутых чанков определяется при запуске (пробный прогон).");
+        builder.AppendLine("Слоёв: " + plan.Layers.Count.ToString(CultureInfo.InvariantCulture)
+            + ", экземпляров: " + plan.Instances.Count.ToString(CultureInfo.InvariantCulture));
+        if (plan.Layers.Count > 0)
+            builder.AppendLine("Слои: " + string.Join(", ", plan.Layers));
+        AppendDiagnostics(builder, plan.Diagnostics);
+        return builder.ToString().TrimEnd();
+    }
+
+    static void AppendDiagnostics(StringBuilder builder, IReadOnlyList<PresetDiagnostic> diagnostics)
+    {
+        if (diagnostics.Count == 0)
             return;
-        }
-
-        try
-        {
-            StatusText = "Построение плана освещения…";
-            ChunkSpan span = home.CurrentSpan;
-            (bool proceed, long? limit) = await ResolveLimitAsync(span.Count, CancellationToken.None);
-            if (!proceed)
-            {
-                StatusText = "План не построен: выбор лимита отменён.";
-                return;
-            }
-
-            RelightPlan plan = await Task.Run(
-                () => RelightOperation.BuildPlan(home.WorldPath, span, SunLevel, limit));
-            LastRelightPlan = plan;
-            PlanText = FormatRelightPlan(plan);
-            StatusText = plan.Ok ? "План освещения готов." : "План освещения содержит ошибки.";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-                                      or InvalidOperationException or ArgumentException)
-        {
-            StatusText = "Ошибка построения плана: " + ex.Message;
-        }
+        builder.AppendLine("Диагностика:");
+        foreach (PresetDiagnostic diagnostic in diagnostics)
+            builder.AppendLine("• " + diagnostic);
     }
 
-    public static string FormatGeneratePlan(GeneratePlan plan)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("Режим: " + ModeTitle(plan.Request.Mode));
-        sb.AppendLine("Чанков в диапазоне: " + plan.Planned.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine("К обработке: " + plan.Processed.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine(plan.Limited
-            ? $"Лимит: limited=true, limit={plan.Limit}, planned={plan.Planned}, processed={plan.Processed}"
-            : $"Лимит: limited=false, planned={plan.Planned}, processed={plan.Processed}");
-        sb.AppendLine("Создать: " + plan.Create.Count.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine("Перезаписать: " + plan.Overwrite.Count.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine("Удалить: " + plan.Delete.Count.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine("Пропустить: " + plan.Skip.Count.ToString(CultureInfo.InvariantCulture));
-        AppendList(sb, "Предупреждения", plan.Warnings);
-        AppendList(sb, "Ошибки", plan.Errors);
-        return sb.ToString().TrimEnd();
-    }
-
-    public static string FormatRelightPlan(RelightPlan plan)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("Освещение: sun=" + plan.Sun.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine("Чанков в диапазоне: " + plan.Planned.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine("К обработке: " + plan.Processed.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine(plan.Limited
-            ? $"Лимит: limited=true, limit={plan.Limit}, planned={plan.Planned}, processed={plan.Processed}"
-            : $"Лимит: limited=false, planned={plan.Planned}, processed={plan.Processed}");
-        sb.AppendLine("Перезаписать: " + plan.Overwrite.Count.ToString(CultureInfo.InvariantCulture));
-        sb.AppendLine("Пропустить: " + plan.Skip.Count.ToString(CultureInfo.InvariantCulture));
-        AppendList(sb, "Предупреждения", plan.Warnings);
-        AppendList(sb, "Ошибки", plan.Errors);
-        return sb.ToString().TrimEnd();
-    }
-
-    private static void AppendList(StringBuilder sb, string title, IReadOnlyList<string> items)
+    static void AppendList(StringBuilder builder, string title, IReadOnlyList<string> items)
     {
         if (items.Count == 0)
             return;
-        sb.AppendLine(title + ":");
+        builder.AppendLine(title + ":");
         foreach (string item in items)
-            sb.AppendLine("• " + item);
+            builder.AppendLine("• " + item);
     }
 
-    private static string ModeTitle(GenerationMode mode) => mode switch
+    static string ModeTitle(GenerationMode mode) => mode switch
     {
         GenerationMode.Fields => "Поля",
         GenerationMode.Beautiful => "Красивый мир",
         _ => "Рельеф"
     };
 
-    private static string PlanSummary(GeneratePlan plan)
-        => $"Чанков: {plan.Planned}, к обработке: {plan.Processed}\n"
-           + $"Создать: {plan.Create.Count}, перезаписать: {plan.Overwrite.Count}, "
-           + $"удалить: {plan.Delete.Count}, пропустить: {plan.Skip.Count}"
-           + (plan.Limited
-               ? $"\nЛимит: обрабатываются первые {plan.Processed} из {plan.Planned} (limit={plan.Limit})."
-               : string.Empty);
-
-    #endregion
-
-    #region Выполнение
+    // ---------------------------------------------------------------- выполнение
 
     public bool IsBusy
     {
@@ -617,18 +854,11 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         {
             if (!SetProperty(ref isBusy, value))
                 return;
-            OnPropertyChanged(nameof(CanBuildPlan));
-            OnPropertyChanged(nameof(CanRun));
-            BuildPlanCommand.NotifyCanExecuteChanged();
-            BuildRelightPlanCommand.NotifyCanExecuteChanged();
-            RunCommand.NotifyCanExecuteChanged();
-            RebuildWithLightCommand.NotifyCanExecuteChanged();
-            RelightCommand.NotifyCanExecuteChanged();
-            ((RelayCommand)CancelCommand).NotifyCanExecuteChanged();
+            NotifyRunState();
         }
     }
 
-    public int ProgressCurrent
+    public long ProgressCurrent
     {
         get => progressCurrent;
         private set
@@ -638,7 +868,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
     }
 
-    public int ProgressTotal
+    public long ProgressTotal
     {
         get => progressTotal;
         private set
@@ -654,24 +884,117 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         private set => SetProperty(ref progressPercent, value);
     }
 
+    /// <summary>«Сгенерировано: X из Y» — Y = чанки к созданию + перезаписи.</summary>
     public string ProgressCount =>
-        "Файл " + ProgressCurrent.ToString(CultureInfo.InvariantCulture)
-              + " из " + ProgressTotal.ToString(CultureInfo.InvariantCulture);
+        "Сгенерировано: " + ProgressCurrent.ToString(CultureInfo.InvariantCulture)
+        + " из " + ProgressTotal.ToString(CultureInfo.InvariantCulture);
 
-    public Task RunAsync() => ExecuteGenerateAsync(BuildRequest(), confirmRebuild: RebuildExisting);
-
-    public Task RebuildWithLightAsync()
+    /// <summary>
+    /// Создаёт папку нового мира и пишет мета-файлы через Core (WorldMetaService → OperationRunner).
+    /// version добавляется одним файлом в тот же план: в WorldMetaEdit Core такого поля нет.
+    /// </summary>
+    async Task<bool> PrepareNewWorldAsync(CancellationToken ct)
     {
-        SelectedMode = GenerationMode.Terrain;
-        return ExecuteGenerateAsync(
-            BuildRequest(modeOverride: GenerationMode.Terrain, rebuildOverride: true, overwriteOverride: false),
-            confirmRebuild: true);
+        string folder = ResolvedNewWorldPath;
+        if (folder.Length == 0)
+        {
+            StatusText = "Выберите папку для нового мира.";
+            return false;
+        }
+
+        bool exists = Directory.Exists(folder);
+        bool nonEmpty = exists && Directory.EnumerateFileSystemEntries(folder).Any();
+        if (nonEmpty)
+        {
+            bool overwrite = await dialogs.ConfirmAsync(
+                "Новый мир",
+                "Папка уже существует и не пуста:\n" + folder
+                + "\n\nМета-файлы нового мира будут записаны поверх существующих. Продолжить?",
+                ct, "Продолжить", danger: true);
+            if (!overwrite)
+            {
+                StatusText = "Создание нового мира отменено.";
+                return false;
+            }
+        }
+
+        string seed = string.IsNullOrWhiteSpace(newWorldSeed) ? RandomSeedText() : newWorldSeed.Trim();
+        string version = newWorldVersion.Trim();
+        if (version.Contains('\r') || version.Contains('\n'))
+        {
+            StatusText = "Версия мира не должна содержать перевод строки.";
+            return false;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var edit = new WorldMetaEdit
+            {
+                Mode = newWorldMode.ToString(),
+                Seed = seed,
+                // HUD (X, Z, Y) → мир (X, Y, Z) переводит Core.
+                SpawnHud = new HudPoint(newSpawnX, newSpawnZ, newSpawnY)
+            };
+            OperationPlan plan = services.Meta.PlanMetaEdit(folder, edit);
+            if (plan.Errors.Count == 0 && version.Length > 0)
+            {
+                string versionPath = Path.Combine(folder, WorldMetaNames.Version);
+                plan.Files.Add(new OperationFile(
+                    WorldMetaNames.Version,
+                    File.Exists(versionPath) ? PlanAction.Overwrite : PlanAction.Create,
+                    () => new UTF8Encoding(false).GetBytes(version)));
+            }
+            if (plan.Errors.Count > 0)
+            {
+                StatusText = "Мир не создан: " + string.Join("; ", plan.Errors);
+                return false;
+            }
+
+            StatusText = "Создание нового мира…";
+            OperationResult result = await Task.Run(
+                () => services.Meta.ApplyMetaEdit(plan, edit, ct), ct);
+            if (result.Status != "ok")
+            {
+                StatusText = "Мир не создан: " + string.Join("; ", result.Errors);
+                return false;
+            }
+
+            NewWorldSeed = seed;
+            // Сначала VM раздела (тесты без оболочки), затем оболочка: она обновит остальные разделы.
+            home.WorldPath = folder;
+            WorldPathChangeRequested?.Invoke(folder);
+            // Мир создан: следующий запуск снова обычная генерация в выбранный мир.
+            GenerateNewWorld = false;
+            OnPropertyChanged(nameof(ResolvedNewWorldPath));
+            OnPropertyChanged(nameof(NewWorldPathHint));
+            StatusText = "Новый мир готов: " + folder;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                          or InvalidOperationException or ArgumentException)
+        {
+            StatusText = "Мир не создан: " + exception.Message;
+            return false;
+        }
     }
 
-    private async Task ExecuteGenerateAsync(GenerationRequest request, bool confirmRebuild)
+    public async Task RunAsync()
     {
         if (!HasWorld || IsBusy)
             return;
+        if (!HasValidRange)
+        {
+            StatusText = "Проверьте диапазон: в полях есть неверные значения.";
+            return;
+        }
+        PresetManifest? manifest = Editor.Manifest;
+        PresetEntry? entry = Editor.CurrentEntry;
+        if (manifest == null || entry == null)
+        {
+            StatusText = "Выберите пресет.";
+            return;
+        }
 
         runCts?.Dispose();
         runCts = new CancellationTokenSource();
@@ -679,97 +1002,119 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         try
         {
             IsBusy = true;
-            StatusText = "Построение плана…";
-            (bool proceed, long? limit) = await ResolveLimitAsync(request.Span.Count, ct);
-            if (!proceed)
+
+            // 1) проверка имени пресета: конфликт → диалог переименования.
+            string presetName = (manifest.Name ?? "").Trim();
+            if (services.PresetService.NameExists(presetName, manifest.Id))
             {
-                StatusText = "Операция отменена.";
-                return;
+                string? newName = await dialogs.RenamePresetAsync(presetName,
+                    services.PresetService.FreeName(presetName), ct);
+                if (newName is null)
+                {
+                    StatusText = "Переименование отменено.";
+                    return;
+                }
+                if (!string.IsNullOrWhiteSpace(newName))
+                {
+                    if (Editor.IsEditable)
+                        Editor.Name = newName;
+                    else
+                        manifest.Name = newName;
+                }
             }
 
-            GeneratePlan plan = await Task.Run(
-                () => GenerateOperation.BuildPlan(home.WorldPath, request, limit), ct);
-            LastRequest = request;
-            LastPlan = plan;
-            PlanText = FormatGeneratePlan(plan);
+            // 2) текущий черновик поднимается в пользовательский пресет.
+            if (Editor.IsDraft)
+            {
+                string draftId = Editor.CurrentDraftId;
+                string newId = (manifest.Id ?? "").Trim();
+                if (newId.Length == 0)
+                    newId = draftId;
+                if (string.IsNullOrWhiteSpace(draftId))
+                {
+                    StatusText = "Черновик не найден.";
+                    return;
+                }
+                string draftName = (manifest.Name ?? "").Trim();
+                if (string.IsNullOrWhiteSpace(draftName))
+                    draftName = "Свой пресет";
+                bool draftOverwrite = services.PresetService.UserPresetExists(newId);
+                PresetEntry? promoted = services.PresetWorkspace.PromoteDraft(manifest, draftId,
+                    newId, draftName, draftOverwrite, out _);
+                if (promoted == null)
+                {
+                    StatusText = "Черновик не сохранён как пресет.";
+                    return;
+                }
+                // PromoteDraft переносит папку черновика: удалять его отдельно не нужно.
+                Editor.Load(promoted);
+                PresetPicker.RefreshPresets();
+                PresetPicker.SelectPreset(promoted.FolderPath);
+                manifest = Editor.Manifest ?? manifest;
+                entry = Editor.CurrentEntry;
+                if (entry is null || manifest is null)
+                {
+                    StatusText = "Выберите пресет.";
+                    return;
+                }
+            }
 
+            if (GenerateNewWorld && !await PrepareNewWorldAsync(ct))
+                return;
+            Preview.Cancel();
+
+            (PresetPlan? plan, long? limit) = await BuildPresetPlanAsync(manifest, ct);
+            if (plan == null)
+                return;
             if (!plan.Ok)
             {
                 StatusText = "План содержит ошибки: операция не запущена.";
                 return;
             }
 
-            if (plan.Create.Count == 0 && plan.Overwrite.Count == 0 && plan.Delete.Count == 0)
+            if (plan.CreateChunks + plan.OverwriteChunks == 0)
             {
                 StatusText = "Нечего делать: все чанки диапазона уже существуют (skip).";
                 return;
             }
 
-            bool confirmed;
-            if (request.Mode == GenerationMode.Beautiful)
+            // Прогресс: знаменатель — чанки к созданию + перезаписи; пропуски не входят.
+            StartProgress(plan.CreateChunks + plan.OverwriteChunks);
+            var options = new PresetRunOptions
             {
-                confirmed = await dialogs.ConfirmAsync(
-                    "Красивый мир",
-                    "КРАСИВЫЙ МИР?\nГоры, реки, озёра, водопады, снег, руды + свет.\n"
-                    + "Существующие чанки не тронуты!\n\n" + PlanSummary(plan),
-                    ct, "Сгенерировать");
-                if (!confirmed)
-                {
-                    StatusText = "Операция отменена пользователем.";
-                    return;
-                }
-            }
-
-            if (confirmRebuild || request.DeleteExisting)
-            {
-                confirmed = await dialogs.ConfirmAsync(
-                    "Пересоздание",
-                    "⚠️ ПЕРЕСОЗДАТЬ?\nВсе постройки в диапазоне будут УНИЧТОЖЕНЫ!\n\n" + PlanSummary(plan),
-                    ct, "Пересоздать", danger: true);
-            }
-            else if (request.Mode != GenerationMode.Beautiful)
-            {
-                confirmed = await dialogs.ConfirmAsync(
-                    "Генерация",
-                    "Сгенерировать чанки?\n\n" + PlanSummary(plan),
-                    ct, "Сгенерировать", danger: plan.Overwrite.Count > 0);
-            }
-            else
-            {
-                confirmed = true;
-            }
-
-            if (!confirmed)
-            {
-                StatusText = "Операция отменена пользователем.";
-                return;
-            }
-
-            int total = plan.Create.Count + plan.Overwrite.Count + plan.Delete.Count;
-            StartProgress(Math.Max(1, total));
-
-            OperationPlan operation = GenerateOperation.BuildOperation(home.WorldPath, request, plan);
-            var progress = new Progress<OperationProgress>(ReportProgress);
-            OperationResult result = await Task.Run(() => services.Runner.Run(operation, new OperationOptions
-            {
+                PresetRoot = entry.FolderPath,
+                Manifest = manifest,
+                WorldPath = home.WorldPath,
+                Span = CurrentSpan,
+                // null = значения пресета: terrain.seed/sunLevel или manifest.seed/defaultLight.
+                Seed = null,
+                DefaultLight = null,
+                Limit = limit,
+                Threads = Threads,
+                OverwriteExisting = Editor.OverwriteExisting,
+                Backup = ScriptBackupMode.Touched,
                 CancellationToken = ct,
-                Progress = progress,
-                ContinueOnError = true
-            }), ct);
+                Progress = new Progress<ScriptProgress>(ReportScriptProgress),
+                DryRun = false,
+                DataPaths = services.DataPaths
+            };
 
-            LastReport = BuildGenerateReport(plan, result);
-            StatusText = "Генерация: " + result.Status;
+            OperationResult result = await Task.Run(() => PresetOperation.Run(options), ct);
+            LastReport = BuildPresetReport(plan, result);
+            StatusText = "Пресет: " + result.Status;
             FinishProgress();
+            OperationCompleted?.Invoke();
             await dialogs.ShowReportAsync(LastReport, CancellationToken.None);
         }
         catch (OperationCanceledException)
         {
             StatusText = "Операция отменена.";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-                                      or InvalidOperationException or ArgumentException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                          or InvalidOperationException or ArgumentException
+                                          or NullReferenceException or FormatException)
         {
-            StatusText = "Ошибка: " + ex.Message;
+            StatusText = "Ошибка: " + exception.Message;
         }
         finally
         {
@@ -779,9 +1124,33 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
     }
 
-    public async Task RelightAsync()
+    /// <summary>Пробный прогон без записи: точный план по всему диапазону.</summary>
+    public async Task ExactPlanAsync()
     {
         if (!HasWorld || IsBusy)
+        {
+            StatusText = HasWorld ? "Дождитесь окончания операции." : "Выберите папку мира.";
+            return;
+        }
+
+        PresetManifest? manifest = Editor.Manifest;
+        PresetEntry? entry = Editor.CurrentEntry;
+        if (manifest == null || entry == null)
+        {
+            StatusText = "Выберите пресет.";
+            return;
+        }
+        if (!HasValidRange)
+        {
+            StatusText = "Проверьте диапазон: в полях есть неверные значения.";
+            return;
+        }
+
+        bool confirmed = await dialogs.ConfirmAsync(
+            "Точный план",
+            "Пробный прогон по всему диапазону без записи. Для больших диапазонов это может занять много времени. Продолжить?",
+            CancellationToken.None, "Рассчитать");
+        if (!confirmed)
             return;
 
         runCts?.Dispose();
@@ -790,67 +1159,54 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         try
         {
             IsBusy = true;
-            StatusText = "Построение плана освещения…";
-            ChunkSpan span = home.CurrentSpan;
-            (bool proceed, long? limit) = await ResolveLimitAsync(span.Count, ct);
-            if (!proceed)
+            StatusText = "Точный план: пробный прогон…";
+            long? limit = null;
+            if (manifest.Runtime == PresetRuntime.Terrain)
             {
-                StatusText = "Операция отменена.";
-                return;
+                (bool proceed, long? resolved) = await ResolveLimitAsync(CurrentSpan.Count, ct);
+                if (!proceed)
+                    return;
+                limit = resolved;
             }
 
-            RelightPlan plan = await Task.Run(
-                () => RelightOperation.BuildPlan(home.WorldPath, span, SunLevel, limit), ct);
-            LastRelightPlan = plan;
-            PlanText = FormatRelightPlan(plan);
-
-            if (!plan.Ok)
+            OperationResult result = await Task.Run(() => PresetOperation.Run(new PresetRunOptions
             {
-                StatusText = "План освещения содержит ошибки: операция не запущена.";
-                return;
-            }
-
-            if (plan.Overwrite.Count == 0)
-            {
-                StatusText = "Нет существующих чанков для освещения.";
-                return;
-            }
-
-            bool confirmed = await dialogs.ConfirmAsync(
-                "Освещение",
-                $"ОСВЕТИТЬ?\nВоздух->{SunLevel}, Вода->0, Блоки->{SunLevel}\nID не меняются!"
-                + $"\n\nПерезаписать: {plan.Overwrite.Count}, пропустить: {plan.Skip.Count}"
-                + (plan.Limited ? $"\nЛимит: первые {plan.Processed} из {plan.Planned} (limit={plan.Limit})." : string.Empty),
-                ct, "Осветить");
-            if (!confirmed)
-            {
-                StatusText = "Операция отменена пользователем.";
-                return;
-            }
-
-            StartProgress(Math.Max(1, plan.Overwrite.Count));
-            OperationPlan operation = RelightOperation.BuildOperation(home.WorldPath, span, SunLevel, plan);
-            var progress = new Progress<OperationProgress>(ReportProgress);
-            OperationResult result = await Task.Run(() => services.Runner.Run(operation, new OperationOptions
-            {
+                PresetRoot = entry.FolderPath,
+                Manifest = manifest,
+                WorldPath = home.WorldPath,
+                Span = CurrentSpan,
+                Seed = null,
+                DefaultLight = null,
+                Limit = limit,
+                Threads = Threads,
+                OverwriteExisting = Editor.OverwriteExisting,
+                Backup = ScriptBackupMode.None,
                 CancellationToken = ct,
-                Progress = progress,
-                ContinueOnError = true
+                DryRun = true,
+                DataPaths = services.DataPaths
             }), ct);
 
-            LastReport = BuildRelightReport(plan, result);
-            StatusText = "Освещение: " + result.Status;
-            FinishProgress();
-            await dialogs.ShowReportAsync(LastReport, CancellationToken.None);
+            var builder = new StringBuilder();
+            builder.AppendLine("Точный план (пробный прогон, без записи):");
+            builder.AppendLine("Статус: " + result.Status);
+            builder.AppendLine("Записано: " + result.Written.ToString(CultureInfo.InvariantCulture)
+                + ", удалено: " + result.Deleted.ToString(CultureInfo.InvariantCulture)
+                + ", ошибок: " + result.Failed.ToString(CultureInfo.InvariantCulture)
+                + ", отменено: " + result.Cancelled.ToString(CultureInfo.InvariantCulture));
+            AppendList(builder, "Предупреждения", result.Warnings);
+            AppendList(builder, "Ошибки", result.Errors);
+            PlanText = builder.ToString().TrimEnd();
+            StatusText = "Точный план готов: " + result.Status;
         }
         catch (OperationCanceledException)
         {
             StatusText = "Операция отменена.";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-                                      or InvalidOperationException or ArgumentException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                          or InvalidOperationException or ArgumentException
+                                          or NullReferenceException or FormatException)
         {
-            StatusText = "Ошибка: " + ex.Message;
+            StatusText = "Ошибка точного плана: " + exception.Message;
         }
         finally
         {
@@ -860,75 +1216,65 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         }
     }
 
-    private OperationReportUi BuildGenerateReport(GeneratePlan plan, OperationResult result)
+    OperationReportUi BuildPresetReport(PresetPlan plan, OperationResult result)
     {
         var warnings = new List<string>(result.Warnings)
         {
-            plan.Limited
-                ? $"Лимит: limited=true, limit={plan.Limit}, planned={plan.Planned}, processed={plan.Processed}"
-                : $"Лимит: limited=false, planned={plan.Planned}, processed={plan.Processed}"
+            "Диапазон: " + plan.TotalChunks.ToString(CultureInfo.InvariantCulture) + " чанков."
         };
-        var files = plan.Create.Concat(plan.Overwrite).Concat(plan.Delete).ToList();
         string description =
-            $"Создано: {plan.Create.Count}, перезаписано: {plan.Overwrite.Count}, "
-            + $"удалено: {plan.Delete.Count}, пропущено: {plan.Skip.Count}. "
-            + $"Записано: {result.Written}, удалено: {result.Deleted}, "
-            + $"ошибок: {result.Failed}, отменено: {result.Cancelled}.";
-        return new OperationReportUi("Генерация", result.Status, description, files,
+            "Записано: " + result.Written.ToString(CultureInfo.InvariantCulture)
+            + ", удалено: " + result.Deleted.ToString(CultureInfo.InvariantCulture)
+            + ", ошибок: " + result.Failed.ToString(CultureInfo.InvariantCulture)
+            + ", отменено: " + result.Cancelled.ToString(CultureInfo.InvariantCulture) + ".";
+        return new OperationReportUi("Пресет", result.Status, description, result.NotWritten,
             warnings, result.Errors, result.BackupPath, result.OpId);
     }
 
-    private OperationReportUi BuildRelightReport(RelightPlan plan, OperationResult result)
+    void StartProgress(long total)
     {
-        var warnings = new List<string>(result.Warnings)
-        {
-            plan.Limited
-                ? $"Лимит: limited=true, limit={plan.Limit}, planned={plan.Planned}, processed={plan.Processed}"
-                : $"Лимит: limited=false, planned={plan.Planned}, processed={plan.Processed}"
-        };
-        string description =
-            $"Перезаписано: {plan.Overwrite.Count}, пропущено: {plan.Skip.Count}. "
-            + $"Записано: {result.Written}, ошибок: {result.Failed}, отменено: {result.Cancelled}.";
-        return new OperationReportUi("Освещение", result.Status, description,
-            plan.Overwrite, warnings, result.Errors, result.BackupPath, result.OpId);
-    }
-
-    private void StartProgress(int total)
-    {
-        ProgressTotal = Math.Max(1, total);
+        ProgressTotal = Math.Max(0, total);
         ProgressCurrent = 0;
         ProgressPercent = 0;
     }
 
-    private void ReportProgress(OperationProgress progress)
+    void ReportScriptProgress(ScriptProgress progress)
     {
-        int total = Math.Max(1, progress.TotalFiles);
-        ProgressTotal = total;
-        ProgressCurrent = progress.DoneFiles;
-        ProgressPercent = Math.Clamp(100d * progress.DoneFiles / total, 0, 100);
+        void Apply()
+        {
+            // Знаменатель фиксирован из плана: только чанки к созданию и перезаписи.
+            if (ProgressTotal <= 0)
+                return;
+            ProgressCurrent = Math.Clamp(progress.DoneChunks, 0, ProgressTotal);
+            ProgressPercent = Math.Clamp(100d * ProgressCurrent / ProgressTotal, 0, 100);
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            Apply();
+        else
+            Dispatcher.UIThread.Post(Apply);
     }
 
-    private void FinishProgress()
+    void FinishProgress()
     {
         ProgressCurrent = ProgressTotal;
-        ProgressPercent = 100;
+        ProgressPercent = ProgressTotal > 0 ? 100 : 0;
     }
 
-    #endregion
+    void NotifyRunState()
+    {
+        OnPropertyChanged(nameof(CanBuildPlan));
+        OnPropertyChanged(nameof(CanRun));
+        ((AsyncRelayCommand)BuildPlanCommand).NotifyCanExecuteChanged();
+        ((AsyncRelayCommand)ExactPlanCommand).NotifyCanExecuteChanged();
+        ((AsyncRelayCommand)RunCommand).NotifyCanExecuteChanged();
+        ((AsyncRelayCommand)SavePresetCommand).NotifyCanExecuteChanged();
+        ((RelayCommand)CancelCommand).NotifyCanExecuteChanged();
+    }
 
-    #region Команды
-
-    public ICommand SelectModeCommand { get; }
-    public ICommand SelectPresetCommand { get; }
     public AsyncRelayCommand BuildPlanCommand { get; }
-    public AsyncRelayCommand BuildRelightPlanCommand { get; }
+    public AsyncRelayCommand ExactPlanCommand { get; }
     public AsyncRelayCommand RunCommand { get; }
-    public AsyncRelayCommand RebuildWithLightCommand { get; }
-    public AsyncRelayCommand RelightCommand { get; }
+    public AsyncRelayCommand SavePresetCommand { get; }
     public ICommand CancelCommand { get; }
-    public ICommand RefreshPreviewCommand { get; }
-    public ICommand Show2DCommand { get; }
-    public ICommand Show3DCommand { get; }
-
-    #endregion
 }

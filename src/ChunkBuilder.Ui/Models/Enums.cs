@@ -10,7 +10,8 @@ public enum OperationKind
     Export,
     Import,
     Cut,
-    Copy
+    Copy,
+    Relight
 }
 
 /// <summary>Что делать с освещением для блока Air. Data берётся из Core AirLights.</summary>
@@ -27,6 +28,14 @@ public enum CollisionPolicy
     Skip,
     Overwrite,
     Ask
+}
+
+/// <summary>Что делать, если импортируемый пресет совпадает по id с существующим.</summary>
+public enum PresetConflictChoice
+{
+    Skip,
+    Overwrite,
+    Rename
 }
 
 /// <summary>

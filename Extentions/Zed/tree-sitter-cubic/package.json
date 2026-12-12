@@ -1,0 +1,19 @@
+{
+  "name": "tree-sitter-cubic",
+  "version": "0.1.0",
+  "description": "Tree-sitter grammar for cubic script (ChunkBuilder)",
+  "main": "bindings/node",
+  "keywords": [
+    "tree-sitter",
+    "cubic",
+    "chunkbuilder"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "generate": "tree-sitter generate",
+    "test": "tree-sitter test"
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "^0.27.2"
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "name": "cubic-script",
+  "displayName": "cubic script",
+  "description": "Подсветка синтаксиса и проверка скриптов cubic script для ChunkBuilder",
+  "version": "0.1.0",
+  "publisher": "chunkbuilder",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "keywords": [
+    "cubic",
+    "chunkbuilder",
+    "block story"
+  ],
+  "activationEvents": [
+    "onLanguage:cubic"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "cubic",
+        "aliases": [
+          "cubic",
+          "cubic script"
+        ],
+        "extensions": [
+          ".cubic"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "cubic",
+        "scopeName": "source.cubic",
+        "path": "./syntaxes/cubic.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "cubic",
+        "path": "./snippets/cubic.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "cubic.check",
+        "title": "cubic: проверить скрипты"
+      },
+      {
+        "command": "cubic.showOutput",
+        "title": "cubic: показать журнал"
+      }
+    ],
+    "configuration": {
+      "title": "cubic script",
+      "properties": {
+        "cubic.cliPath": {
+          "type": "string",
+          "default": "",
+          "description": "Путь к ChunkBuilder.Cli (исполняемый файл) или к ChunkBuilder.Cli.dll. Пусто — проверка выключена, подсветка работает."
+        },
+        "cubic.cliArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Дополнительные аргументы перед командой cubic (например, --backup-root)."
+        },
+        "cubic.scriptsRoot": {
+          "type": "string",
+          "default": "",
+          "description": "Корень скриптов для проверки. Пусто — папка текущего .cubic. Поддерживает ${workspaceFolder}."
+        },
+        "cubic.validateOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Проверять скрипты после сохранения файла."
+        },
+        "cubic.validateOnOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Проверять скрипты при открытии файла."
+        },
+        "cubic.timeoutMs": {
+          "type": "number",
+          "default": 30000,
+          "description": "Таймаут одного запуска проверки, мс."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test"
+  }
+}

@@ -12,47 +12,47 @@
 
             <!-- Центральный чанк -->
             <Border Grid.Row="0" Classes="card">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Разместить (центральный чанк)" />
-                    <StackPanel Spacing="6">
+                    <StackPanel Spacing="{DynamicResource SpaceSm}">
                         <TextBlock Classes="field-label" Text="Целевой мир" />
                         <Border Classes="rowline" IsVisible="{Binding HasWorld}">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                                 <Image Grid.Column="0" Source="{x:Static infra:AppIcons.World}"
                                        Width="18" Height="18" Stretch="Uniform" />
                                 <TextBlock Grid.Column="1" Classes="mono" Text="{Binding WorldPath}"
                                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <Button Grid.Column="2" Content="Выбрать папку…" Padding="12,0"
+                                <Button Grid.Column="2" Content="Выбрать папку…"
                                         Command="{Binding OpenWorldPickerCommand}" />
                             </Grid>
                         </Border>
                         <TextBlock Classes="sub" IsVisible="{Binding HasWorld}"
                                    Text="{Binding WorldName, StringFormat=Название мира: {0}}" />
                         <Border Classes="callout err" IsVisible="{Binding !HasWorld}">
-                            <StackPanel Spacing="8">
-                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <StackPanel Spacing="{DynamicResource SpaceMd}">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource SpaceMd}">
                                     <Image Grid.Column="0" Source="{x:Static infra:AppIcons.Warning}"
                                            Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Top" />
                                     <TextBlock Grid.Column="1" TextWrapping="Wrap"
                                                Text="Мир не выбран. Выберите папку мира." />
                                 </Grid>
-                                <Button Content="Выбрать папку…" Padding="12,0" HorizontalAlignment="Left"
+                                <Button Content="Выбрать папку…" HorizontalAlignment="Left"
                                         Command="{Binding OpenWorldPickerCommand}" />
                             </StackPanel>
                         </Border>
                     </StackPanel>
                     <TextBlock Classes="sub" TextWrapping="Wrap"
                                Text="Укажите координаты центрального чанка, относительно которого будет размещена постройка." />
-                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                        <StackPanel Grid.Column="0" Spacing="6">
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="{DynamicResource SpaceMd}">
+                        <StackPanel Grid.Column="0" Spacing="{DynamicResource SpaceSm}">
                             <TextBlock Classes="field-label" Text="X" />
                             <NumericUpDown Classes="mono" Value="{Binding CenterX, Mode=TwoWay}" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="6">
+                        <StackPanel Grid.Column="1" Spacing="{DynamicResource SpaceSm}">
                             <TextBlock Classes="field-label" Text="Y" />
                             <NumericUpDown Classes="mono" Value="{Binding CenterY, Mode=TwoWay}" />
                         </StackPanel>
-                        <StackPanel Grid.Column="2" Spacing="6">
+                        <StackPanel Grid.Column="2" Spacing="{DynamicResource SpaceSm}">
                             <TextBlock Classes="field-label" Text="Z" />
                             <NumericUpDown Classes="mono" Value="{Binding CenterZ, Mode=TwoWay}" />
                         </StackPanel>
@@ -62,7 +62,7 @@
 
             <!-- Выбранный файл и превью архива -->
             <Border Grid.Row="1" Classes="card" IsVisible="{Binding HasFile}">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <Border Classes="callout ok">
                         <TextBlock TextWrapping="Wrap" Text="{Binding FileInfoText}" />
                     </Border>
@@ -70,10 +70,10 @@
                     <TextBlock Classes="sub" IsVisible="{Binding IsArchivePreviewBusy}"
                                Text="Проверка архива и построение плана…" />
 
-                    <StackPanel IsVisible="{Binding HasArchivePreview}" Spacing="8">
+                    <StackPanel IsVisible="{Binding HasArchivePreview}" Spacing="{DynamicResource SpaceMd}">
                         <TextBlock Classes="h2" Text="Содержимое архива" />
                         <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
-                              ColumnSpacing="10" RowSpacing="4">
+                              ColumnSpacing="{DynamicResource SpaceLg}" RowSpacing="{DynamicResource SpaceXs}">
                             <TextBlock Grid.Row="0" Classes="sub" Text="Origin" />
                             <TextBlock Grid.Row="0" Grid.Column="1" Classes="mono" Text="{Binding PreviewOrigin}" />
                             <TextBlock Grid.Row="1" Classes="sub" Text="Size" />
@@ -86,28 +86,28 @@
                             <TextBlock Grid.Row="4" Grid.Column="1" TextWrapping="Wrap" Text="{Binding PreviewFiles}" />
                         </Grid>
 
-                        <StackPanel Spacing="6" IsVisible="{Binding HasFullSha256}">
-                            <Button Classes="ghost" HorizontalAlignment="Left" Padding="6,2"
+                        <StackPanel Spacing="{DynamicResource SpaceSm}" IsVisible="{Binding HasFullSha256}">
+                            <Button Classes="ghost icon" HorizontalAlignment="Left"
                                     Content="{Binding FullSha256ToggleLabel}"
                                     Command="{Binding ToggleFullSha256Command}" />
-                            <StackPanel Spacing="4" IsVisible="{Binding IsFullSha256Visible}">
+                            <StackPanel Spacing="{DynamicResource SpaceXs}" IsVisible="{Binding IsFullSha256Visible}">
                                 <TextBlock Classes="field-label"
                                            Text="Полные хеши файлов манифеста (можно скопировать)" />
                                 <TextBox Name="FullShaBox" Classes="mono" IsReadOnly="True"
                                          AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80"
                                          MaxHeight="240" Text="{Binding PreviewFullSha256}" />
-                                <Button Content="Копировать SHA256" Padding="12,0"
+                                <Button Content="Копировать SHA256"
                                         HorizontalAlignment="Left" Click="OnCopyFullSha256Click" />
                             </StackPanel>
                         </StackPanel>
 
-                        <StackPanel Spacing="4">
+                        <StackPanel Spacing="{DynamicResource SpaceXs}">
                             <TextBlock Classes="sub" Text="Файлы с пометкой формата" />
                             <ItemsControl ItemsSource="{Binding PreviewFormatRows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:ArchiveFilePreviewRow">
                                         <Border Classes="rowline">
-                                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{DynamicResource SpaceLg}">
                                                 <TextBlock Classes="mono" Text="{Binding Path}"
                                                            TextTrimming="CharacterEllipsis"
                                                            ToolTip.Tip="{Binding Path}" />
@@ -120,7 +120,7 @@
                             </ItemsControl>
                         </StackPanel>
 
-                        <StackPanel Spacing="4">
+                        <StackPanel Spacing="{DynamicResource SpaceXs}">
                             <TextBlock Classes="sub" Text="Предупреждения" />
                             <ItemsControl ItemsSource="{Binding PreviewWarnings}">
                                 <ItemsControl.ItemTemplate>
@@ -131,14 +131,14 @@
                             </ItemsControl>
                         </StackPanel>
 
-                        <StackPanel Spacing="4">
+                        <StackPanel Spacing="{DynamicResource SpaceXs}">
                             <TextBlock Classes="sub" Text="План импорта" />
                             <TextBox IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                                      MinHeight="120" Text="{Binding PreviewPlan}" />
                         </StackPanel>
                     </StackPanel>
 
-                    <StackPanel IsVisible="{Binding !HasArchivePreview}" Spacing="4">
+                    <StackPanel IsVisible="{Binding !HasArchivePreview}" Spacing="{DynamicResource SpaceXs}">
                         <ItemsControl ItemsSource="{Binding PreviewErrors}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -154,12 +154,12 @@
 
             <!-- Файл импорта -->
             <Border Grid.Row="2" Classes="card">
-                <StackPanel Spacing="10">
+                <StackPanel Spacing="{DynamicResource SpaceLg}">
                     <TextBlock Classes="h2" Text="Файл импорта" />
                     <Border Name="DropZone" Classes="dropzone" HorizontalAlignment="Stretch"
                             Cursor="Hand" Tapped="OnDropZoneTapped">
-                        <StackPanel Spacing="4" HorizontalAlignment="Center">
-                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center"
+                        <StackPanel Spacing="{DynamicResource SpaceXs}" HorizontalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpaceSm}" HorizontalAlignment="Center"
                                         IsVisible="{Binding AllowDropFiles}">
                                 <Image Source="{x:Static infra:AppIcons.Upload}" Width="16" Height="16"
                                        Stretch="Uniform" />
@@ -177,7 +177,7 @@
 
             <!-- Запуск -->
             <Border Grid.Row="3" Classes="card">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <Button Classes="primary" Content="Начать" HorizontalAlignment="Stretch"
                             Command="{Binding StartCommand}" />
                     <TextBlock Classes="sub" Text="{Binding Status}" TextWrapping="Wrap" />

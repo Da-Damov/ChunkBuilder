@@ -5,7 +5,7 @@
              xmlns:converters="using:ChunkBuilder.Converters"
              x:Class="ChunkBuilder.Views.Dialogs.BackupScopeDialogView"
              x:DataType="vm:BackupScopeDialogViewModel">
-    <StackPanel Spacing="12">
+    <StackPanel Spacing="{DynamicResource SpaceLg}">
         <TextBlock Classes="h2" Text="Создать бэкап" />
         <TextBlock Classes="sub" TextWrapping="Wrap"
                    Text="Выберите объём снимка. Файлы сохраняются вне папки мира." />
@@ -17,7 +17,7 @@
             </StackPanel>
         </Border>
 
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="{DynamicResource SpaceMd}">
             <TextBlock Classes="field-label" Text="Мир" />
             <ComboBox ItemsSource="{Binding RecentWorlds}"
                       SelectedItem="{Binding SelectedWorld, Mode=TwoWay}"
@@ -30,7 +30,7 @@
             </ComboBox>
         </StackPanel>
 
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="{DynamicResource SpaceMd}">
             <RadioButton GroupName="BackupScope"
                          IsChecked="{Binding SelectedScope, Converter={StaticResource EnumToBool}, ConverterParameter=CurrentRange}">
                 <StackPanel Spacing="2">
@@ -45,30 +45,30 @@
                          IsChecked="{Binding SelectedScope, Converter={StaticResource EnumToBool}, ConverterParameter=CustomRange}">
                 <StackPanel Spacing="2">
                     <TextBlock Text="Свой диапазон" FontWeight="SemiBold" />
-                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                        <StackPanel Grid.Column="0" Spacing="4">
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="{DynamicResource SpaceMd}">
+                        <StackPanel Grid.Column="0" Spacing="{DynamicResource SpaceXs}">
                             <TextBlock Classes="eyebrow" Text="X" />
                             <TextBox Classes="mono" Text="{Binding FromXText, Mode=TwoWay}" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="4">
+                        <StackPanel Grid.Column="1" Spacing="{DynamicResource SpaceXs}">
                             <TextBlock Classes="eyebrow" Text="Z" />
                             <TextBox Classes="mono" Text="{Binding FromZText, Mode=TwoWay}" />
                         </StackPanel>
-                        <StackPanel Grid.Column="2" Spacing="4">
+                        <StackPanel Grid.Column="2" Spacing="{DynamicResource SpaceXs}">
                             <TextBlock Classes="eyebrow" Text="Y" />
                             <TextBox Classes="mono" Text="{Binding FromYText, Mode=TwoWay}" />
                         </StackPanel>
                     </Grid>
-                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                        <StackPanel Grid.Column="0" Spacing="4">
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="{DynamicResource SpaceMd}">
+                        <StackPanel Grid.Column="0" Spacing="{DynamicResource SpaceXs}">
                             <TextBlock Classes="eyebrow" Text="X" />
                             <TextBox Classes="mono" Text="{Binding ToXText, Mode=TwoWay}" PlaceholderText="—" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="4">
+                        <StackPanel Grid.Column="1" Spacing="{DynamicResource SpaceXs}">
                             <TextBlock Classes="eyebrow" Text="Z" />
                             <TextBox Classes="mono" Text="{Binding ToZText, Mode=TwoWay}" PlaceholderText="—" />
                         </StackPanel>
-                        <StackPanel Grid.Column="2" Spacing="4">
+                        <StackPanel Grid.Column="2" Spacing="{DynamicResource SpaceXs}">
                             <TextBlock Classes="eyebrow" Text="Y" />
                             <TextBox Classes="mono" Text="{Binding ToYText, Mode=TwoWay}" PlaceholderText="—" />
                         </StackPanel>
@@ -88,7 +88,7 @@
             </RadioButton>
         </StackPanel>
 
-        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+        <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpaceMd}" HorizontalAlignment="Right">
             <Button Content="Отмена" Command="{Binding CancelCommand}" />
             <Button Classes="primary" Content="Создать бэкап" Command="{Binding ConfirmCommand}" />
         </StackPanel>

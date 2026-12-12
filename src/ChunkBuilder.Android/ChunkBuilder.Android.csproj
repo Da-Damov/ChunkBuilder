@@ -19,6 +19,17 @@
     </AndroidResource>
   </ItemGroup>
 
+  <!-- Встроенные пресеты и шаблоны миров уходят в APK как assets и при первом старте
+       распаковываются в приватный каталог данных (MainActivity). -->
+  <ItemGroup>
+    <AndroidAsset Include="..\..\Presets\**\*">
+      <Link>Presets\%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </AndroidAsset>
+    <AndroidAsset Include="..\..\Template\**\*">
+      <Link>Template\%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </AndroidAsset>
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Avalonia.Android" />
     <PackageReference Include="Xamarin.AndroidX.Core.SplashScreen" />

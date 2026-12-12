@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "village",
+  "name": "Деревня",
+  "description": "Вставка постройки .bsbuild с её сундуками и табличками.",
+  "tags": ["постройки"],
+  "runtime": "scripts",
+  "layers": [
+    {
+      "id": "builds",
+      "name": "Постройки",
+      "builds": ["деревня.bsbuild"],
+      "nodes": [
+        {
+          "id": "village",
+          "kind": "script",
+          "name": "Деревня",
+          "script": "scripts/деревня.cubic",
+          "generator": "деревня"
+        }
+      ]
+    }
+  ],
+  "buildPool": ["деревня.bsbuild"]
+}

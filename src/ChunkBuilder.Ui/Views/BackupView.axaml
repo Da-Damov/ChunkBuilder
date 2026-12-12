@@ -12,11 +12,11 @@
 
             <!-- Бэкапы -->
             <Border Grid.Row="0" Classes="card">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Бэкапы" />
-                    <StackPanel Orientation="Horizontal" Spacing="10">
+                    <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpaceLg}">
                         <Button Classes="primary" Command="{Binding CreateBackupCommand}">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpaceMd}">
                                 <Image Source="{x:Static infra:AppIcons.Backup}" Width="18" Height="18"
                                        Stretch="Uniform" />
                                 <TextBlock Text="Создать бэкап" />
@@ -24,7 +24,7 @@
                         </Button>
                     </StackPanel>
                     <TextBlock Classes="sub" Text="{Binding Status}" TextWrapping="Wrap" />
-                    <Grid ColumnDefinitions="1.4*,1.1*,1.4*,0.8*,Auto" ColumnSpacing="6" Margin="6,0,6,0">
+                    <Grid ColumnDefinitions="1.4*,1.1*,1.4*,0.8*,Auto" ColumnSpacing="{DynamicResource SpaceSm}" Margin="6,0,6,0">
                         <TextBlock Grid.Column="0" Classes="th" Text="МИР" />
                         <TextBlock Grid.Column="1" Classes="th" Text="ДАТА" />
                         <TextBlock Grid.Column="2" Classes="th" Text="ДИАПАЗОН" />
@@ -34,7 +34,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="models:BackupRow">
                                 <Border Classes="rowline">
-                                    <Grid ColumnDefinitions="1.4*,1.1*,1.4*,0.8*,Auto" ColumnSpacing="6">
+                                    <Grid ColumnDefinitions="1.4*,1.1*,1.4*,0.8*,Auto" ColumnSpacing="{DynamicResource SpaceSm}">
                                         <TextBlock Grid.Column="0" Classes="mono" Text="{Binding WorldName}"
                                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="1" Classes="mono" Text="{Binding CreatedAtText}"
@@ -43,12 +43,12 @@
                                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="3" Text="{Binding SizeBytes, Converter={StaticResource FileSizeConverter}}"
                                                    VerticalAlignment="Center" />
-                                        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6"
+                                        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="{DynamicResource SpaceSm}"
                                                     HorizontalAlignment="Right">
-                                            <Button Content="Восстановить" Padding="12,0"
+                                            <Button Content="Восстановить"
                                                     Command="{Binding #BackupList.DataContext.RestoreCommand}"
                                                     CommandParameter="{Binding}" />
-                                            <Button Classes="ghost" Content="JSON" Padding="10,0"
+                                            <Button Classes="ghost icon" Content="JSON"
                                                     Command="{Binding #BackupList.DataContext.ViewJsonCommand}"
                                                     CommandParameter="{Binding}" />
                                         </StackPanel>
@@ -57,7 +57,7 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <StackPanel Spacing="4" Margin="6,6,6,0">
+                    <StackPanel Spacing="{DynamicResource SpaceXs}" Margin="6,6,6,0">
                         <TextBlock Classes="field-label" Text="operation.json" />
                         <TextBox Classes="mono" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                                  MinHeight="90" MaxHeight="220" Text="{Binding OperationJson}" />
@@ -67,9 +67,9 @@
 
             <!-- Журнал операций -->
             <Border Grid.Row="1" Classes="card">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="{DynamicResource SpaceMd}">
                     <TextBlock Classes="h2" Text="Журнал операций" />
-                    <Grid ColumnDefinitions="1*,1.2*,1.6*,Auto" ColumnSpacing="6" Margin="6,0,6,0">
+                    <Grid ColumnDefinitions="1*,1.2*,1.6*,Auto" ColumnSpacing="{DynamicResource SpaceSm}" Margin="6,0,6,0">
                         <TextBlock Grid.Column="0" Classes="th" Text="ВРЕМЯ" />
                         <TextBlock Grid.Column="1" Classes="th" Text="ОПЕРАЦИЯ" />
                         <TextBlock Grid.Column="2" Classes="th" Text="ДИАПАЗОН / ФАЙЛ" />
@@ -79,7 +79,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="models:JournalRow">
                                 <Border Classes="rowline">
-                                    <Grid ColumnDefinitions="1*,1.2*,1.6*,Auto" ColumnSpacing="6">
+                                    <Grid ColumnDefinitions="1*,1.2*,1.6*,Auto" ColumnSpacing="{DynamicResource SpaceSm}">
                                         <TextBlock Grid.Column="0" Classes="mono" Text="{Binding Time}"
                                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="1" Text="{Binding Operation}" VerticalAlignment="Center" />

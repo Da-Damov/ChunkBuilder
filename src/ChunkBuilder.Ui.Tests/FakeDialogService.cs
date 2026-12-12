@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using ChunkBuilder.Models;
+using ChunkBuilder.Scripting;
 using ChunkBuilder.Services;
 using ChunkBuilder.ViewModels;
 using ChunkBuilder.ViewModels.Dialogs;
@@ -78,4 +79,49 @@ public sealed class FakeDialogService : IDialogService
     public Task<BackupScopeChoice?> ConfirmBackupScopeAsync(string worldName, string rangeText,
         int rangeChunks, BackupScopeSelection? selection, IReadOnlyList<RecentWorldRow>? recents,
         string? currentWorldPath, CancellationToken ct) => Task.FromResult<BackupScopeChoice?>(null);
+
+    public Task<string?> ImportScriptsFolderAsync(string title, CancellationToken ct)
+        => Task.FromResult<string?>(null);
+
+    public Task<string?> PickScriptFileAsync(string title, CancellationToken ct)
+        => Task.FromResult<string?>(null);
+
+    public string? PresetFolderResult { get; set; }
+    public Stream? PresetArchiveStream { get; set; }
+    public string? BuildFileResult { get; set; }
+    public string? CubicFileResult { get; set; }
+    public PresetConflictChoice ConflictResult { get; set; } = PresetConflictChoice.Skip;
+    public int ConflictCalls { get; private set; }
+
+    public Task<string?> ImportPresetFolderAsync(string title, CancellationToken ct)
+        => Task.FromResult(PresetFolderResult);
+
+    public Task<Stream?> PickPresetArchiveAsync(CancellationToken ct)
+        => Task.FromResult(PresetArchiveStream);
+
+    public Stream? PresetExportStream { get; set; }
+
+    public Task<Stream?> SavePresetArchiveStreamAsync(string suggestedName, CancellationToken ct)
+        => Task.FromResult(PresetExportStream);
+
+    public Task<string?> PickBuildFileAsync(CancellationToken ct)
+        => Task.FromResult(BuildFileResult);
+
+    public Task<string?> PickCubicFileAsync(CancellationToken ct)
+        => Task.FromResult(CubicFileResult);
+
+    public Task<PresetConflictChoice> ConfirmPresetConflictAsync(string presetId, CancellationToken ct)
+    {
+        ConflictCalls++;
+        return Task.FromResult(ConflictResult);
+    }
+
+    public string? RenamePresetResult { get; set; }
+    public int RenamePresetCalls { get; private set; }
+
+    public Task<string?> RenamePresetAsync(string currentName, string suggestedName, CancellationToken ct)
+    {
+        RenamePresetCalls++;
+        return Task.FromResult(RenamePresetResult);
+    }
 }

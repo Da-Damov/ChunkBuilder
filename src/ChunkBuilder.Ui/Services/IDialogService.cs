@@ -1,4 +1,5 @@
 using ChunkBuilder.Models;
+using ChunkBuilder.Scripting;
 using ChunkBuilder.ViewModels.Dialogs;
 
 namespace ChunkBuilder.Services;
@@ -77,4 +78,42 @@ public interface IDialogService
     Task<BackupScopeChoice?> ConfirmBackupScopeAsync(string worldName, string rangeText, int rangeChunks,
         BackupScopeSelection? selection, IReadOnlyList<RecentWorldRow>? recents, string? currentWorldPath,
         CancellationToken ct);
+
+    /// <summary>
+    /// Папка скриптов через SAF. Если локального пути нет, дерево копируется в приватный
+    /// каталог, и возвращается этот локальный путь.
+    /// </summary>
+    Task<string?> ImportScriptsFolderAsync(string title, CancellationToken ct);
+
+    /// <summary>
+    /// Один файл .cubic через SAF. Если локального пути нет, файл копируется в приватный
+    /// каталог, и возвращается этот локальный путь.
+    /// </summary>
+    Task<string?> PickScriptFileAsync(string title, CancellationToken ct);
+
+    /// <summary>
+    /// Папка пресета через SAF. Если локального пути нет, дерево копируется во внутреннее
+    /// хранилище приложения, и возвращается этот локальный путь.
+    /// </summary>
+    Task<string?> ImportPresetFolderAsync(string title, CancellationToken ct);
+
+    /// <summary>Архив пресета (.zip) потоком: Android SAF не гарантирует локальный путь.</summary>
+    Task<Stream?> PickPresetArchiveAsync(CancellationToken ct);
+
+    /// <summary>Поток для сохранения архива пресета (.zip) через SAF.</summary>
+    Task<Stream?> SavePresetArchiveStreamAsync(string suggestedName, CancellationToken ct);
+
+    /// <summary>Файл .bsbuild для копирования в пресет; на Android копируется в приватный каталог.</summary>
+    Task<string?> PickBuildFileAsync(CancellationToken ct);
+
+    /// <summary>Файл .cubic для копирования в пресет; на Android копируется в приватный каталог.</summary>
+    Task<string?> PickCubicFileAsync(CancellationToken ct);
+
+    /// <summary>Импорт пресета с уже занятым id: пропустить, перезаписать или переименовать.</summary>
+    Task<PresetConflictChoice> ConfirmPresetConflictAsync(string presetId, CancellationToken ct);
+
+    /// <summary>
+    /// Конфликт имени пресета: возвращает новое имя или null («Отмена»).
+    /// </summary>
+    Task<string?> RenamePresetAsync(string currentName, string suggestedName, CancellationToken ct);
 }

@@ -1,0 +1,7 @@
+name = "cubic"
+grammar = "cubic"
+path_suffixes = ["cubic"]
+line_comments = ["# "]
+tab_size = 4
+increase_indent_pattern = ':\s*$'
+decrease_indent_pattern = '^\s*(иначе|else)\b'

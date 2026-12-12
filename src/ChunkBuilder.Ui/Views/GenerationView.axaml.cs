@@ -1,15 +1,31 @@
+using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
+using Avalonia.Input;
 
 namespace ChunkBuilder.Views;
 
 public partial class GenerationView : UserControl
 {
+    private double? savedOffset;
+
     public GenerationView() => InitializeComponent();
 
-    private void OnZoomIn(object? sender, RoutedEventArgs e) => Preview.ZoomIn();
+    private void OnScrollViewerLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (sender is ScrollViewer scrollViewer)
+        {
+            // Сохраняем текущий Offset при изменении макета (добавление/развертывание элементов)
+            savedOffset = scrollViewer.Bounds.Y > 0 ? scrollViewer.Offset.Y : (double?)null;
+        }
+    }
 
-    private void OnZoomOut(object? sender, RoutedEventArgs e) => Preview.ZoomOut();
-
-    private void OnResetView(object? sender, RoutedEventArgs e) => Preview.ResetView();
+    private void OnScrollViewerSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (sender is ScrollViewer scrollViewer && savedOffset.HasValue)
+        {
+            // При изменении размера пытаемся сохранить пропорциональный Offset
+            // (упрощенная логика — сохраняем сохраненное значение, если оно всё ещё допустимо)
+            scrollViewer.Offset = new Vector(savedOffset.Value, scrollViewer.Offset.Y);
+        }
+    }
 }

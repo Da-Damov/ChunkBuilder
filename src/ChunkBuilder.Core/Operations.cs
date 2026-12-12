@@ -14,7 +14,8 @@ public enum OperationType
     Meta,
     Rename,
     Generate,
-    Relight
+    Relight,
+    Script
 }
 
 public enum PlanAction

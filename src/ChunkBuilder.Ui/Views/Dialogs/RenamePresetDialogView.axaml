@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ChunkBuilder.ViewModels.Dialogs"
+             x:Class="ChunkBuilder.Views.Dialogs.RenamePresetDialogView"
+             x:DataType="vm:RenamePresetDialogViewModel">
+
+    <StackPanel Spacing="{DynamicResource SpaceLg}" Width="520">
+        <TextBlock Text="{Binding Title}" FontSize="13.75" FontWeight="SemiBold" />
+        <TextBlock TextWrapping="Wrap" Text="{Binding Message}" />
+        <StackPanel Spacing="{DynamicResource SpaceSm}">
+            <TextBlock Classes="field-label" Text="Имя пресета" />
+            <TextBox Text="{Binding Name, Mode=TwoWay}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{DynamicResource SpaceLg}">
+            <Button Content="Отмена" Command="{Binding CancelCommand}" MinWidth="110" />
+            <Button Classes="primary" Content="Переименовать" Command="{Binding RenameCommand}" MinWidth="120" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

@@ -165,6 +165,10 @@ public static partial class SelfTest
         if (copyBs != "ok")
             return copyBs;
 
+        string preview = CheckBsBuildPreview();
+        if (preview != "ok")
+            return preview;
+
         string cut = CheckCut();
         if (cut != "ok")
             return cut;
@@ -1565,6 +1569,64 @@ public static partial class SelfTest
     }
 
     // ---------------------------------------------------------------- cut (two phases)
+
+    static string CheckBsBuildPreview()
+    {
+        using TestWorld src = TestWorld.Create("bspreviewsrc");
+        using TestWorld data = TestWorld.Create("bspreviewdata");
+
+        ChunkFiles.WriteFilled(src.Root, 0, 0, 0, 8, 3);
+        ChunkFiles.WriteFilled(src.Root, 1, 0, 0, 9, 4);
+        string made = WriteArchive(src, data, "preview", new ChunkSpan(0, 0, 0, 1, 0, 0), out string archive);
+        if (made != "ok")
+            return "bsbuild preview: " + made;
+
+        string[] before = Directory.GetFiles(data.Root, "*", SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal).ToArray();
+        Heightmap map = BsBuildPreview.Run(new BsBuildPreviewOptions { BuildPath = archive, Step = 1 });
+        string[] after = Directory.GetFiles(data.Root, "*", SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal).ToArray();
+        if (!before.SequenceEqual(after))
+            return "bsbuild preview: пишет на диск";
+
+        // Two chunks along X, one along Z: the map is 64x32 blocks, the top of each filled
+        // chunk is its own block (stone at x=0, sand at x=32), surface Y = 32.
+        if (map.Width != 64 || map.Depth != 32 || map.Step != 1)
+            return "bsbuild preview: размер " + map.Width + "x" + map.Depth + " шаг " + map.Step;
+        if (map.SurfaceY[map.Index(0, 0)] != 32 || map.TopBlockId[map.Index(0, 0)] != 8)
+            return "bsbuild preview: камень " + map.SurfaceY[map.Index(0, 0)]
+                   + "/" + map.TopBlockId[map.Index(0, 0)];
+        if (map.TopBlockId[map.Index(32, 0)] != 9)
+            return "bsbuild preview: песок " + map.TopBlockId[map.Index(32, 0)];
+        if (map.WaterLevelTint)
+            return "bsbuild preview: постройка не должна танировать воду";
+
+        // Step sampling keeps both sides small; a coarse step samples every Nth column.
+        Heightmap coarse = BsBuildPreview.Run(new BsBuildPreviewOptions { BuildPath = archive, Step = 8 });
+        if (coarse.Step != 8 || coarse.Width != 63 / 8 + 1 || coarse.Depth != 31 / 8 + 1)
+            return "bsbuild preview: шаг " + coarse.Step + " " + coarse.Width + "x" + coarse.Depth;
+        if (BsBuildPreview.EffectiveStep(64, 1) != 1 || BsBuildPreview.EffectiveStep(512, 1) != 2)
+            return "bsbuild preview: EffectiveStep";
+
+        using (var cancellation = new CancellationTokenSource())
+        {
+            cancellation.Cancel();
+            try
+            {
+                BsBuildPreview.Run(new BsBuildPreviewOptions
+                {
+                    BuildPath = archive,
+                    CancellationToken = cancellation.Token
+                });
+                return "bsbuild preview: отмена не сработала";
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        return "ok";
+    }
 
     static string CheckCut()
     {

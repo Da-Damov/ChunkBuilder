@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using ChunkBuilder;
+using ChunkBuilder.Scripting;
 
 namespace ChunkBuilder.Cli;
 
@@ -54,6 +55,8 @@ internal static class Program
                 "world" => RunWorld(rest),
                 "config" => RunConfig(rest),
                 "recent" => RunRecent(rest),
+                "cubic" => RunCubic(rest),
+                "preset" => RunPreset(rest),
                 "-h" or "--help" or "help" => PrintHelp(),
                 _ => Unknown(command)
             };
@@ -92,11 +95,12 @@ internal static class Program
         "      [--preset \"Снежные горы\"|\"Стандарт\"|\"Острова\"|\"Поля\"]\n" +
         "      [--seed N] [--base-height N] [--amplitude N] [--frequency F] [--fade N] [--flat-height N]\n" +
         "      [--water-level N] [--river-depth N] [--coal N] [--iron N] [--gold N]\n" +
-        "      [--waterfalls true|false] [--sun 0..15] [--overwrite|--rebuild] [--allow-over-limit]\n" +
+        "      [--waterfalls true|false] [--sun 0..15] [--overwrite|--rebuild] [--allow-over-limit] [--threads N]\n" +
         "      [--dry-run] [--yes] [--json]\n" +
         "  relight --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --sun 0..15\n" +
         "      [--allow-over-limit] [--dry-run] [--yes] [--json]\n" +
         "  # generate: по умолчанию skip существующих, --overwrite, --rebuild = delete+create; только .chunk\n" +
+        "  # --threads: 0 = все ядра, иначе 1..CPU (на Android максимум 4)\n" +
         "  # relight: data = Water ? 0 : Sun; md-4/unknown и id>500 пропускаются с warning\n" +
         "  export --world <dir> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] [--out <file.bsbuild> | --name <file>]\n" +
         "      [--dry-run] [--json] [--backup-root <dir>]\n" +
@@ -135,6 +139,15 @@ internal static class Program
         "  recent list [--json]\n" +
         "  recent add --world <dir> [--json]\n" +
         "  recent remove --world <dir> [--json]\n" +
+        "  cubic check --scripts <файл|папка> [--recipe <файл>] [--json]\n" +
+        "  cubic run --scripts <файл|папка> --world <путь> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --seed N\n" +
+        "      [--recipe <файл>] [--overwrite] [--backup touched|none] [--default-light 0..15] [--threads N]\n" +
+        "      [--dry-run] [--yes] [--json]\n" +
+        "  preset list [--root <dir>] [--json]\n" +
+        "  preset check --preset \"<папка>\" [--json]\n" +
+        "  preset run --preset \"<папка>\" --world \"<мир>\" --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"]\n" +
+        "      [--seed N] [--default-light 0..15] [--overwrite] [--backup touched|none] [--threads N]\n" +
+        "      [--allow-over-limit] [--rebuild] [--dry-run] [--yes] [--json]\n" +
         "  selftest";
 
     static int PrintHelp()
@@ -153,6 +166,10 @@ internal static class Program
     static int RunSelfTest()
     {
         string result = SelfTest.Run();
+        if (result == "ok")
+            result = ScriptSelfTest.Run();
+        if (result == "ok")
+            result = PresetCliSelfTest();
         Console.WriteLine(result);
         return result == "ok" ? 0 : 1;
     }
@@ -412,13 +429,13 @@ internal static class Program
             default: return ArgError("Нужен --mode terrain|fields|beautiful.");
         }
 
-        GenerationPreset preset = GenerationPresets.DefaultFor(mode);
+        TerrainPreset preset = TerrainPresets.DefaultFor(mode);
         string? presetText = f.Single("--preset");
         if (!string.IsNullOrWhiteSpace(presetText))
         {
-            GenerationPreset? found = GenerationPresets.Find(presetText);
+            TerrainPreset? found = TerrainPresets.Find(presetText);
             if (found is null)
-                return ArgError("Неизвестный пресет: " + presetText + ". Доступны: " + GenerationPresets.Names + ".");
+                return ArgError("Неизвестный пресет: " + presetText + ". Доступны: " + TerrainPresets.Names + ".");
             preset = found;
         }
 
@@ -501,7 +518,14 @@ internal static class Program
         if (!preview.Ok)
             return Fail(json, "generate", world, 1, preview.Errors, preview.Warnings);
 
-        OperationPlan operation = GenerateOperation.BuildOperation(world, request, preview);
+        int threads = 0;
+        string? threadsError = ReadInt(f, "--threads", ref threads);
+        if (threadsError != null)
+            return ArgError(threadsError);
+        if (threads is < 0 || threads > GenerateOperation.MaxThreads)
+            return ArgError("--threads должно быть 0 (все ядра) или 1.."
+                + GenerateOperation.MaxThreads.ToString(CultureInfo.InvariantCulture) + ".");
+        OperationPlan operation = GenerateOperation.BuildOperation(world, request, preview, threads, Shutdown.Token);
         bool write = yes && !dryRun;
 
         DataPaths paths = ResolveDataPaths(f);
@@ -2871,6 +2895,760 @@ internal static class Program
         return 0;
     }
 
+    // ---------------------------------------------------------------- cubic
+
+    const string CubicUsage =
+        "cubic check --scripts <файл|папка> [--recipe <файл>] [--json]\n" +
+        "cubic run --scripts <файл|папка> --world <путь> --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"] --seed N\n" +
+        "    [--recipe <файл>] [--overwrite] [--backup touched|none] [--default-light 0..15] [--threads N]\n" +
+        "    [--dry-run] [--yes] [--json]";
+
+    static int RunCubic(string[] args)
+    {
+        if (args.Length == 0)
+            return ArgError("Нужна подкоманда: cubic check --scripts <файл|папка>.");
+
+        string command = args[0];
+        string[] rest = args[1..];
+        return command switch
+        {
+            "check" => RunCubicCheck(rest),
+            "run" => RunCubicRun(rest),
+            "-h" or "--help" or "help" => PrintCubicHelp(),
+            _ => ArgError("Неизвестная подкоманда cubic: " + command)
+        };
+    }
+
+    static int PrintCubicHelp()
+    {
+        Console.WriteLine(CubicUsage);
+        return 0;
+    }
+
+    static int RunCubicCheck(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+
+        string? scripts = f.Single("--scripts");
+        if (string.IsNullOrWhiteSpace(scripts))
+            return ArgError("Нужен --scripts <файл|папка>.");
+        scripts = BlockResolver.CleanPath(scripts);
+
+        string? recipe = f.Single("--recipe");
+        if (!string.IsNullOrWhiteSpace(recipe))
+            recipe = BlockResolver.CleanPath(recipe);
+
+        ScriptCompileOptions options;
+        if (File.Exists(scripts))
+        {
+            options = new ScriptCompileOptions
+            {
+                ScriptRoot = Path.GetDirectoryName(Path.GetFullPath(scripts)) ?? "",
+                EntryFile = scripts,
+                RecipePath = recipe
+            };
+        }
+        else
+        {
+            options = new ScriptCompileOptions { ScriptRoot = scripts, RecipePath = recipe };
+        }
+
+        ScriptCompileResult result = ScriptCompiler.Compile(options);
+        int exitCode = result.Ok ? 0 : 1;
+
+        if (json)
+        {
+            object[] diagnostics = result.Diagnostics.Select(d => (object)new
+            {
+                file = d.File,
+                line = d.Line,
+                column = d.Column,
+                code = d.Code,
+                severity = d.Severity == ScriptSeverity.Error ? "error" : "warning",
+                message = d.Message
+            }).ToArray();
+
+            string[] layers = result.Program?.Layers.ToArray() ?? Array.Empty<string>();
+            object[] generators = result.Program is { } program
+                ? program.Generators.Select(g => (object)new
+                {
+                    qualifiedName = g.QualifiedName,
+                    name = g.Name,
+                    layer = g.Layer,
+                    order = g.Order,
+                    radius = g.Radius,
+                    isolated = g.Isolated,
+                    stateMode = g.StateMode,
+                    parameters = g.Parameters
+                }).ToArray()
+                : Array.Empty<object>();
+
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                ok = result.Ok,
+                command = "cubic check",
+                exitCode,
+                scripts,
+                recipe,
+                diagnostics,
+                layers,
+                generators,
+                instances = result.Program?.Instances ?? Array.Empty<ScriptInstance>(),
+                recipeIsManual = result.Program?.RecipeIsManual ?? false
+            }, JsonOptions));
+            return exitCode;
+        }
+
+        Console.WriteLine("Скрипты: " + scripts);
+        if (!string.IsNullOrWhiteSpace(recipe))
+            Console.WriteLine("Рецепт: " + recipe);
+        foreach (ScriptDiagnostic diagnostic in result.Diagnostics)
+            Console.WriteLine(diagnostic.ToString());
+
+        if (result.Program is { } compiled)
+        {
+            Console.WriteLine("Слоёв: " + compiled.Layers.Count
+                              + ", экземпляров: " + compiled.Instances.Count
+                              + ", генераторов: " + compiled.Generators.Count
+                              + (compiled.RecipeIsManual ? " (рецепт ручной)" : ""));
+            foreach (string layer in compiled.Layers)
+            {
+                Console.WriteLine("Слой: " + layer);
+                foreach (ScriptInstance instance in compiled.Instances.Where(i => i.Layer == layer))
+                {
+                    string parameters = instance.Parameters.Count == 0
+                        ? ""
+                        : " {" + string.Join(", ", instance.Parameters.Select(
+                              p => p.Key + ": " + FormatValue(p.Value))) + "}";
+                    Console.WriteLine("  " + instance.Name + " = " + instance.Generator + parameters);
+                }
+            }
+        }
+
+        return exitCode;
+    }
+
+    static string FormatValue(object? value) => value switch
+    {
+        null => "ничто",
+        bool flag => flag ? "истина" : "ложь",
+        string text => "\"" + text + "\"",
+        System.Collections.IEnumerable list and not string =>
+            "[" + string.Join(", ", list.Cast<object?>().Select(FormatValue)) + "]",
+        _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""
+    };
+
+    static int RunCubicRun(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+
+        string? scripts = f.Single("--scripts");
+        if (string.IsNullOrWhiteSpace(scripts))
+            return ArgError("Нужен --scripts <файл|папка>.");
+        scripts = BlockResolver.CleanPath(scripts);
+
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg))
+            return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+
+        string? fromText = f.Single("--from");
+        if (string.IsNullOrEmpty(fromText))
+            return ArgError("Нужен --from \"(X, Z, Y)\".");
+        if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
+            return ArgError(hudError);
+        HudPoint to = from;
+        string? toText = f.Single("--to");
+        if (!string.IsNullOrEmpty(toText) && !HudPoint.TryParse(toText, out to, out hudError))
+            return ArgError(hudError);
+
+        int seed = 0;
+        string? seedError = ReadInt(f, "--seed", ref seed);
+        if (seedError != null)
+            return ArgError(seedError);
+
+        int defaultLight = 1;
+        string? lightText = f.Single("--default-light");
+        if (!string.IsNullOrEmpty(lightText))
+        {
+            if (!int.TryParse(lightText, NumberStyles.Integer, CultureInfo.InvariantCulture, out defaultLight)
+                || defaultLight is < 0 or > 15)
+                return ArgError("--default-light должно быть 0..15.");
+        }
+
+        int threads = 0;
+        string? threadsError = ReadInt(f, "--threads", ref threads);
+        if (threadsError != null)
+            return ArgError(threadsError);
+        if (threads is < 0 || threads > GenerateOperation.MaxThreads)
+            return ArgError("--threads должно быть 0 (все ядра) или 1.."
+                + GenerateOperation.MaxThreads.ToString(CultureInfo.InvariantCulture) + ".");
+
+        ScriptBackupMode backup = ScriptBackupMode.Touched;
+        string? backupText = f.Single("--backup");
+        if (!string.IsNullOrWhiteSpace(backupText))
+        {
+            switch (backupText.Trim().ToLowerInvariant())
+            {
+                case "touched":
+                    backup = ScriptBackupMode.Touched;
+                    break;
+                case "none":
+                    backup = ScriptBackupMode.None;
+                    break;
+                default:
+                    return ArgError("--backup: только touched или none.");
+            }
+        }
+
+        string? recipe = f.Single("--recipe");
+        if (!string.IsNullOrWhiteSpace(recipe))
+            recipe = BlockResolver.CleanPath(recipe);
+
+        if (!Directory.Exists(world))
+            return Fail(json, "cubic run", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        ChunkSpan span = ChunkSpan.Between(from, to);
+        var options = new ScriptRunOptions
+        {
+            ScriptRoot = File.Exists(scripts) ? Path.GetDirectoryName(Path.GetFullPath(scripts)) ?? "" : scripts,
+            EntryFile = File.Exists(scripts) ? scripts : null,
+            RecipePath = recipe,
+            WorldPath = world,
+            Span = span,
+            Seed = seed,
+            OverwriteExisting = f.Has("--overwrite"),
+            Backup = backup,
+            DefaultLight = defaultLight,
+            Threads = threads,
+            CancellationToken = Shutdown.Token,
+            DryRun = dryRun || !yes,
+            Print = json ? null : Console.WriteLine,
+            DataPaths = ResolveDataPaths(f)
+        };
+
+        OperationResult result = ScriptOperation.Run(options);
+        sw.Stop();
+        int exitCode = ExitCodeFor(result);
+
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                ok = exitCode == 0,
+                command = "cubic run",
+                exitCode,
+                world,
+                scripts,
+                recipe,
+                seed,
+                span = new { from = new[] { span.OriginX, span.OriginZ, span.OriginY },
+                             to = new[] { span.LastX, span.LastZ, span.LastY }, chunks = span.Count },
+                result = new
+                {
+                    status = result.Status,
+                    written = result.Written,
+                    failed = result.Failed,
+                    cancelled = result.Cancelled,
+                    deleted = result.Deleted,
+                    notWritten = result.NotWritten
+                },
+                errors = result.Errors.Select(e => (object)new { file = "", message = e }).ToList(),
+                warnings = result.Warnings,
+                backupPath = string.IsNullOrEmpty(result.BackupPath) ? null : result.BackupPath,
+                operationId = string.IsNullOrEmpty(result.OpId) ? null : result.OpId,
+                durationMs = sw.ElapsedMilliseconds
+            }, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Чанков в области: " + span.Count + ", сид: " + seed);
+            foreach (string warning in result.Warnings)
+                Console.WriteLine("warning: " + warning);
+            Console.WriteLine("Записано: " + result.Written + ", ошибок: " + result.Failed
+                              + ", отменено: " + result.Cancelled + ", статус: " + result.Status);
+            foreach (string error in result.Errors)
+                Console.WriteLine("error: " + error);
+            if (!string.IsNullOrEmpty(result.BackupPath))
+                Console.WriteLine("Бэкап: " + result.BackupPath);
+            if (!string.IsNullOrEmpty(result.OpId))
+                Console.WriteLine("Операция: " + result.OpId);
+            if (dryRun || !yes)
+                Console.WriteLine("Записей нет: добавьте --yes, чтобы выполнить прогон.");
+        }
+
+        return exitCode;
+    }
+
+    // ---------------------------------------------------------------- preset
+
+    const string PresetUsage =
+        "preset list [--root <dir>] [--json]\n" +
+        "preset check --preset \"<папка>\" [--json]\n" +
+        "preset run --preset \"<папка>\" --world \"<мир>\" --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"]\n" +
+        "    [--seed N] [--default-light 0..15] [--overwrite] [--backup touched|none] [--threads N]\n" +
+        "    [--allow-over-limit] [--rebuild] [--dry-run] [--yes] [--json]";
+
+    static int RunPreset(string[] args)
+    {
+        if (args.Length == 0)
+            return ArgError("Нужна подкоманда: preset list|check|run.");
+
+        string command = args[0];
+        string[] rest = args[1..];
+        return command switch
+        {
+            "list" => RunPresetList(rest),
+            "check" => RunPresetCheck(rest),
+            "run" => RunPresetRun(rest),
+            "-h" or "--help" or "help" => PrintPresetHelp(),
+            _ => ArgError("Неизвестная подкоманда preset: " + command)
+        };
+    }
+
+    static int PrintPresetHelp()
+    {
+        Console.WriteLine(PresetUsage);
+        return 0;
+    }
+
+    static object PresetDiagnosticJson(PresetDiagnostic diagnostic) => new
+    {
+        code = diagnostic.Code,
+        severity = diagnostic.Severity == PresetSeverity.Error ? "error" : "warning",
+        message = diagnostic.Message,
+        path = diagnostic.Path,
+        line = diagnostic.Line,
+        column = diagnostic.Column
+    };
+
+    static string PresetRuntimeName(PresetRuntime runtime)
+        => runtime == PresetRuntime.Terrain ? "terrain" : "scripts";
+
+    static int RunPresetList(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        string? rootArg = f.Single("--root");
+        PresetCatalog catalog;
+        IReadOnlyList<string> roots;
+        if (!string.IsNullOrWhiteSpace(rootArg))
+        {
+            string root = BlockResolver.CleanPath(rootArg);
+            roots = new[] { root };
+            catalog = new PresetCatalog(roots);
+        }
+        else
+        {
+            PresetPaths paths = PresetPaths.FromEnvironment();
+            roots = new[] { paths.BuiltInRoot, paths.UserRoot };
+            catalog = new PresetCatalog(roots);
+        }
+
+        bool ok = !catalog.Entries.Any(e => e.IsBroken && e.ShadowedBy == null);
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                ok,
+                command = "preset list",
+                exitCode = 0,
+                roots,
+                count = catalog.Entries.Count,
+                entries = catalog.Entries.Select(e => (object)new
+                {
+                    id = e.Id,
+                    name = e.Name,
+                    description = e.Description,
+                    tags = e.Tags,
+                    runtime = PresetRuntimeName(e.Runtime),
+                    source = e.Source == PresetSource.User ? "user" : "builtin",
+                    folder = e.FolderPath,
+                    schemaVersion = e.SchemaVersion,
+                    shadowedBy = e.ShadowedBy,
+                    isBroken = e.IsBroken,
+                    diagnostics = e.Diagnostics.Select(PresetDiagnosticJson).ToArray()
+                }).ToArray(),
+                diagnostics = catalog.Diagnostics.Select(PresetDiagnosticJson).ToArray()
+            }, JsonOptions));
+            return 0;
+        }
+
+        foreach (string root in roots)
+            Console.WriteLine("Корень: " + root);
+        Console.WriteLine("Пресетов: " + catalog.Entries.Count);
+        foreach (PresetEntry entry in catalog.Entries)
+        {
+            string state = entry.ShadowedBy != null
+                ? " (скрыт: " + entry.ShadowedBy + ")"
+                : entry.IsBroken ? " (битый)" : "";
+            Console.WriteLine("  [" + PresetRuntimeName(entry.Runtime) + "] " + entry.Id
+                              + " «" + entry.Name + "» "
+                              + (entry.Source == PresetSource.User ? "user" : "builtin")
+                              + state + " " + entry.FolderPath);
+            foreach (PresetDiagnostic diagnostic in entry.Diagnostics)
+                Console.WriteLine("    " + diagnostic);
+        }
+
+        foreach (PresetDiagnostic diagnostic in catalog.Diagnostics)
+            Console.WriteLine(diagnostic.ToString());
+        return 0;
+    }
+
+    static int RunPresetCheck(string[] args)
+    {
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        string? presetArg = f.Single("--preset");
+        if (string.IsNullOrWhiteSpace(presetArg))
+            return ArgError("Нужен --preset <папка>.");
+        string folder = BlockResolver.CleanPath(presetArg);
+        if (!Directory.Exists(folder))
+            return Fail(json, "preset check", "", 2, new[] { "Папка пресета не найдена: " + folder });
+
+        var service = new PresetService(PresetPaths.FromEnvironment());
+        PresetLoadResult load = service.Load(folder);
+        var diagnostics = new List<PresetDiagnostic>(load.Diagnostics);
+        PresetCompileResult? compiled = null;
+        if (load.Manifest != null && !load.ReadOnly && load.Manifest.Runtime == PresetRuntime.Scripts)
+        {
+            compiled = PresetCompiler.Compile(load.Manifest, folder);
+            diagnostics.AddRange(compiled.Diagnostics);
+        }
+
+        bool ok = !diagnostics.Any(d => d.Severity == PresetSeverity.Error);
+        int exitCode = ok ? 0 : 1;
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                ok,
+                command = "preset check",
+                exitCode,
+                preset = folder,
+                id = load.Entry.Id,
+                name = load.Entry.Name,
+                runtime = PresetRuntimeName(load.Manifest?.Runtime ?? load.Entry.Runtime),
+                readOnly = load.ReadOnly,
+                diagnostics = diagnostics.Select(PresetDiagnosticJson).ToArray(),
+                layers = compiled?.Layers ?? Array.Empty<string>(),
+                instances = compiled?.Instances ?? Array.Empty<ScriptInstance>()
+            }, JsonOptions));
+            return exitCode;
+        }
+
+        Console.WriteLine("Пресет: " + folder);
+        Console.WriteLine("id: " + load.Entry.Id + ", имя: «" + load.Entry.Name + "», runtime: "
+                          + PresetRuntimeName(load.Manifest?.Runtime ?? load.Entry.Runtime)
+                          + (load.ReadOnly ? ", только чтение" : ""));
+        foreach (PresetDiagnostic diagnostic in diagnostics)
+            Console.WriteLine(diagnostic.ToString());
+        if (compiled?.Program is { } program)
+        {
+            Console.WriteLine("Слоёв: " + program.Layers.Count + ", экземпляров: " + program.Instances.Count
+                              + ", генераторов: " + program.Generators.Count
+                              + (program.RecipeIsManual ? " (рецепт ручной)" : ""));
+            foreach (string layer in program.Layers)
+            {
+                Console.WriteLine("Слой: " + layer);
+                foreach (ScriptInstance instance in program.Instances.Where(i => i.Layer == layer))
+                {
+                    string parameters = instance.Parameters.Count == 0
+                        ? ""
+                        : " {" + string.Join(", ", instance.Parameters.Select(
+                              p => p.Key + ": " + FormatValue(p.Value))) + "}";
+                    Console.WriteLine("  " + instance.Name + " = " + instance.Generator + parameters);
+                }
+            }
+        }
+
+        return exitCode;
+    }
+
+    static int RunPresetRun(string[] args)
+    {
+        var sw = Stopwatch.StartNew();
+        var flags = ParseFlags(args, out string? parseError);
+        if (parseError != null)
+            return ArgError(parseError);
+        if (flags == null)
+            return 5;
+        Flags f = flags;
+
+        bool json = f.Has("--json");
+        bool dryRun = f.Has("--dry-run");
+        bool yes = f.Has("--yes");
+
+        string? presetArg = f.Single("--preset");
+        if (string.IsNullOrWhiteSpace(presetArg))
+            return ArgError("Нужен --preset <папка>.");
+        string folder = BlockResolver.CleanPath(presetArg);
+
+        string? worldArg = f.Single("--world");
+        if (string.IsNullOrEmpty(worldArg))
+            return ArgError("Нужен --world <dir>.");
+        string world = BlockResolver.CleanPath(worldArg);
+
+        string? fromText = f.Single("--from");
+        if (string.IsNullOrEmpty(fromText))
+            return ArgError("Нужен --from \"(X, Z, Y)\".");
+        if (!HudPoint.TryParse(fromText, out HudPoint from, out string hudError))
+            return ArgError(hudError);
+        HudPoint to = from;
+        string? toText = f.Single("--to");
+        if (!string.IsNullOrEmpty(toText) && !HudPoint.TryParse(toText, out to, out hudError))
+            return ArgError(hudError);
+
+        if (!Directory.Exists(folder))
+            return Fail(json, "preset run", world, 2, new[] { "Папка пресета не найдена: " + folder });
+        if (!Directory.Exists(world))
+            return Fail(json, "preset run", world, 2, new[] { "Папка мира не найдена: " + world });
+
+        PresetLoadResult load = new PresetService(PresetPaths.FromEnvironment()).Load(folder);
+        if (load.Manifest == null || load.Diagnostics.Any(d => d.Severity == PresetSeverity.Error))
+        {
+            return Fail(json, "preset run", world, 1,
+                load.Diagnostics.Where(d => d.Severity == PresetSeverity.Error).Select(d => d.ToString()),
+                load.Diagnostics.Where(d => d.Severity == PresetSeverity.Warning).Select(d => d.ToString()));
+        }
+
+        if (load.ReadOnly)
+            return Fail(json, "preset run", world, 1, new[] { "Пресет только для чтения: обновите приложение." });
+
+        PresetManifest manifest = load.Manifest;
+        int? seed = null;
+        string? seedText = f.Single("--seed");
+        if (!string.IsNullOrWhiteSpace(seedText))
+        {
+            if (!int.TryParse(seedText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedSeed))
+                return ArgError("--seed должно быть целым числом.");
+            seed = parsedSeed;
+        }
+
+        int? defaultLight = null;
+        string? lightText = f.Single("--default-light");
+        if (!string.IsNullOrWhiteSpace(lightText))
+        {
+            if (!int.TryParse(lightText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedLight)
+                || parsedLight is < 0 or > 15)
+                return ArgError("--default-light должно быть 0..15.");
+            defaultLight = parsedLight;
+        }
+
+        int threads = 0;
+        string? threadsError = ReadInt(f, "--threads", ref threads);
+        if (threadsError != null)
+            return ArgError(threadsError);
+        if (threads is < 0 || threads > GenerateOperation.MaxThreads)
+            return ArgError("--threads должно быть 0 (все ядра) или 1.."
+                + GenerateOperation.MaxThreads.ToString(CultureInfo.InvariantCulture) + ".");
+
+        ScriptBackupMode backup = manifest.Run.Backup == PresetBackupMode.None
+            ? ScriptBackupMode.None
+            : ScriptBackupMode.Touched;
+        string? backupText = f.Single("--backup");
+        if (!string.IsNullOrWhiteSpace(backupText))
+        {
+            switch (backupText.Trim().ToLowerInvariant())
+            {
+                case "touched":
+                    backup = ScriptBackupMode.Touched;
+                    break;
+                case "none":
+                    backup = ScriptBackupMode.None;
+                    break;
+                default:
+                    return ArgError("--backup: только touched или none.");
+            }
+        }
+
+        ChunkSpan span = ChunkSpan.Between(from, to);
+        if (manifest.Runtime == PresetRuntime.Terrain
+            && GenerateOperation.ExceedsSoftLimit(span) && !f.Has("--allow-over-limit"))
+        {
+            return Fail(json, "preset run", world, 1, new[]
+            {
+                "Диапазон " + span.Count + " чанков больше мягкого лимита " + ChunkSpan.MaxChunks
+                + ". Уменьшите диапазон или добавьте --allow-over-limit."
+            });
+        }
+
+        var options = new PresetRunOptions
+        {
+            PresetRoot = folder,
+            Manifest = manifest,
+            WorldPath = world,
+            Span = span,
+            Seed = seed,
+            DefaultLight = defaultLight,
+            Threads = threads,
+            OverwriteExisting = f.Has("--overwrite") || manifest.Run.Overwrite,
+            DeleteExisting = f.Has("--rebuild"),
+            Backup = backup,
+            CancellationToken = Shutdown.Token,
+            DryRun = dryRun || !yes,
+            DataPaths = ResolveDataPaths(f)
+        };
+
+        OperationResult result = PresetOperation.Run(options);
+        sw.Stop();
+        int exitCode = ExitCodeFor(result);
+        int effectiveSeed = PresetOperation.EffectiveSeed(manifest, seed);
+        int effectiveLight = PresetOperation.EffectiveLight(manifest, defaultLight);
+
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                ok = exitCode == 0,
+                command = "preset run",
+                exitCode,
+                preset = folder,
+                presetId = manifest.Id,
+                runtime = PresetRuntimeName(manifest.Runtime),
+                world,
+                seed = effectiveSeed,
+                defaultLight = effectiveLight,
+                span = new
+                {
+                    from = new[] { span.OriginX, span.OriginZ, span.OriginY },
+                    to = new[] { span.LastX, span.LastZ, span.LastY },
+                    chunks = span.Count
+                },
+                result = new
+                {
+                    status = result.Status,
+                    written = result.Written,
+                    failed = result.Failed,
+                    cancelled = result.Cancelled,
+                    deleted = result.Deleted,
+                    notWritten = result.NotWritten
+                },
+                errors = result.Errors.Select(e => (object)new { file = "", message = e }).ToList(),
+                warnings = result.Warnings,
+                backupPath = string.IsNullOrEmpty(result.BackupPath) ? null : result.BackupPath,
+                operationId = string.IsNullOrEmpty(result.OpId) ? null : result.OpId,
+                durationMs = sw.ElapsedMilliseconds
+            }, JsonOptions));
+        }
+        else
+        {
+            Console.WriteLine("Пресет: " + folder + " («" + manifest.Id + "», " + PresetRuntimeName(manifest.Runtime) + ")");
+            Console.WriteLine("Мир: " + world);
+            Console.WriteLine("Чанков в области: " + span.Count + ", сид: " + effectiveSeed + ", свет: " + effectiveLight);
+            foreach (string warning in result.Warnings)
+                Console.WriteLine("warning: " + warning);
+            Console.WriteLine("Записано: " + result.Written + ", ошибок: " + result.Failed
+                              + ", отменено: " + result.Cancelled + ", статус: " + result.Status);
+            foreach (string error in result.Errors)
+                Console.WriteLine("error: " + error);
+            if (!string.IsNullOrEmpty(result.BackupPath))
+                Console.WriteLine("Бэкап: " + result.BackupPath);
+            if (!string.IsNullOrEmpty(result.OpId))
+                Console.WriteLine("Операция: " + result.OpId);
+            if (dryRun || !yes)
+                Console.WriteLine("Записей нет: добавьте --yes, чтобы выполнить прогон.");
+        }
+
+        return exitCode;
+    }
+
+    /// <summary>Headless check of the preset CLI: list, check, run plan and run --yes.</summary>
+    static string PresetCliSelfTest()
+    {
+        using TestWorld root = TestWorld.Create("preset-cli", seed: null);
+        string presets = Path.Combine(root.Root, "Presets");
+        string folder = Path.Combine(presets, "p");
+        string world = Path.Combine(root.Root, "world");
+        string data = Path.Combine(root.Root, "data");
+        Directory.CreateDirectory(Path.Combine(folder, "scripts"));
+        Directory.CreateDirectory(world);
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"p\", \"name\": \"П\", \"runtime\": \"scripts\", "
+            + "\"layers\": [ { \"id\": \"l\", \"name\": \"Слой\", \"nodes\": [ { \"id\": \"n\", "
+            + "\"kind\": \"script\", \"script\": \"scripts/г.cubic\", \"generator\": \"г\" } ] } ] }");
+        File.WriteAllText(Path.Combine(folder, "scripts", "г.cubic"),
+            "@генератор(\"г\")\nфункция г(чанк):\n    чанк.поставить(\"stone\", 0, 0, 0)\n");
+
+        int Run(string[] args, out string output)
+        {
+            var writer = new StringWriter();
+            TextWriter originalOut = Console.Out;
+            TextWriter originalError = Console.Error;
+            int code;
+            try
+            {
+                Console.SetOut(writer);
+                Console.SetError(writer);
+                code = RunPreset(args);
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+                Console.SetError(originalError);
+            }
+
+            output = writer.ToString();
+            return code;
+        }
+
+        int code = Run(new[] { "list", "--root", presets, "--json" }, out string list);
+        if (code != 0 || !list.Contains("\"count\":1", StringComparison.Ordinal))
+            return "preset cli: list: " + list;
+
+        code = Run(new[] { "check", "--preset", folder }, out string check);
+        if (code != 0 || !check.Contains("Слоёв: 1", StringComparison.Ordinal))
+            return "preset cli: check: " + check;
+
+        string chunk = ChunkFiles.ChunkPath(world, 0, 0, 0);
+        code = Run(new[] { "run", "--preset", folder, "--world", world, "--from", "0,0,0", "--backup-root", data },
+            out string plan);
+        if (code != 0 || File.Exists(chunk))
+            return "preset cli: run без --yes записал чанк: " + plan;
+
+        code = Run(new[] { "run", "--preset", folder, "--world", world, "--from", "0,0,0",
+            "--backup-root", data, "--yes" }, out string run);
+        if (code != 0 || !File.Exists(chunk))
+            return "preset cli: run --yes не записал: " + run;
+
+        return "ok";
+    }
+
     static int ArgError(string message)
     {
         Console.Error.WriteLine(message);
@@ -2970,8 +3748,8 @@ internal static class Program
                 or "--offset-cx" or "--offset-cy" or "--offset-cz" or "--chunk-conflict" or "--chest-conflict"
                 or "--x" or "--y" or "--z" or "--text" or "--at" or "--name" or "--count" or "--slot"
                 or "--mode" or "--cut-mode" or "--seed" or "--spawn-x" or "--spawn-y" or "--spawn-z"
-                or "--scope" or "--key" or "--value"
-                or "--preset" or "--base-height" or "--amplitude" or "--frequency" or "--fade"
+                or "--scope" or "--key" or "--value" or "--scripts" or "--recipe"
+                or "--preset" or "--root" or "--default-light" or "--threads" or "--base-height" or "--amplitude" or "--frequency" or "--fade"
                 or "--flat-height" or "--water-level" or "--river-depth" or "--coal" or "--iron"
                 or "--gold" or "--waterfalls" or "--sun"))
             {

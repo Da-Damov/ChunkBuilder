@@ -10,7 +10,7 @@
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">
 
-    <Border Classes="modal" Padding="18" Margin="12">
+    <Border Classes="modal" Margin="12">
         <ContentControl Content="{Binding}" />
     </Border>
 

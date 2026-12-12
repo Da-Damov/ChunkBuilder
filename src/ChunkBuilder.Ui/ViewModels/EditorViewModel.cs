@@ -83,6 +83,11 @@ public sealed class EditorViewModel : ViewModelBase, IChunkRangeEditor
     public string ToYText { get => home.ToYText; set => home.ToYText = value; }
     public string ToZText { get => home.ToZText; set => home.ToZText = value; }
 
+    // «Мир» и «Редактор» работают только в координатах HUD (X, Z, Y).
+    public bool ChunkMode => false;
+    public string SecondAxisLabel => "Z";
+    public string ThirdAxisLabel => "Y";
+
     public string SelectedContainerTab
     {
         get => containerTab;

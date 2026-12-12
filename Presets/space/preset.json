@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "space",
+  "name": "Космос",
+  "description": "Звёздное небо и редкие блоки.",
+  "tags": ["декор"],
+  "runtime": "scripts",
+  "layers": [
+    {
+      "id": "space",
+      "name": "Космос",
+      "nodes": [
+        {
+          "id": "space",
+          "kind": "script",
+          "name": "Космос",
+          "script": "scripts/космос.cubic",
+          "generator": "космос"
+        }
+      ]
+    }
+  ]
+}

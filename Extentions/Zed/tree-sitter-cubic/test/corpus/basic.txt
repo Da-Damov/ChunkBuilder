@@ -1,0 +1,91 @@
+==================
+Generator
+==================
+
+@генератор("поверхность", слой="рельеф")
+функция поверхность(чанк):
+    параметр высота = 8
+    чанк.заполнить("stone", 0, высота)
+
+---
+
+(source_file
+  (decorator
+    (generator_keyword)
+    (arguments
+      (string)
+      (named_argument
+        (identifier)
+        (string))))
+  (function_declaration
+    (function_keyword)
+    (identifier)
+    (parameters
+      (identifier)))
+  (parameter_declaration
+    (parameter_keyword)
+    (identifier)
+    (number))
+  (member
+    (identifier)
+    (identifier)
+    (arguments
+      (string)
+      (number)
+      (identifier))))
+
+==================
+Recipe
+==================
+
+режим = ручной
+слои = ["рельеф", "пещеры"]
+пещеры = использовать "пещеры::пещеры" с { плотность: 0.6 }
+
+---
+
+(source_file
+  (mode_assignment
+    (mode_keyword)
+    (manual_keyword))
+  (layers_assignment
+    (layers_keyword)
+    (list
+      (string)
+      (string)))
+  (assignment
+    (identifier)
+    (use_expression
+      (use_keyword)
+      (string)
+      (with_keyword)
+      (dictionary
+        (dict_entry
+          (identifier)
+          (number))))))
+
+==================
+Multiline call
+==================
+
+параметр h = округлить(базовая
+    + шум2(1, 2) * 3)
+
+---
+
+(source_file
+  (parameter_declaration
+    (parameter_keyword)
+    (identifier)
+    (call
+      (identifier)
+      (arguments
+        (binary
+          (identifier)
+          (binary
+            (call
+              (identifier)
+              (arguments
+                (number)
+                (number)))
+            (number)))))))

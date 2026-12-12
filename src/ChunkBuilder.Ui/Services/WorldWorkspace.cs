@@ -13,6 +13,14 @@ public static class WorldWorkspace
     public static string CreateTemplateDraftRoot(string label)
         => CreateRoot("TemplateDrafts", label);
 
+    /// <summary>Приватная копия папки/файла скриптов на Android, где SAF не даёт локальный путь.</summary>
+    public static string CreateScriptsRoot(string label)
+        => CreateRoot("Scripts", label);
+
+    /// <summary>Промежуточный каталог импорта пресета/архива, когда SAF не даёт локальный путь.</summary>
+    public static string CreatePresetImportRoot(string label)
+        => CreateRoot("PresetImports", label);
+
     static string CreateRoot(string category, string label)
     {
         string safe = Path.GetFileName((label ?? string.Empty).Trim());

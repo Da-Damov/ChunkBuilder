@@ -45,6 +45,8 @@ public sealed class MainWindowViewModel : ViewModelBase
         WorldPage.WorldPathChangeRequested += SetWorldPath;
         GenerationPage = new GenerationViewModel(HomePage, this.services, Dialogs);
         GenerationPage.WorldPathChangeRequested += SetWorldPath;
+        GenerationPage.OperationCompleted += RefreshAfterOperation;
+        GenerationPage.OperationCompleted += () => ShowToast("Генерация завершена.");
         ImportPage = new ImportViewModel(HomePage);
         BackupPage = new BackupViewModel(backupCore);
         CreatePage = new WorldCreatorViewModel(createCore);
@@ -85,7 +87,8 @@ public sealed class MainWindowViewModel : ViewModelBase
         SettingsPage.ClearHistoryRequested += ConfirmClearHistoryAsync;
 
         AppServices appServices = this.services;
-        appServices.Settings.SettingsChanged += _ => SetOnUiThread(RefreshAfterOperation);
+        // SettingsChanged не должен перезагружать редактор генерации.
+        // Подписка удалена: обновление потоков и состояние происходит отдельно.
         appServices.RecentWorlds.RecentWorldsChanged += _ => SetOnUiThread(SettingsPage.RefreshRecents);
         appServices.UiPreferences.Changed += () => SetOnUiThread(NotifyLayoutChanged);
 
@@ -313,6 +316,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         WorldPage.RefreshContainers();
         EditorPage.RefreshContainers();
         CreatePage.Refresh();
+        GenerationPage.Refresh();
         OnPropertyChanged(nameof(AllowDragDrop));
     }
 

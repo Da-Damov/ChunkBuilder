@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Windows.Input;
 using Avalonia.Threading;
 using ChunkBuilder.Models;
+using ChunkBuilder.Scripting;
 using ChunkBuilder.Services;
 
 namespace ChunkBuilder.ViewModels;
@@ -19,6 +20,10 @@ public sealed class SettingsViewModel : ViewModelBase
     private string defaultChestConflict = "skip";
     private string language = "ru";
     private bool dragDropEnabled = true;
+    private int scriptWarningThreshold = 8192;
+    private string scriptBackupMode = "touched";
+    private int scriptDefaultLight = 1;
+    private int generationThreads;
     private decimal? sidebarIconSize = (decimal)UiPreferencesService.DefaultSidebarIconSize;
     private decimal? sidebarFontSize = (decimal)UiPreferencesService.DefaultSidebarFontSize;
     private decimal? sectionIconSize = (decimal)UiPreferencesService.DefaultSectionIconSize;
@@ -181,6 +186,73 @@ public sealed class SettingsViewModel : ViewModelBase
     public decimal UiSizeMinimum => (decimal)UiPreferencesService.MinSize;
     public decimal UiSizeMaximum => (decimal)UiPreferencesService.MaxSize;
 
+    // ---------------------------------------------------------------- генерация
+
+    /// <summary>Потоки генерации: «Все» (0) или фиксированное число 1..CPU (Android — до 4).</summary>
+    public IReadOnlyList<ThreadOption> GenerationThreadOptions { get; } = ThreadOption.GenerationOptions();
+
+    public ThreadOption? GenerationThreads
+    {
+        get => GenerationThreadOptions.FirstOrDefault(option => option.Value == generationThreads)
+               ?? GenerationThreadOptions[0];
+        set
+        {
+            if (value is null || generationThreads == value.Value)
+                return;
+            generationThreads = value.Value;
+            OnPropertyChanged();
+            Apply(s => s.GenerationThreads = value.Value);
+        }
+    }
+
+    // ---------------------------------------------------------------- скрипты
+
+    public IReadOnlyList<ScriptBackupOption> ScriptBackupOptions { get; } = new[]
+    {
+        new ScriptBackupOption("Затронутые файлы", ScriptBackupMode.Touched),
+        new ScriptBackupOption("Без бэкапа", ScriptBackupMode.None)
+    };
+
+    /// <summary>Порог предупреждения о количестве чанков у скриптовой генерации; 0 отключает.</summary>
+    public int ScriptWarningThreshold
+    {
+        get => scriptWarningThreshold;
+        set
+        {
+            int next = Math.Max(0, value);
+            if (SetProperty(ref scriptWarningThreshold, next))
+                Apply(s => s.ScriptChunkWarningThreshold = next);
+        }
+    }
+
+    /// <summary>Политика бэкапа по умолчанию для скриптовых прогонов.</summary>
+    public ScriptBackupOption? ScriptBackup
+    {
+        get => ScriptBackupOptions.FirstOrDefault(option =>
+            string.Equals(option.Mode == ScriptBackupMode.None ? "none" : "touched",
+                scriptBackupMode, StringComparison.Ordinal));
+        set
+        {
+            if (value is null)
+                return;
+            string stored = value.Mode == ScriptBackupMode.None ? "none" : "touched";
+            if (SetProperty(ref scriptBackupMode, stored))
+                Apply(s => s.ScriptBackupMode = stored);
+        }
+    }
+
+    /// <summary>Свет по умолчанию для блоков, которые ставит скрипт (0..15).</summary>
+    public int ScriptDefaultLight
+    {
+        get => scriptDefaultLight;
+        set
+        {
+            int next = Math.Clamp(value, 0, 15);
+            if (SetProperty(ref scriptDefaultLight, next))
+                Apply(s => s.ScriptDefaultLight = next);
+        }
+    }
+
     public decimal? SidebarIconSize
     {
         get => sidebarIconSize;
@@ -227,6 +299,14 @@ public sealed class SettingsViewModel : ViewModelBase
         defaultChestConflict = current.DefaultChestConflict;
         OnPropertyChanged(nameof(DefaultChestCollision));
         Language = current.Language;
+        scriptWarningThreshold = current.ScriptChunkWarningThreshold;
+        OnPropertyChanged(nameof(ScriptWarningThreshold));
+        scriptBackupMode = current.ScriptBackupMode;
+        OnPropertyChanged(nameof(ScriptBackup));
+        scriptDefaultLight = Math.Clamp(current.ScriptDefaultLight, 0, 15);
+        OnPropertyChanged(nameof(ScriptDefaultLight));
+        generationThreads = Math.Clamp(current.GenerationThreads, 0, GenerateOperation.MaxThreads);
+        OnPropertyChanged(nameof(GenerationThreads));
         sidebarIconSize = (decimal?)services.UiPreferences.SidebarIconSize;
         sidebarFontSize = (decimal?)services.UiPreferences.SidebarFontSize;
         sectionIconSize = (decimal?)services.UiPreferences.SectionIconSize;

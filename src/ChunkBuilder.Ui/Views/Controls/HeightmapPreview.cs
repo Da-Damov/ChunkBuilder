@@ -29,6 +29,7 @@ public sealed class HeightmapPreview : Control
     private static readonly Color SnowColor = Color.Parse("#EDF2F7");
     private static readonly Color UnknownColor = Color.Parse("#8A8F98");
     private static readonly IBrush HintBrush = new SolidColorBrush(Color.Parse("#8A8F98"));
+    private static readonly Dictionary<ushort, Color> BlockColors = new();
 
     private const double DefaultYaw = Math.PI / 4;
     private const double DefaultPitch = Math.PI / 6;
@@ -126,9 +127,10 @@ public sealed class HeightmapPreview : Control
 
         Point point = e.GetPosition(this);
         yaw = dragYaw + (point.X - origin.X) * 0.01;
+        // Всегда смотрим сверху: отрицательный наклон показывал изнанку рельефа и давал артефакты.
         pitch = Math.Clamp(
             dragPitch - (point.Y - origin.Y) * 0.01,
-            -Math.PI / 2 + 0.05,
+            0.05,
             Math.PI / 2 - 0.05);
         InvalidateCache();
         InvalidateVisual();
@@ -277,14 +279,15 @@ public sealed class HeightmapPreview : Control
         double Depth,
         Point[] Top,
         double Extrude,
-        Color TopColor);
+        Color TopColor,
+        int Order);
 
     private static WriteableBitmap? Build3DBitmap(Rect bounds, Heightmap map,
         double yaw, double pitch, double zoom)
     {
         int pixelWidth = (int)Math.Ceiling(bounds.Width);
         int pixelHeight = (int)Math.Ceiling(bounds.Height);
-        if (pixelWidth <= 0 || pixelHeight <= 0)
+        if (pixelWidth <= 0 || pixelHeight <= 0 || map.Width <= 0 || map.Depth <= 0)
             return null;
 
         int width = map.Width;
@@ -299,8 +302,7 @@ public sealed class HeightmapPreview : Control
         double sinPitch = Math.Sin(pitch);
         double half = stride / 2.0;
 
-        // Камера: поворот вокруг Y, затем наклон. Координаты условные (блоки мира),
-        // масштаб подбирается по габаритам сцены после проекции.
+        // Камера: поворот вокруг Y, затем наклон. Координаты условные (блоки мира).
         (double X, double Y, double Depth) Project(double x, double z, double y)
         {
             double rx = x * cosYaw - z * sinYaw;
@@ -309,9 +311,7 @@ public sealed class HeightmapPreview : Control
         }
 
         var cells = new List<Cell>(xs * zs);
-        double minX = double.MaxValue, maxX = double.MinValue;
-        double minY = double.MaxValue, maxY = double.MinValue;
-
+        int order = 0;
         for (int xi = 0; xi < xs; xi++)
         {
             for (int zi = 0; zi < zs; zi++)
@@ -320,7 +320,7 @@ public sealed class HeightmapPreview : Control
                 int mapZ = Math.Min(depth - 1, zi * stride);
                 int index = map.Index(mapX, mapZ);
                 int surface = map.SurfaceY[index];
-                double extrude = Math.Clamp((surface - map.MinY) * 0.5 + 2, 2, 20);
+                double extrudeWorld = Math.Clamp((surface - map.MinY) * 0.6 + 3, 3, 24);
 
                 (double X, double Y, double Depth) center = Project(mapX, mapZ, surface);
                 var corners = new[]
@@ -330,37 +330,34 @@ public sealed class HeightmapPreview : Control
                     Project(mapX + half, mapZ + half, surface),
                     Project(mapX - half, mapZ + half, surface)
                 };
-                double bottomY = Project(mapX, mapZ, surface - extrude).Y;
+                double bottomY = Project(mapX, mapZ, surface - extrudeWorld).Y;
                 cells.Add(new Cell(center.Depth,
                     corners.Select(p => new Point(p.X, p.Y)).ToArray(),
                     bottomY - center.Y,
-                    SampleColor(map, surface, map.TopBlockId[index])));
-
-                foreach (var p in corners)
-                {
-                    minX = Math.Min(minX, p.X);
-                    maxX = Math.Max(maxX, p.X);
-                    minY = Math.Min(minY, p.Y);
-                    maxY = Math.Max(maxY, p.Y);
-                }
-
-                minY = Math.Min(minY, bottomY);
-                maxY = Math.Max(maxY, bottomY);
+                    SampleColor(map, surface, map.TopBlockId[index]),
+                    order++));
             }
         }
 
         if (cells.Count == 0)
             return null;
 
-        double spanX = Math.Max(1e-6, maxX - minX);
-        double spanY = Math.Max(1e-6, maxY - minY);
-        double scale = Math.Min(pixelWidth / (spanX + 4), pixelHeight / (spanY + 4)) * zoom;
-        double offsetX = (pixelWidth - spanX * scale) / 2 - minX * scale;
-        double offsetY = (pixelHeight - spanY * scale) / 2 - minY * scale;
+        // Масштаб зависит только от габаритов сцены, не от текущего поворота:
+        // при вращении картинка не растягивается и не «дышит».
+        double scene = Math.Max(Math.Max(width, depth), Math.Max(1, map.MaxY - map.MinY) + 24);
+        double scale = Math.Min(pixelWidth, pixelHeight) / (scene * 1.6) * Math.Clamp(zoom, MinZoom, MaxZoom);
+        (double X, double Y, double _) viewCenter = Project((width - 1) / 2.0, (depth - 1) / 2.0,
+            (map.MinY + map.MaxY) / 2.0);
+        double offsetX = pixelWidth / 2.0 - viewCenter.X * scale;
+        double offsetY = pixelHeight / 2.0 - viewCenter.Y * scale;
 
         var pixels = new byte[pixelWidth * pixelHeight * 4];
-        // Дальние колонки рисуются первыми, ближние перекрывают их.
-        cells.Sort((a, b) => a.Depth.CompareTo(b.Depth));
+        // Дальние колонки рисуются первыми, ближние перекрывают их; порядок стабилен.
+        cells.Sort((a, b) =>
+        {
+            int byDepth = a.Depth.CompareTo(b.Depth);
+            return byDepth != 0 ? byDepth : a.Order.CompareTo(b.Order);
+        });
 
         foreach (Cell cell in cells)
         {
@@ -370,19 +367,25 @@ public sealed class HeightmapPreview : Control
                 .Select(p => new Point(p.X * scale + offsetX, p.Y * scale + offsetY))
                 .ToArray();
             double extrude = Math.Max(1, cell.Extrude * scale);
-
             double centerY = top.Average(p => p.Y);
-            for (int i = 0; i < top.Length; i++)
-            {
-                Point a = top[i];
-                Point b = top[(i + 1) % top.Length];
-                if ((a.Y + b.Y) / 2 <= centerY)
-                    continue;
-                FillPolygon(pixels, pixelWidth, pixelHeight, sideColor,
-                    a, b, new Point(b.X, b.Y + extrude), new Point(a.X, a.Y + extrude));
-            }
 
-            FillPolygon(pixels, pixelWidth, pixelHeight, topColor, top);
+            // Дальние боковые грани уходят под верхнюю грань, ближние рисуются поверх неё.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (pass == 1)
+                    FillPolygon(pixels, pixelWidth, pixelHeight, topColor, top);
+
+                for (int i = 0; i < top.Length; i++)
+                {
+                    Point a = top[i];
+                    Point b = top[(i + 1) % top.Length];
+                    bool near = (a.Y + b.Y) / 2 >= centerY - 1e-6;
+                    if ((pass == 0 && near) || (pass == 1 && !near))
+                        continue;
+                    FillPolygon(pixels, pixelWidth, pixelHeight, sideColor,
+                        a, b, new Point(b.X, b.Y + extrude), new Point(a.X, a.Y + extrude));
+                }
+            }
         }
 
         var bitmap = new WriteableBitmap(new PixelSize(pixelWidth, pixelHeight),
@@ -435,8 +438,8 @@ public sealed class HeightmapPreview : Control
             if (xMin > xMax)
                 continue;
 
-            int x0 = Math.Max(0, (int)Math.Round(xMin));
-            int x1 = Math.Min(width - 1, (int)Math.Round(xMax));
+            int x0 = Math.Max(0, (int)Math.Floor(xMin));
+            int x1 = Math.Min(width - 1, (int)Math.Ceiling(xMax));
             for (int x = x0; x <= x1; x++)
                 BlendPixel(pixels, (y * width + x) * 4, color);
         }
@@ -473,20 +476,65 @@ public sealed class HeightmapPreview : Control
             : 0.5;
         Color shaded = Shade(top, 0.55 + 0.45 * Math.Clamp(norm, 0, 1));
 
-        if (surface >= map.WaterLevel)
+        if (!map.WaterLevelTint || surface >= map.WaterLevel)
             return shaded;
 
         double depth = Math.Min(1.0, (map.WaterLevel - surface) / 6.0);
         return Blend(shaded, WaterColor, 0.35 + 0.55 * depth);
     }
 
-    private static Color TopColor(ushort id) => id switch
+    private static Color TopColor(ushort id) => BlockColor(id);
+
+    /// <summary>
+    /// Цвет блока для превью и легенды: известные блоки получают осмысленный цвет,
+    /// остальные — стабильный оттенок по id (детерминированно между запусками).
+    /// </summary>
+    public static Color BlockColor(ushort id)
     {
-        WorldGenerator.Grass => GrassColor,
-        WorldGenerator.Sand => SandColor,
-        WorldGenerator.Snow => SnowColor,
-        _ => UnknownColor
-    };
+        switch (id)
+        {
+            case WorldGenerator.Grass:
+                return GrassColor;
+            case WorldGenerator.Sand:
+                return SandColor;
+            case WorldGenerator.Snow:
+                return SnowColor;
+            case WorldGenerator.Water:
+                return WaterColor;
+            case 1: // воздух
+                return UnknownColor;
+        }
+
+        lock (BlockColors)
+        {
+            if (BlockColors.TryGetValue(id, out Color cached))
+                return cached;
+            Color color = FromHsl((id * 137.508) % 360, 0.42 + id % 4 * 0.05, 0.38 + id % 6 * 0.04);
+            BlockColors[id] = color;
+            return color;
+        }
+    }
+
+    static Color FromHsl(double hue, double saturation, double lightness)
+    {
+        double c = (1 - Math.Abs(2 * lightness - 1)) * saturation;
+        double h = hue / 60.0;
+        double x = c * (1 - Math.Abs(h % 2 - 1));
+        (double r, double g, double b) = h switch
+        {
+            < 1 => (c, x, 0.0),
+            < 2 => (x, c, 0.0),
+            < 3 => (0.0, c, x),
+            < 4 => (0.0, x, c),
+            < 5 => (x, 0.0, c),
+            _ => (c, 0.0, x)
+        };
+        double m = lightness - c / 2;
+        return Color.FromRgb(
+            (byte)Math.Clamp((r + m) * 255, 0, 255),
+            (byte)Math.Clamp((g + m) * 255, 0, 255),
+            (byte)Math.Clamp((b + m) * 255, 0, 255));
+    }
 
     private static Color Shade(Color color, double factor) => Color.FromArgb(
         color.A,
