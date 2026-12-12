@@ -63,7 +63,18 @@ public sealed class ChunkRangeState : ViewModelBase
     public bool ChunkMode
     {
         get => chunkMode;
-        set => SetProperty(ref chunkMode, value);
+        set
+        {
+            if (SetProperty(ref chunkMode, value))
+                OnPropertyChanged(nameof(CoordinateMode));
+        }
+    }
+
+    /// <summary>Обратное к <see cref="ChunkMode"/>: тумблер «Чанки ↔ Координаты».</summary>
+    public bool CoordinateMode
+    {
+        get => !chunkMode;
+        set => ChunkMode = !value;
     }
 
     /// <summary>Пустое поле «До» означает один чанк (не ограничивать диапазон).</summary>

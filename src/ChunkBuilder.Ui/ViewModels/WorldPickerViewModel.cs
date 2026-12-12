@@ -133,6 +133,11 @@ public sealed class WorldPickerViewModel : ViewModelBase, IChunkRangeEditor
     public string ToYText { get => home.ToYText; set => home.ToYText = value; }
     public string ToZText { get => home.ToZText; set => home.ToZText = value; }
 
+    // Экран «Миры» работает только в координатах HUD (X, Z, Y).
+    public bool ChunkMode => false;
+    public string SecondAxisLabel => "Z";
+    public string ThirdAxisLabel => "Y";
+
     public BlockEntry SelectedBlock { get => home.SelectedBlock; set => home.SelectedBlock = value; }
     public decimal DataValue { get => home.DataValue; set => home.DataValue = value; }
     public AirLight SelectedLight { get => home.SelectedLight; set => home.SelectedLight = value; }

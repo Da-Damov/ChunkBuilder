@@ -61,6 +61,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         BuildPlanCommand = new AsyncRelayCommand(BuildPlanAsync, () => CanBuildPlan);
         ExactPlanCommand = new AsyncRelayCommand(ExactPlanAsync, () => CanBuildPlan);
         RunCommand = new AsyncRelayCommand(RunAsync, () => CanRun);
+        SavePresetCommand = new AsyncRelayCommand(SavePresetAsync, () => Editor.HasManifest && Editor.IsEditable);
         CancelCommand = new RelayCommand(() => runCts?.Cancel(), () => IsBusy);
         SelectNewWorldModeCommand = new RelayCommand<WorldMode?>(mode =>
         {
@@ -88,6 +89,9 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
             if (args.PropertyName is nameof(Editor.OverwriteExisting) or nameof(Editor.Name)
                 or nameof(Editor.HasManifest) or nameof(Editor.CurrentEntry))
                 NotifyRunBlock();
+            if (args.PropertyName is nameof(Editor.HasManifest) or nameof(Editor.IsEditable)
+                or nameof(Editor.IsDraft) or nameof(Editor.CurrentEntry))
+                NotifyRunState();
         };
         Editor.DraftSaved += _ => PresetPicker.RefreshDrafts();
         Editor.PresetListChanged += folder =>
@@ -160,6 +164,10 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         set => ChunkRange.ToZText = value;
     }
 
+    bool IChunkRangeEditor.ChunkMode => ChunkRange.ChunkMode;
+    string IChunkRangeEditor.SecondAxisLabel => ChunkRange.SecondAxisLabel;
+    string IChunkRangeEditor.ThirdAxisLabel => ChunkRange.ThirdAxisLabel;
+
     /// <summary>Пользователь закончил операцию: оболочка обновляет контейнеры и списки.</summary>
     public event Action? OperationCompleted;
 
@@ -196,6 +204,9 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         OnPropertyChanged(nameof(RunTotalChunks));
         OnPropertyChanged(nameof(RunTotalChunksText));
         OnPropertyChanged(nameof(ChunkCountText));
+        OnPropertyChanged(nameof(HasValidRange));
+        OnPropertyChanged(nameof(RangeStatusText));
+        OnPropertyChanged(nameof(RangeModeHint));
         ScheduleRunCounts();
         NotifyRunState();
     }
@@ -229,7 +240,20 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         : WorldPaths.WorldName(home.WorldPath);
 
     public bool HasWorld => home.HasWorld;
-    public string ChunkCountText => "чанков: " + CurrentSpan.Count.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Подпись «Всего чанков» под полями диапазона (только при валидном вводе).</summary>
+    public string ChunkCountText => "Всего чанков: "
+        + (HasValidRange ? CurrentSpan.Count : 0).ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Подсказка о порядке полей в текущем режиме диапазона.</summary>
+    public string RangeModeHint => ChunkRange.ChunkMode
+        ? "Порядок полей: X, Y, Z — как в имени файла чанка."
+        : "Порядок полей: X, Z, Y — как координаты в игре.";
+
+    /// <summary>Пояснение под полями диапазона, если ввод невалиден.</summary>
+    public string RangeStatusText => HasValidRange
+        ? ""
+        : "Проверьте диапазон: в полях есть неверные значения.";
 
     /// <summary>
     /// Диапазон задаётся только полями «Генерации» (ChunkRangeState), а не «Мирами»:
@@ -409,6 +433,11 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         set => OverwriteExisting = !value;
     }
 
+    /// <summary>Пояснение под тумблером «Перезаписывать ↔ Пропускать».</summary>
+    public string OverwriteModeHint => OverwriteExisting
+        ? "Существующие чанки диапазона будут перезаписаны."
+        : "Существующие чанки диапазона будут пропущены.";
+
     // Диапазон чанков теперь полностью управляем через ChunkRangeViewModel и ChunkRangeState,
     // независимо от HomeViewModel 'Миров'. Текст полей сохраняется между сменой разделов.
 
@@ -465,6 +494,26 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         ScheduleRunCounts();
     }
 
+    /// <summary>
+    /// «Сохранить пресет»: черновик переносится в пользовательский каталог (папка черновика
+    /// удаляется), пользовательский пресет сохраняется, встроенный — копируется.
+    /// </summary>
+    public async Task SavePresetAsync()
+    {
+        if (!Editor.HasManifest)
+            return;
+        if (Editor.IsDraft)
+            await Editor.SaveDraftAsAsync();
+        else if (Editor.IsBuiltIn)
+            await Editor.DuplicateToUserAsync();
+        else
+            await Editor.SaveAsync();
+
+        NotifyRunBlock();
+        ScheduleRunCounts();
+        NotifyRunState();
+    }
+
     void NotifyRunBlock()
     {
         OnPropertyChanged(nameof(RunPresetText));
@@ -475,6 +524,7 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         OnPropertyChanged(nameof(SelectedThreadOption));
         OnPropertyChanged(nameof(OverwriteExisting));
         OnPropertyChanged(nameof(SkipExisting));
+        OnPropertyChanged(nameof(OverwriteModeHint));
         OnPropertyChanged(nameof(ResolvedNewWorldPath));
         OnPropertyChanged(nameof(NewWorldPathHint));
     }
@@ -1222,11 +1272,13 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         ((AsyncRelayCommand)BuildPlanCommand).NotifyCanExecuteChanged();
         ((AsyncRelayCommand)ExactPlanCommand).NotifyCanExecuteChanged();
         ((AsyncRelayCommand)RunCommand).NotifyCanExecuteChanged();
+        ((AsyncRelayCommand)SavePresetCommand).NotifyCanExecuteChanged();
         ((RelayCommand)CancelCommand).NotifyCanExecuteChanged();
     }
 
     public AsyncRelayCommand BuildPlanCommand { get; }
     public AsyncRelayCommand ExactPlanCommand { get; }
     public AsyncRelayCommand RunCommand { get; }
+    public AsyncRelayCommand SavePresetCommand { get; }
     public ICommand CancelCommand { get; }
 }

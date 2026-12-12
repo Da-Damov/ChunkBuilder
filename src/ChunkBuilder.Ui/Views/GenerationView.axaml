@@ -137,8 +137,7 @@
                         <Border Classes="preset-dropdown">
                             <ComboBox ItemsSource="{Binding PresetPicker.PresetOptions}"
                                       SelectedItem="{Binding PresetPicker.SelectedPresetOption}"
-                                      IsEditable="True"
-                                      PlaceholderText="Выберите пресет..."
+                                      PlaceholderText="Выберите пресет…"
                                       VerticalContentAlignment="Center"
                                       HorizontalContentAlignment="Stretch"
                                       IsEnabled="{Binding PresetPicker.CanEditPreset}">
@@ -154,15 +153,44 @@
                                 </ComboBox.SelectionBoxItemTemplate>
                             </ComboBox>
                         </Border>
-                        <Button Grid.Column="1" Content="…"
-                                Command="{Binding PresetPicker.OpenMenuCommand}"
-                                IsEnabled="{Binding PresetPicker.CanOpenMenu}" />
+                        <Button Grid.Column="1" Content="…" VerticalAlignment="Stretch"
+                                IsEnabled="{Binding PresetPicker.CanOpenMenu}">
+                            <Button.Flyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                    <MenuItem Header="Импорт папки…"
+                                              Command="{Binding PresetPicker.ImportFolderCommand}" />
+                                    <MenuItem Header="Импорт архива .zip…"
+                                              Command="{Binding PresetPicker.ImportArchiveCommand}" />
+                                    <MenuItem Header="Экспорт в .zip…"
+                                              Command="{Binding PresetPicker.ExportArchiveCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="Дублировать"
+                                              Command="{Binding PresetPicker.DuplicateCommand}" />
+                                    <MenuItem Header="Удалить"
+                                              Command="{Binding PresetPicker.DeleteCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="Открыть папку"
+                                              Command="{Binding PresetPicker.OpenFolderCommand}"
+                                              IsVisible="{Binding !PresetPicker.IsAndroid}" />
+                                    <MenuItem Header="Обновить список"
+                                              Command="{Binding PresetPicker.RefreshCommand}" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
                     </Grid>
-                    <Button Content="|Сохранить Пресет|"
-                            Command="{Binding PresetPicker.SavePresetCommand}"
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               IsVisible="{Binding PresetPicker.HasSelectedPresetName}"
+                               Text="{Binding PresetPicker.SelectedPresetText}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap"
+                               IsVisible="{Binding PresetPicker.HasOperationStatus}"
+                               Text="{Binding PresetPicker.OperationStatus}" />
+                    <Button Content="Сохранить пресет"
+                            Command="{Binding SavePresetCommand}"
                             IsEnabled="{Binding PresetPicker.CanEditPreset}" />
 
                     <!-- Подменю группы выбранного пункта: «Черновики» или готовые пресеты (runtime-группы). -->
+                    <TextBlock Classes="field-label" Text="Пресеты в группе:"
+                               IsVisible="{Binding PresetPicker.HasSelectedSubItems}" />
                     <ItemsControl ItemsSource="{Binding PresetPicker.SelectedSubItems}"
                                   IsVisible="{Binding PresetPicker.HasSelectedSubItems}">
                         <ItemsControl.ItemsPanel>
@@ -184,10 +212,20 @@
             <!-- 3) Диапазон чанков -->
             <Border Classes="card">
                 <StackPanel Spacing="{DynamicResource SpaceMd}">
-                    <!-- Тумблер: Координаты / Чанки -->
-                    <ToggleButton Content="Координаты" IsChecked="{Binding ChunkRange.ChunkMode, Mode=TwoWay}"
-                                  Classes="chunk-range-toggle"/>
+                    <!-- Тумблер: Чанки / Координаты; подписи полей зависят от режима. -->
+                    <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpaceMd}"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="Чанки" Classes="field-label" VerticalAlignment="Center" />
+                        <CheckBox IsChecked="{Binding ChunkRange.CoordinateMode, Mode=TwoWay}"
+                                  VerticalAlignment="Center" />
+                        <TextBlock Text="Координаты" Classes="field-label" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding RangeModeHint}" />
                     <controls:ChunkRangePicker DataContext="{Binding ChunkRange}" />
+                    <TextBlock Classes="sub" FontWeight="SemiBold" IsVisible="{Binding HasValidRange}"
+                               Text="{Binding ChunkCountText}" />
+                    <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding RangeStatusText}"
+                               IsVisible="{Binding !HasValidRange}" />
                 </StackPanel>
             </Border>
 
@@ -226,15 +264,14 @@
                     <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding RunExistingChunksText}" />
 
                     <StackPanel Spacing="{DynamicResource SpaceSm}">
-                        <TextBlock Classes="field-label" Text="Перезаписывать / Пропускать" />
-                        <Border Classes="segwrap">
-                            <UniformGrid Rows="1">
-                                <ToggleButton Classes="seg" Content="Перезаписывать"
-                                              IsChecked="{Binding OverwriteExisting, Mode=TwoWay}" />
-                                <ToggleButton Classes="seg" Content="Пропускать"
-                                              IsChecked="{Binding SkipExisting, Mode=TwoWay}" />
-                            </UniformGrid>
-                        </Border>
+                        <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpaceMd}"
+                                    VerticalAlignment="Center">
+                            <TextBlock Classes="field-label" Text="Перезаписывать" VerticalAlignment="Center" />
+                            <CheckBox IsChecked="{Binding OverwriteExisting, Mode=TwoWay}"
+                                      VerticalAlignment="Center" />
+                            <TextBlock Classes="field-label" Text="Пропускать" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Classes="sub" TextWrapping="Wrap" Text="{Binding OverwriteModeHint}" />
                     </StackPanel>
 
                     <TextBlock Classes="sub" Text="Потоков задействовано:" />

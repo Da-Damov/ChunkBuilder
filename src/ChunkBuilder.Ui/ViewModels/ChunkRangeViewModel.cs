@@ -26,7 +26,16 @@ public sealed class ChunkRangeViewModel : ViewModelBase, IChunkRangeEditor
         // Поля диапазона правятся через ChunkRangePicker (потеря фокуса/Enter) и через
         // прямые присваивания в тестах: уведомления state поднимаются здесь, чтобы
         // GenerationViewModel пересчитала план, запуск и превью.
-        state.PropertyChanged += (_, args) => OnPropertyChanged(args.PropertyName);
+        state.PropertyChanged += (_, args) =>
+        {
+            OnPropertyChanged(args.PropertyName);
+            if (args.PropertyName == nameof(ChunkRangeState.ChunkMode))
+            {
+                OnPropertyChanged(nameof(CoordinateMode));
+                OnPropertyChanged(nameof(SecondAxisLabel));
+                OnPropertyChanged(nameof(ThirdAxisLabel));
+            }
+        };
     }
 
     public string FromXText
@@ -70,6 +79,19 @@ public sealed class ChunkRangeViewModel : ViewModelBase, IChunkRangeEditor
         get => state.ChunkMode;
         set => state.ChunkMode = value;
     }
+
+    /// <summary>Тумблер «Чанки ↔ Координаты»: включено — ввод в координатах.</summary>
+    public bool CoordinateMode
+    {
+        get => state.CoordinateMode;
+        set => state.CoordinateMode = value;
+    }
+
+    /// <summary>Подпись второго поля: в «Чанках» — Y, в «Координатах» — Z.</summary>
+    public string SecondAxisLabel => state.ChunkMode ? "Y" : "Z";
+
+    /// <summary>Подпись третьего поля: в «Чанках» — Z, в «Координатах» — Y.</summary>
+    public string ThirdAxisLabel => state.ChunkMode ? "Z" : "Y";
 
     /// <summary>Диапазон из введённых полей; false — в полях есть невалидный текст.</summary>
     public bool TryGetSpan(out ChunkSpan span) => state.TryGetSpan(out span);

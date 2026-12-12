@@ -11,11 +11,11 @@
                 <TextBox Name="FromXBox" Classes="mono" Text="{Binding FromXText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Spacing="{DynamicResource SpaceSm}">
-                <TextBlock Classes="field-label" Text="Z" />
+                <TextBlock Classes="field-label" Text="{Binding SecondAxisLabel}" />
                 <TextBox Name="FromYBox" Classes="mono" Text="{Binding FromYText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="{DynamicResource SpaceSm}">
-                <TextBlock Classes="field-label" Text="Y" />
+                <TextBlock Classes="field-label" Text="{Binding ThirdAxisLabel}" />
                 <TextBox Name="FromZBox" Classes="mono" Text="{Binding FromZText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="0" Spacing="{DynamicResource SpaceSm}" >
@@ -23,11 +23,11 @@
                 <TextBox Name="ToXBox" Classes="mono" PlaceholderText="—" Text="{Binding ToXText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="1" Spacing="{DynamicResource SpaceSm}" >
-                <TextBlock Classes="field-label" Text="Z" />
+                <TextBlock Classes="field-label" Text="{Binding SecondAxisLabel}" />
                 <TextBox Name="ToYBox" Classes="mono" PlaceholderText="—" Text="{Binding ToYText, Mode=TwoWay}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Grid.Column="2" Spacing="{DynamicResource SpaceSm}" >
-                <TextBlock Classes="field-label" Text="Y" />
+                <TextBlock Classes="field-label" Text="{Binding ThirdAxisLabel}" />
                 <TextBox Name="ToZBox" Classes="mono" PlaceholderText="—" Text="{Binding ToZText, Mode=TwoWay}" />
             </StackPanel>
         </Grid>

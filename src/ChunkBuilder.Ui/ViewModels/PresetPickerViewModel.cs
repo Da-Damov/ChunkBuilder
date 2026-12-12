@@ -37,7 +37,9 @@ public sealed class PresetPickerViewModel : ViewModelBase
             OnPropertyChanged(nameof(SelectedSubItems));
             OnPropertyChanged(nameof(HasSelectedSubItems));
             // «Свой» открывает существующий пустой черновик или создаёт один.
-            SelectedEntry = value.Kind == PresetPickerKind.Own ? EnsureOwnDraftEntry() : value.Entry;
+            PresetEntry? entry = value.Kind == PresetPickerKind.Own ? EnsureOwnDraftEntry() : value.Entry;
+            SelectedPresetName = entry?.NameOrFolder ?? "";
+            SelectedEntry = entry;
         }
     }
 
