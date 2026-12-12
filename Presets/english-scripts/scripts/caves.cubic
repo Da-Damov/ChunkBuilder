@@ -1,0 +1,16 @@
+# Caves: stone layer with cavities created by noise.
+@generator("caves", layer="caves")
+function caves(Chunk):
+    parameter density = 0.55
+    parameter scale = 0.12
+    parameter stoneHeight = 20
+
+    Chunk.fill("stone", 0, stoneHeight)
+    for x in 0..31:
+        for y in 0..stoneHeight:
+            for z in 0..31:
+                parameter n = noise3((Chunk.x * 32 + x) * scale,
+                    y * scale,
+                    (Chunk.z * 32 + z) * scale)
+                if n > density:
+                    Chunk.set("air", x, y, z)

@@ -1,0 +1,30 @@
+# Hills: terrain with noise-based height, grass and water.
+@generator("hills", layer="hill")
+function hills(Chunk):
+    parameter baseHeight = 12
+    parameter amplitude = 6
+    parameter frequency = 0.08
+    parameter coal = 24
+    parameter iron = 12
+    parameter gold = 4
+
+    Chunk.fill("stone", 0, baseHeight)
+    for x in 0..31:
+        for z in 0..31:
+            parameter gx = Chunk.x * 32 + x
+            parameter gz = Chunk.z * 32 + z
+            parameter h = round(baseHeight + noise2(gx * frequency, gz * frequency) * amplitude)
+            parameter top = max(0, h - 1)
+            Chunk.fill("stone", 0, top)
+            if h < 10:
+                Chunk.set("water", x, h, z)
+            else:
+                Chunk.set("grass", x, h, z)
+                if h > 14:
+                    Chunk.set("snow", x, h + 1, z)
+    for i in 0..coal:
+        Chunk.set("coal ore", Chunk.random(0, 31), Chunk.random(0, 19), Chunk.random(0, 31))
+    for i in 0..iron:
+        Chunk.set("iron ore", Chunk.random(0, 31), Chunk.random(0, 19), Chunk.random(0, 31))
+    for i in 0..gold:
+        Chunk.set("gold ore", Chunk.random(0, 31), Chunk.random(0, 19), Chunk.random(0, 31))
