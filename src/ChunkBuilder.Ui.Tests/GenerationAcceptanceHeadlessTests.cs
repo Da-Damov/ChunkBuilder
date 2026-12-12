@@ -69,6 +69,30 @@ public class GenerationAcceptanceHeadlessTests
     }
 
     [AvaloniaFact]
+    public void ScriptNode_PlacementBindings_DoNotMutateModel()
+    {
+        using var f = new PresetGenerationFixture();
+        string folder = f.WriteScriptPreset("surface", "Поверхность");
+        f.Select(folder);
+
+        PresetNodeItem node = f.Generation.Editor.Layers[0].Nodes[0];
+        Assert.True(node.IsScript);
+
+        // Скрытые секции построек всё равно вычисляют привязки: геттеры не должны
+        // создавать placement у script-узла (иначе preset-field-invalid).
+        _ = node.IsRandomPlacement;
+        _ = node.IsFixedPlacement;
+        _ = node.PlacementSummary;
+        _ = node.ChancePercent;
+        _ = node.OffsetX;
+        _ = node.OffsetY;
+        _ = node.OffsetZ;
+
+        Assert.Null(node.Model.Placement);
+        Assert.False(f.Generation.Editor.HasErrors);
+    }
+
+    [AvaloniaFact]
     public void Range_TextAndChunkMode_SurviveSectionSwitch()
     {
         using var f = new PresetGenerationFixture();
@@ -107,7 +131,7 @@ public class GenerationAcceptanceHeadlessTests
 
         string[] expected =
         {
-            "Свой", "Черновики", "Рельеф", "Поля", "Красивый мир", "Скрипты", "…"
+            "Свой", "Черновики", "Рельеф", "Поля", "Красивый мир", "Скрипты"
         };
         Assert.Equal(expected,
             f.Generation.PresetPicker.PresetOptions.Select(option => option.DisplayName).ToArray());

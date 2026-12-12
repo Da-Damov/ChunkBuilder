@@ -28,6 +28,9 @@ public sealed class PresetPickerItem : ViewModelBase
     // Действия при выборе (вызываются из PresetPickerViewModel)
     public Action? OnSelect { get; set; }
 
+    /// <summary>ComboBox без ItemTemplate не должен показывать имя типа.</summary>
+    public override string ToString() => DisplayName;
+
     // Для пунктов с подменю (Черновики, готовые пресеты)
     private ObservableCollection<PresetPickerSubItem>? subItems;
     public ObservableCollection<PresetPickerSubItem>? SubItems

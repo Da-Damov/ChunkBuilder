@@ -20,4 +20,7 @@ public sealed class PresetPickerSubItem : ViewModelBase
 
     /// <summary>Команда выбора подэлемента (вызывается из DataTemplate кнопки).</summary>
     public ICommand? SelectCommand { get; set; }
+
+    /// <summary>ComboBox без ItemTemplate не должен показывать имя типа.</summary>
+    public override string ToString() => DisplayName;
 }

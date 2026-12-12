@@ -8,7 +8,7 @@ namespace ChunkBuilder.ViewModels;
 
 /// <summary>
 /// Выпадающий список пресетов в разделе «Генерация»: «Свой», «Черновики», готовые пресеты
-/// (рельеф/поля/красивый мир, скрипты) и меню «…». UI не парсит форматы — все через сервисы.
+/// (рельеф/поля/красивый мир, скрипты) и отдельное меню «…». UI не парсит форматы — все через сервисы.
 /// </summary>
 public sealed class PresetPickerViewModel : ViewModelBase
 {
@@ -17,14 +17,15 @@ public sealed class PresetPickerViewModel : ViewModelBase
 
     PresetEntry? selectedEntry;
     string selectedPresetName = "";
+    string operationStatus = "";
     bool canEditPreset = true;
 
-    // ItemsSource для выпадающего списка: «Свой», «Черновики», группы готовых пресетов, «…».
+    // ItemsSource для выпадающего списка: «Свой», «Черновики» и группы готовых пресетов.
     public ObservableCollection<PresetPickerItem> PresetOptions { get; } = new();
 
     public PresetPickerItem? SelectedPresetOption
     {
-        get => PresetOptions.FirstOrDefault(option => option.IsSelected) ?? PresetOptions.FirstOrDefault();
+        get => PresetOptions.FirstOrDefault(option => option.IsSelected);
         set
         {
             if (value == null)
@@ -32,11 +33,9 @@ public sealed class PresetPickerViewModel : ViewModelBase
             foreach (PresetPickerItem option in PresetOptions)
                 option.IsSelected = false;
             value.IsSelected = true;
-            selectedPresetName = value.DisplayName;
             OnPropertyChanged(nameof(SelectedPresetOption));
             OnPropertyChanged(nameof(SelectedSubItems));
             OnPropertyChanged(nameof(HasSelectedSubItems));
-            OnPropertyChanged(nameof(SelectedPresetName));
             // «Свой» открывает существующий пустой черновик или создаёт один.
             SelectedEntry = value.Kind == PresetPickerKind.Own ? EnsureOwnDraftEntry() : value.Entry;
         }
@@ -55,10 +54,21 @@ public sealed class PresetPickerViewModel : ViewModelBase
         {
             if (value == selectedPresetName)
                 return;
-            selectedPresetName = value;
+            selectedPresetName = value ?? "";
             OnPropertyChanged();
+            OnPropertyChanged(nameof(SelectedPresetText));
+            OnPropertyChanged(nameof(HasSelectedPresetName));
         }
     }
+
+    /// <summary>Подпись выбранного пресета под выпадающим списком.</summary>
+    public string SelectedPresetText => SelectedEntry == null
+        ? ""
+        : "Выбран пресет: " + (string.IsNullOrWhiteSpace(selectedPresetName)
+            ? SelectedEntry.NameOrFolder
+            : selectedPresetName);
+
+    public bool HasSelectedPresetName => SelectedEntry != null && !string.IsNullOrWhiteSpace(SelectedPresetText);
 
     public bool CanEditPreset
     {
@@ -72,6 +82,22 @@ public sealed class PresetPickerViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Результат последнего действия меню «…» (импорт, экспорт, удаление).</summary>
+    public string OperationStatus
+    {
+        get => operationStatus;
+        private set
+        {
+            if (value == operationStatus)
+                return;
+            operationStatus = value ?? "";
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasOperationStatus));
+        }
+    }
+
+    public bool HasOperationStatus => OperationStatus.Length > 0;
+
     // Событие: выбор пресета изменился (для GenerationViewModel)
     public event Action<PresetEntry?>? SelectedEntryChanged;
 
@@ -81,43 +107,63 @@ public sealed class PresetPickerViewModel : ViewModelBase
     // Событие: запрос открытия папки (для GenerationViewModel)
     public event Action<string>? OpenFolderRequested;
 
-    // Команда сохранения пресета (вызывается из GenerationViewModel)
-    public ICommand SavePresetCommand { get; }
-
     // Свойство SelectedEntry для доступа из GenerationViewModel
     public PresetEntry? SelectedEntry
     {
         get => selectedEntry;
         set
         {
-            if (selectedEntry != value)
-            {
-                selectedEntry = value;
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(CanOpenMenu));
-                SelectedEntryChanged?.Invoke(value);
-                SelectionChanged?.Invoke(value);
-            }
+            if (ReferenceEquals(selectedEntry, value))
+                return;
+            selectedEntry = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SelectedPresetText));
+            OnPropertyChanged(nameof(HasSelectedPresetName));
+            OnPropertyChanged(nameof(CanExport));
+            OnPropertyChanged(nameof(CanDelete));
+            NotifyMenuCommands();
+            SelectedEntryChanged?.Invoke(value);
+            SelectionChanged?.Invoke(value);
         }
     }
 
-    /// <summary>Кнопка «…» у выбранного пресета: открыть папку в файловом менеджере (десктоп).</summary>
+    /// <summary>Кнопка «…»: меню импорта, экспорта, дублирования, удаления и обновления.</summary>
     public ICommand OpenMenuCommand { get; }
+    public ICommand ImportFolderCommand { get; }
+    public ICommand ImportArchiveCommand { get; }
+    public ICommand ExportArchiveCommand { get; }
+    public ICommand DuplicateCommand { get; }
+    public ICommand DeleteCommand { get; }
+    public ICommand OpenFolderCommand { get; }
+    public ICommand RefreshCommand { get; }
 
-    /// <summary>Доступна ли кнопка «…»: есть выбранный пресет и платформа позволяет открыть папку.</summary>
-    public bool CanOpenMenu => SelectedEntry is { } entry && !OperatingSystem.IsAndroid();
+    /// <summary>Меню «…» доступно всегда: импорт и обновление не требуют выбранного пресета.</summary>
+    public bool CanOpenMenu => true;
+
+    /// <summary>Открытие папки в файловом менеджере недоступно на Android (SAF).</summary>
+    public bool CanOpenFolder => SelectedEntry is not null && !OperatingSystem.IsAndroid();
+
+    public bool IsAndroid => OperatingSystem.IsAndroid();
+
+    public bool CanExport => SelectedEntry is not null;
+
+    /// <summary>Удалять можно пользовательские пресеты и черновики; встроенные — нет.</summary>
+    public bool CanDelete => SelectedEntry is not null
+        && (SelectedEntry.Source == PresetSource.User || IsDraftEntry(SelectedEntry));
 
     public PresetPickerViewModel(AppServices services, IDialogService dialogs)
     {
         this.services = services ?? throw new ArgumentNullException(nameof(services));
         this.dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
 
-        SavePresetCommand = new RelayCommand(SavePreset, () => CanEditPreset && services.PresetService != null);
-        OpenMenuCommand = new RelayCommand(() =>
-        {
-            if (SelectedEntry?.FolderPath is { Length: > 0 } folder)
-                OpenFolderRequested?.Invoke(folder);
-        }, () => CanOpenMenu);
+        OpenMenuCommand = new RelayCommand(() => { }, () => CanOpenMenu);
+        ImportFolderCommand = new AsyncRelayCommand(ImportFolderAsync);
+        ImportArchiveCommand = new AsyncRelayCommand(ImportArchiveAsync);
+        ExportArchiveCommand = new AsyncRelayCommand(ExportArchiveAsync, () => CanExport);
+        DuplicateCommand = new AsyncRelayCommand(DuplicateAsync, () => CanExport);
+        DeleteCommand = new AsyncRelayCommand(DeleteAsync, () => CanDelete);
+        OpenFolderCommand = new RelayCommand(OpenFolder, () => CanOpenFolder);
+        RefreshCommand = new RelayCommand(RefreshPresets);
 
         RefreshPresets();
         RefreshDrafts();
@@ -142,7 +188,6 @@ public sealed class PresetPickerViewModel : ViewModelBase
         PresetOptions.Add(new PresetPickerItem { DisplayName = "Поля", Kind = PresetPickerKind.Fields });
         PresetOptions.Add(new PresetPickerItem { DisplayName = "Красивый мир", Kind = PresetPickerKind.Beautiful });
         PresetOptions.Add(new PresetPickerItem { DisplayName = "Скрипты", Kind = PresetPickerKind.Scripts });
-        PresetOptions.Add(new PresetPickerItem { DisplayName = "…", Kind = PresetPickerKind.Menu });
 
         RefreshDrafts();
 
@@ -170,6 +215,7 @@ public sealed class PresetPickerViewModel : ViewModelBase
         }
 
         OnPropertyChanged(nameof(PresetOptions));
+        OnPropertyChanged(nameof(SelectedPresetOption));
         OnPropertyChanged(nameof(SelectedSubItems));
         OnPropertyChanged(nameof(HasSelectedSubItems));
     }
@@ -191,8 +237,8 @@ public sealed class PresetPickerViewModel : ViewModelBase
             });
         }
 
-        draftItem?.SubItems = new ObservableCollection<PresetPickerSubItem>(items);
-        OnPropertyChanged(nameof(PresetOptions));
+        if (draftItem != null)
+            draftItem.SubItems = new ObservableCollection<PresetPickerSubItem>(items);
         OnPropertyChanged(nameof(SelectedSubItems));
         OnPropertyChanged(nameof(HasSelectedSubItems));
     }
@@ -211,6 +257,7 @@ public sealed class PresetPickerViewModel : ViewModelBase
                 if (string.Equals(subItem.Entry.FolderPath, folderOrId, StringComparison.Ordinal)
                     || string.Equals(subItem.Entry.Id, folderOrId, StringComparison.Ordinal))
                 {
+                    SelectGroup(group.Kind);
                     SelectEntry(subItem.Entry);
                     return;
                 }
@@ -228,7 +275,18 @@ public sealed class PresetPickerViewModel : ViewModelBase
 
     void SelectDraft(PresetDraftInfo draft)
     {
-        SelectedEntry = LoadDraftEntry(draft);
+        SelectGroup(PresetPickerKind.Drafts);
+        SelectEntry(LoadDraftEntry(draft));
+    }
+
+    /// <summary>Отмечает пункт выпадающего списка без смены выбранного пресета.</summary>
+    void SelectGroup(PresetPickerKind kind)
+    {
+        foreach (PresetPickerItem option in PresetOptions)
+            option.IsSelected = option.Kind == kind;
+        OnPropertyChanged(nameof(SelectedPresetOption));
+        OnPropertyChanged(nameof(SelectedSubItems));
+        OnPropertyChanged(nameof(HasSelectedSubItems));
     }
 
     PresetEntry? LoadDraftEntry(PresetDraftInfo draft)
@@ -292,17 +350,163 @@ public sealed class PresetPickerViewModel : ViewModelBase
         {
             DisplayName = entry.NameOrFolder,
             Entry = entry,
-            OnSelect = () => SelectEntry(entry),
+            OnSelect = () => SelectGroupAndEntry(kind, entry),
             OnOpenFolder = () => OpenFolderRequested?.Invoke(entry.FolderPath),
-            SelectCommand = new RelayCommand(() => SelectEntry(entry))
+            SelectCommand = new RelayCommand(() => SelectGroupAndEntry(kind, entry))
         });
         group.SubItems = new ObservableCollection<PresetPickerSubItem>(items);
     }
 
-    void SavePreset()
+    void SelectGroupAndEntry(PresetPickerKind kind, PresetEntry entry)
     {
-        // Сохраняет текущий черновик в пользовательский пресет
-        // Вызывается из GenerationViewModel
-        SelectedEntryChanged?.Invoke(SelectedEntry);
+        SelectGroup(kind);
+        SelectEntry(entry);
+    }
+
+    // ---------------------------------------------------------------- меню «…»
+
+    bool IsDraftEntry(PresetEntry entry)
+        => PresetPaths.IsInside(services.PresetPaths.DraftDir, entry.FolderPath);
+
+    string DraftIdOf(PresetEntry entry)
+    {
+        string folder = Path.GetFileName(entry.FolderPath.TrimEnd(
+            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        return folder.Length > 0 ? folder : entry.Id;
+    }
+
+    async Task ImportFolderAsync()
+    {
+        string? folder = await dialogs.ImportPresetFolderAsync("Импорт пресета", CancellationToken.None);
+        if (string.IsNullOrWhiteSpace(folder))
+            return;
+        PresetImportResult result = await services.PresetWorkspace.ImportFolderAsync(folder,
+            id => dialogs.ConfirmPresetConflictAsync(id, CancellationToken.None));
+        ReportImport(result, "Импорт пресета");
+    }
+
+    async Task ImportArchiveAsync()
+    {
+        Stream? archive = await dialogs.PickPresetArchiveAsync(CancellationToken.None);
+        if (archive == null)
+            return;
+        try
+        {
+            PresetImportResult result = await services.PresetWorkspace.ImportArchiveAsync(archive,
+                id => dialogs.ConfirmPresetConflictAsync(id, CancellationToken.None));
+            ReportImport(result, "Импорт архива");
+        }
+        finally
+        {
+            await archive.DisposeAsync();
+        }
+    }
+
+    void ReportImport(PresetImportResult result, string what)
+    {
+        if (result.Entry is { } entry)
+        {
+            RefreshPresets();
+            SelectPreset(entry.FolderPath);
+            OperationStatus = what + ": " + entry.NameOrFolder;
+            return;
+        }
+
+        string error = result.Diagnostics
+            .FirstOrDefault(diagnostic => diagnostic.Severity == PresetSeverity.Error)?.Message
+            ?? "пресет не импортирован.";
+        OperationStatus = what + ": " + error;
+        RefreshPresets();
+    }
+
+    async Task ExportArchiveAsync()
+    {
+        if (SelectedEntry is not { } entry)
+            return;
+        Stream? archive = await dialogs.SavePresetArchiveStreamAsync(
+            entry.NameOrFolder + ".zip", CancellationToken.None);
+        if (archive == null)
+            return;
+        try
+        {
+            PresetExportResult result = services.PresetService.Export(entry, archive);
+            OperationStatus = result.Ok
+                ? "Экспорт: " + entry.NameOrFolder
+                  + " (файлов " + result.Files.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")"
+                : "Экспорт: " + (result.Diagnostics
+                    .FirstOrDefault(diagnostic => diagnostic.Severity == PresetSeverity.Error)?.Message
+                    ?? "ошибка экспорта.");
+        }
+        finally
+        {
+            await archive.DisposeAsync();
+        }
+    }
+
+    async Task DuplicateAsync()
+    {
+        if (SelectedEntry is not { } entry)
+            return;
+        string id = services.PresetService.FreeId(entry.Id);
+        PresetEntry? copy = services.PresetService.Duplicate(entry, id,
+            entry.NameOrFolder + " (копия)", out IReadOnlyList<PresetDiagnostic> diagnostics);
+        if (copy == null)
+        {
+            OperationStatus = "Копия: " + (diagnostics
+                .FirstOrDefault(diagnostic => diagnostic.Severity == PresetSeverity.Error)?.Message
+                ?? "не создана.");
+            return;
+        }
+
+        RefreshPresets();
+        SelectPreset(copy.FolderPath);
+        OperationStatus = "Копия: " + copy.NameOrFolder;
+    }
+
+    async Task DeleteAsync()
+    {
+        if (SelectedEntry is not { } entry)
+            return;
+        bool confirmed = await dialogs.ConfirmAsync(
+            "Удалить пресет",
+            "Удалить пресет «" + entry.NameOrFolder + "»?",
+            CancellationToken.None, "Удалить", danger: true);
+        if (!confirmed)
+            return;
+
+        if (IsDraftEntry(entry))
+        {
+            services.PresetService.DeleteDraft(DraftIdOf(entry));
+            OperationStatus = "Черновик удалён: " + entry.NameOrFolder;
+        }
+        else if (services.PresetService.Delete(entry, out string error))
+        {
+            OperationStatus = "Удалён пресет: " + entry.NameOrFolder;
+        }
+        else
+        {
+            OperationStatus = "Удаление: " + error;
+            return;
+        }
+
+        RefreshPresets();
+        SelectGroup(PresetPickerKind.Scripts);
+        SelectedEntry = null;
+        SelectedPresetName = "";
+    }
+
+    void OpenFolder()
+    {
+        if (SelectedEntry?.FolderPath is { Length: > 0 } folder)
+            OpenFolderRequested?.Invoke(folder);
+    }
+
+    void NotifyMenuCommands()
+    {
+        OnPropertyChanged(nameof(CanOpenFolder));
+        ((AsyncRelayCommand)ExportArchiveCommand).NotifyCanExecuteChanged();
+        ((AsyncRelayCommand)DuplicateCommand).NotifyCanExecuteChanged();
+        ((AsyncRelayCommand)DeleteCommand).NotifyCanExecuteChanged();
+        ((RelayCommand)OpenFolderCommand).NotifyCanExecuteChanged();
     }
 }
