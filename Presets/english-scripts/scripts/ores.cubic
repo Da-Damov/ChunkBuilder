@@ -1,0 +1,15 @@
+# Ores: stone layer with coal, iron and gold deposits.
+@generator("ores", layer="ores")
+function ores(Chunk):
+    parameter coal = 40
+    parameter iron = 20
+    parameter gold = 6
+    parameter height = 20
+
+    Chunk.fill("stone", 0, height)
+    for i in 0..coal:
+        Chunk.set("coal ore", Chunk.random(0, 31), Chunk.random(0, height), Chunk.random(0, 31))
+    for i in 0..iron:
+        Chunk.set("iron ore", Chunk.random(0, 31), Chunk.random(0, height), Chunk.random(0, 31))
+    for i in 0..gold:
+        Chunk.set("gold ore", Chunk.random(0, 31), Chunk.random(0, height), Chunk.random(0, 31))

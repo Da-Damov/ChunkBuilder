@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "id": "english-scripts",
+  "name": "English Scripts",
+  "description": "Custom generators with English syntax, hills, caves and ores.",
+  "tags": ["scripts", " english", "custom"],
+  "runtime": "scripts",
+  "seed": 12345,
+  "defaultLight": 1,
+  "layers": [
+    {
+      "id": "hill",
+      "name": "Hills",
+      "enabled": true,
+      "builds": [],
+      "disabledBuilds": [],
+      "nodes": [
+        {
+          "id": "hill-gen",
+          "kind": "script",
+          "name": "Hills",
+          "enabled": true,
+          "script": "scripts/hills.cubic",
+          "generator": "hills"
+        }
+      ]
+    },
+    {
+      "id": "caves",
+      "name": "Caves",
+      "enabled": true,
+      "builds": [],
+      "disabledBuilds": [],
+      "nodes": [
+        {
+          "id": "caves-gen",
+          "kind": "script",
+          "name": "Caves",
+          "enabled": true,
+          "script": "scripts/caves.cubic",
+          "generator": "caves"
+        }
+      ]
+    },
+    {
+      "id": "ores",
+      "name": "Ores",
+      "enabled": true,
+      "builds": [],
+      "disabledBuilds": [],
+      "nodes": [
+        {
+          "id": "ores-gen",
+          "kind": "script",
+          "name": "Ores",
+          "enabled": true,
+          "script": "scripts/ores.cubic",
+          "generator": "ores"
+        }
+      ]
+    }
+  ],
+  "run": { "overwrite": true, "backup": "touched" }
+}
