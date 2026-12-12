@@ -1,0 +1,16 @@
+# Bridges: brick beams across low valleys.
+@generator("мост", layer="мост")
+function мост(чанк):
+    parameter level = 4
+    parameter amplitude = 2
+
+    for x in 0..31:
+        for z in 0..31:
+            parameter gx = чанк.x * 32 + x
+            parameter gz = чанк.z * 32 + z
+            parameter h = round(level + noise2(gx * amplitude, gz * amplitude) * amplitude)
+            if h < level:
+                чанк.set("bricks", x, 0, z)
+                чанк.set("torch", x, 1, z)
+            else:
+                чанк.set("stone", x, h, z)

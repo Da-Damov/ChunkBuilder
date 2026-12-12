@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "id": "city",
+  "name": "Город",
+  "description": "Городские холмы, мосты и парк; .cubic на русском и английском синтаксисе.",
+  "tags": ["город", "рельеф", "инфраструктура"],
+  "runtime": "scripts",
+  "seed": 12345,
+  "defaultLight": 1,
+  "layers": [
+    {
+      "id": "gorod",
+      "name": "Город",
+      "enabled": true,
+      "builds": [],
+      "disabledBuilds": [],
+      "nodes": [
+        {
+          "id": "gorod",
+          "kind": "script",
+          "name": "Город",
+          "enabled": true,
+          "script": "scripts/город.cubic",
+          "generator": "город"
+        }
+      ]
+    },
+    {
+      "id": "most",
+      "name": "Мосты",
+      "enabled": true,
+      "builds": [],
+      "disabledBuilds": [],
+      "nodes": [
+        {
+          "id": "most",
+          "kind": "script",
+          "name": "Мосты",
+          "enabled": true,
+          "script": "scripts/мост.cubic",
+          "generator": "мост"
+        }
+      ]
+    },
+    {
+      "id": "park",
+      "name": "Парки",
+      "enabled": true,
+      "builds": [],
+      "disabledBuilds": [],
+      "nodes": [
+        {
+          "id": "park",
+          "kind": "script",
+          "name": "Парки",
+          "enabled": true,
+          "script": "scripts/парк.cubic",
+          "generator": "парк"
+        }
+      ]
+    }
+  ],
+  "run": { "overwrite": true, "backup": "touched" }
+}

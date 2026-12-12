@@ -60,6 +60,10 @@ public static partial class ScriptSelfTest
         if (drafts != "ok")
             return drafts;
 
+        string bilingual = CheckBuiltInBilingualPresets();
+        if (bilingual != "ok")
+            return bilingual;
+
         using TestWorld root = TestWorld.Create("cubic", seed: null);
 
         ScriptCompileResult empty = ScriptCompiler.Compile(new ScriptCompileOptions { ScriptRoot = root.Root });
