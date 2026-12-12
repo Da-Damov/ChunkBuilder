@@ -93,6 +93,50 @@ public class GenerationAcceptanceHeadlessTests
     }
 
     [AvaloniaFact]
+    public async Task LegacyScriptPlacement_IsRemovedOnOpenAndStaysGoneAfterSave()
+    {
+        using var f = new PresetGenerationFixture();
+        string folder = f.WriteScriptPreset("legacy", "Старый пресет", edit: manifest =>
+            manifest.Layers[0].Nodes[0].Placement = new BuildPlacement());
+        Assert.Contains("placement", File.ReadAllText(Path.Combine(folder, "preset.json")),
+            StringComparison.OrdinalIgnoreCase);
+
+        f.Select(folder);
+        PresetEditorViewModel editor = f.Generation.Editor;
+
+        // Нормализация снимает лишнее размещение до валидации: пресет открывается
+        // на редактирование, а не как повреждённый.
+        Assert.True(editor.IsEditable);
+        Assert.False(editor.HasErrors);
+        Assert.Null(editor.Layers[0].Nodes[0].Model.Placement);
+
+        await editor.SaveAsync();
+        Assert.DoesNotContain("placement", File.ReadAllText(Path.Combine(folder, "preset.json")),
+            StringComparison.OrdinalIgnoreCase);
+        Assert.True(editor.IsEditable);
+        Assert.False(editor.HasErrors);
+    }
+
+    [AvaloniaFact]
+    public async Task ImportCubic_AssignsScriptToItsNode()
+    {
+        using var f = new PresetGenerationFixture();
+        string folder = f.WriteScriptPreset("surface", "Поверхность");
+        f.Select(folder);
+
+        string extra = Path.Combine(f.Root, "extra.cubic");
+        File.WriteAllText(extra, PresetGenerationFixture.SimpleGenerator);
+        f.Dialogs.CubicFileResult = extra;
+
+        PresetNodeItem node = f.Generation.Editor.Layers[0].Nodes[0];
+        await f.Generation.Editor.ImportScriptIntoNodeAsync(node);
+
+        Assert.EndsWith("extra.cubic", node.SelectedScript ?? "", StringComparison.Ordinal);
+        Assert.Equal(node.SelectedScript, node.Model.Script);
+        Assert.DoesNotContain(f.Generation.Editor.Diagnostics, row => row.IsError);
+    }
+
+    [AvaloniaFact]
     public void Range_TextAndChunkMode_SurviveSectionSwitch()
     {
         using var f = new PresetGenerationFixture();

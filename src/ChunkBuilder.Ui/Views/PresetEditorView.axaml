@@ -164,8 +164,7 @@
                                                                         Command="{Binding RemoveCommand}"
                                                                         IsVisible="{Binding CanRemove}" />
                                                                 <Button Grid.Column="7" Classes="ghost"
-                                                                        Command="{Binding ToggleExpandCommand}"
-                                                                        IsVisible="{Binding !IsBuild}">
+                                                                        Command="{Binding ToggleExpandCommand}">
                                                                     <StackPanel Orientation="Horizontal" Spacing="{DynamicResource SpaceXs}">
                                                                         <Image Source="{x:Static infra:AppIcons.Settings}" Width="16" Height="16"
                                                                                Stretch="Uniform" VerticalAlignment="Center" />
@@ -189,7 +188,7 @@
 
                                                             <StackPanel Spacing="{DynamicResource SpaceMd}" IsVisible="{Binding IsExpanded}">
                                                                 <StackPanel Spacing="{DynamicResource SpaceSm}">
-                                                                    <TextBlock Classes="field-label" Text="Имя:" />
+                                                                    <TextBlock Classes="field-label" Text="Имя узла:" />
                                                                     <TextBox Text="{Binding Name, Mode=TwoWay}"
                                                                              IsEnabled="{Binding Editor.IsEditable}" />
                                                                 </StackPanel>
@@ -203,7 +202,7 @@
                                                                                   SelectedItem="{Binding SelectedScript, Mode=TwoWay}"
                                                                                   IsEnabled="{Binding Editor.IsEditable}" />
                                                                         <Button Content="Импорт .cubic…" HorizontalAlignment="Left"
-                                                                                Command="{Binding Editor.ImportScriptCommand}" />
+                                                                                Command="{Binding ImportScriptCommand}" />
                                                                     </StackPanel>
                                                                     <StackPanel Spacing="{DynamicResource SpaceSm}">
                                                                         <TextBlock Classes="field-label" Text="Генератор:" />
@@ -254,7 +253,7 @@
                                                                                   SelectedItem="{Binding SelectedBuild, Mode=TwoWay}"
                                                                                   IsEnabled="{Binding Editor.IsEditable}" />
                                                                         <Button Content="Импортировать .bsbuild…" HorizontalAlignment="Left"
-                                                                                Command="{Binding Editor.ImportBuildCommand}" />
+                                                                                Command="{Binding ImportBuildCommand}" />
                                                                     </StackPanel>
 
                                                                     <WrapPanel Orientation="Horizontal" ItemSpacing="{DynamicResource SpaceLg}" LineSpacing="{DynamicResource SpaceLg}">
@@ -428,6 +427,9 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
+
+                                        <TextBlock Classes="sub" Text="В слое пока нет узлов."
+                                                   IsVisible="{Binding !HasNodes}" />
 
                                         <!-- Локальные постройки слоя. -->
                                         <StackPanel Spacing="{DynamicResource SpaceSm}" IsVisible="{Binding HasBuilds}">

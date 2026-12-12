@@ -182,6 +182,7 @@ public sealed class PresetNodeItem : ObservableObject
 {
     readonly PresetEditorViewModel editor;
     readonly PresetLayerItem layer;
+    readonly BuildPlacement placementFallback = new();
 
     public PresetNodeItem(PresetEditorViewModel editor, PresetLayerItem layer, PresetNode model)
     {
@@ -247,6 +248,10 @@ public sealed class PresetNodeItem : ObservableObject
             if (IsPreviewExpanded)
                 _ = Preview?.RunNowAsync();
         });
+        ImportBuildCommand = new AsyncRelayCommand(() => editor.ImportBuildIntoNodeAsync(this),
+            () => IsBuild);
+        ImportScriptCommand = new AsyncRelayCommand(() => editor.ImportScriptIntoNodeAsync(this),
+            () => IsScript);
         RebuildParameters();
     }
 
@@ -260,6 +265,8 @@ public sealed class PresetNodeItem : ObservableObject
     public ICommand SetOriginAnchorCommand { get; }
     public ICommand ToggleExpandCommand { get; }
     public ICommand TogglePreviewCommand { get; }
+    public ICommand ImportBuildCommand { get; }
+    public ICommand ImportScriptCommand { get; }
 
     public PresetNode Model { get; }
     public PresetLayerItem Layer => layer;
@@ -320,7 +327,7 @@ public sealed class PresetNodeItem : ObservableObject
         {
             if (string.Equals(Model.Name, value, StringComparison.Ordinal))
                 return;
-                if (!editor.EnsureWritable())
+            if (!editor.EnsureWritable())
                 return;
             Model.Name = value ?? "";
             OnPropertyChanged();
@@ -336,7 +343,7 @@ public sealed class PresetNodeItem : ObservableObject
         {
             if (string.Equals(Model.Id, value, StringComparison.Ordinal))
                 return;
-                if (!editor.EnsureWritable())
+            if (!editor.EnsureWritable())
                 return;
             Model.Id = value ?? "";
             editor.NotifyIdChanged("узла");
@@ -368,7 +375,7 @@ public sealed class PresetNodeItem : ObservableObject
         {
             if (string.Equals(Model.Script, value, StringComparison.Ordinal))
                 return;
-                if (!editor.EnsureWritable())
+            if (!editor.EnsureWritable())
                 return;
             Model.Script = value;
             Model.Generator = null;
@@ -389,7 +396,7 @@ public sealed class PresetNodeItem : ObservableObject
         {
             if (string.Equals(Model.Generator, value, StringComparison.Ordinal))
                 return;
-                if (!editor.EnsureWritable())
+            if (!editor.EnsureWritable())
                 return;
             Model.Generator = value;
             OnPropertyChanged();
@@ -409,7 +416,7 @@ public sealed class PresetNodeItem : ObservableObject
         {
             if (string.Equals(Model.Build, value, StringComparison.Ordinal))
                 return;
-                if (!editor.EnsureWritable())
+            if (!editor.EnsureWritable())
                 return;
             Model.Build = value;
             OnPropertyChanged();
@@ -422,7 +429,17 @@ public sealed class PresetNodeItem : ObservableObject
 
     // ---------------------------------------------------------------- placement
 
-    public BuildPlacement Placement => Model.Placement ??= new BuildPlacement();
+    /// <summary>
+    /// Размещение есть только у узла-постройки. Геттер не создаёт объект в модели:
+    /// привязки скрытых секций не должны добавлять placement скрипту или terrain-узлу.
+    /// </summary>
+    public BuildPlacement Placement => Model.Placement ?? placementFallback;
+
+    BuildPlacement EnsurePlacement()
+    {
+        Model.Placement ??= new BuildPlacement();
+        return Model.Placement;
+    }
 
     public BuildPlacementMode PlacementMode
     {
@@ -431,9 +448,9 @@ public sealed class PresetNodeItem : ObservableObject
         {
             if (Placement.Mode == value)
                 return;
-                if (!editor.EnsureWritable())
+            if (!editor.EnsureWritable())
                 return;
-            Placement.Mode = value;
+            EnsurePlacement().Mode = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsRandomPlacement));
             OnPropertyChanged(nameof(IsFixedPlacement));
@@ -455,7 +472,7 @@ public sealed class PresetNodeItem : ObservableObject
                 return;
             if (!editor.EnsureWritable())
                 return;
-            Placement.ChancePercent = next;
+            EnsurePlacement().ChancePercent = next;
             OnPropertyChanged();
             OnPropertyChanged(nameof(PlacementSummary));
             editor.OnManifestEdited();
@@ -471,7 +488,7 @@ public sealed class PresetNodeItem : ObservableObject
                 return;
             if (!editor.EnsureWritable())
                 return;
-            Placement.Anchor = value;
+            EnsurePlacement().Anchor = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(PlacementSummary));
             editor.OnManifestEdited();
@@ -504,7 +521,7 @@ public sealed class PresetNodeItem : ObservableObject
             if (Placement.MinY == value) return;
 
             if (!editor.EnsureWritable()) return;
-            Placement.MinY = value;
+            EnsurePlacement().MinY = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(PlacementSummary));
             editor.OnManifestEdited();
@@ -519,7 +536,7 @@ public sealed class PresetNodeItem : ObservableObject
             if (Placement.MaxY == value) return;
 
             if (!editor.EnsureWritable()) return;
-            Placement.MaxY = value;
+            EnsurePlacement().MaxY = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(PlacementSummary));
             editor.OnManifestEdited();
@@ -535,7 +552,7 @@ public sealed class PresetNodeItem : ObservableObject
             if (Placement.Radius == next) return;
             if (!editor.EnsureWritable())
                 return;
-            Placement.Radius = next;
+            EnsurePlacement().Radius = next;
             OnPropertyChanged();
             OnPropertyChanged(nameof(PlacementSummary));
             editor.OnManifestEdited();
@@ -549,21 +566,26 @@ public sealed class PresetNodeItem : ObservableObject
 
     int OffsetAt(int index)
     {
-        int[] offset = Placement.Offset ??= new[] { 16, 0, 16 };
-        return index < offset.Length ? offset[index] : 0;
+        int[]? offset = Model.Placement?.Offset;
+        if (offset != null && index < offset.Length)
+            return offset[index];
+        return index == 1 ? 0 : 16;
     }
 
     void SetOffset(int index, int value)
     {
-        int[] offset = Placement.Offset ??= new[] { 16, 0, 16 };
-        if (offset.Length != 3)
-            offset = new[] { 16, 0, 16 };
-        if (offset[index] == value)
+        if (OffsetAt(index) == value)
             return;
         if (!editor.EnsureWritable())
             return;
+        BuildPlacement placement = EnsurePlacement();
+        int[] offset = placement.Offset ??= new[] { 16, 0, 16 };
+        if (offset.Length != 3)
+        {
+            offset = new[] { 16, 0, 16 };
+            placement.Offset = offset;
+        }
         offset[index] = value;
-        Placement.Offset = offset;
         OnPropertyChanged(index switch { 0 => nameof(OffsetX), 1 => nameof(OffsetY), _ => nameof(OffsetZ) });
         OnPropertyChanged(nameof(PlacementSummary));
         editor.OnManifestEdited();

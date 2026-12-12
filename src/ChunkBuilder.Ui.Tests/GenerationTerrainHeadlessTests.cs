@@ -71,6 +71,7 @@ public class GenerationTerrainHeadlessTests
         TerrainPreset preset = TerrainPresets.Find("Острова")!;
         f.Generation.Editor.SelectedTerrainPreset = preset;
 
+        Assert.Equal(preset.Name, f.Generation.Editor.SelectedTerrainPreset?.Name);
         Assert.Equal(preset.BaseHeight, f.Generation.Editor.TerrainBaseHeight);
         Assert.Equal(preset.Amplitude, f.Generation.Editor.TerrainAmplitude);
         Assert.Equal(preset.FadeWidth, f.Generation.Editor.TerrainFadeWidth);

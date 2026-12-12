@@ -25,6 +25,8 @@ public sealed class PresetEditorViewModel : ViewModelBase
     PresetEntry? entry;
     PresetManifest? manifest;
     PresetCompileResult? compile;
+    IReadOnlyList<PresetDiagnostic> loadDiagnostics = Array.Empty<PresetDiagnostic>();
+    bool broken;
     PresetLayerItem? selectedLayer;
     PresetNodeItem? selectedNode;
     PresetFileItem? selectedFile;
@@ -143,7 +145,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
     bool ForkBuiltIn()
     {
         if (forking || manifest == null || entry is not { Source: PresetSource.BuiltIn } builtIn
-            || builtIn.IsBroken)
+            || broken)
             return false;
 
         forking = true;
@@ -201,7 +203,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
         {
             if (manifest == null)
                 return "";
-            if (entry?.IsBroken == true)
+            if (broken)
                 return "Пресет повреждён: доступна только диагностика.";
             if (isReadOnly)
                 return "Версия схемы новее поддерживаемой: обновите приложение. Пресет только для чтения.";
@@ -419,7 +421,20 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     public TerrainPreset? SelectedTerrainPreset
     {
-        get => null;
+        get
+        {
+            TerrainPresetSettings model = TerrainModel;
+            return TerrainPresets.All.FirstOrDefault(preset =>
+                preset.BaseHeight == model.BaseHeight
+                && preset.Amplitude == model.Amplitude
+                && Math.Abs(preset.Frequency - model.Frequency) < 0.000001
+                && preset.FadeWidth == model.FadeWidth
+                && preset.WaterLevel == model.WaterLevel
+                && preset.CoalPercent == model.CoalPercent
+                && preset.IronPercent == model.IronPercent
+                && preset.GoldPercent == model.GoldPercent
+                && preset.RiverDepth == model.RiverDepth);
+        }
         set
         {
             if (value == null)
@@ -528,6 +543,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
     void NotifyTerrainFields()
     {
         OnPropertyChanged(nameof(TerrainMode));
+        OnPropertyChanged(nameof(SelectedTerrainPreset));
         OnPropertyChanged(nameof(TerrainBaseHeight));
         OnPropertyChanged(nameof(TerrainAmplitude));
         OnPropertyChanged(nameof(TerrainFrequency));
@@ -649,44 +665,49 @@ public sealed class PresetEditorViewModel : ViewModelBase
         Nodes = source.Nodes.Select(CloneNode).ToList()
     };
 
-    static PresetNode CloneNode(PresetNode source) => new()
+    static PresetNode CloneNode(PresetNode source)
     {
-        Id = source.Id,
-        Kind = source.Kind,
-        Name = source.Name,
-        Enabled = source.Enabled,
-        Script = source.Script,
-        Generator = source.Generator,
-        Terrain = source.Terrain == null ? null : new TerrainPresetSettings
+        var copy = new PresetNode
         {
-            Mode = source.Terrain.Mode,
-            Seed = source.Terrain.Seed,
-            BaseHeight = source.Terrain.BaseHeight,
-            Amplitude = source.Terrain.Amplitude,
-            Frequency = source.Terrain.Frequency,
-            FadeWidth = source.Terrain.FadeWidth,
-            FlatHeight = source.Terrain.FlatHeight,
-            WaterLevel = source.Terrain.WaterLevel,
-            RiverDepth = source.Terrain.RiverDepth,
-            CoalPercent = source.Terrain.CoalPercent,
-            IronPercent = source.Terrain.IronPercent,
-            GoldPercent = source.Terrain.GoldPercent,
-            Waterfalls = source.Terrain.Waterfalls,
-            SunLevel = source.Terrain.SunLevel
-        },
-        Parameters = source.Parameters.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
-        Build = source.Build,
-        Placement = source.Placement == null ? null : new BuildPlacement
-        {
-            Mode = source.Placement.Mode,
-            ChancePercent = source.Placement.ChancePercent,
-            Anchor = source.Placement.Anchor,
-            Offset = (int[])(source.Placement.Offset ?? new[] { 16, 0, 16 }).Clone(),
-            MinY = source.Placement.MinY,
-            MaxY = source.Placement.MaxY,
-            Radius = source.Placement.Radius
-        }
-    };
+            Id = source.Id,
+            Kind = source.Kind,
+            Name = source.Name,
+            Enabled = source.Enabled,
+            Script = source.Script,
+            Generator = source.Generator,
+            Terrain = source.Terrain == null ? null : new TerrainPresetSettings
+            {
+                Mode = source.Terrain.Mode,
+                Seed = source.Terrain.Seed,
+                BaseHeight = source.Terrain.BaseHeight,
+                Amplitude = source.Terrain.Amplitude,
+                Frequency = source.Terrain.Frequency,
+                FadeWidth = source.Terrain.FadeWidth,
+                FlatHeight = source.Terrain.FlatHeight,
+                WaterLevel = source.Terrain.WaterLevel,
+                RiverDepth = source.Terrain.RiverDepth,
+                CoalPercent = source.Terrain.CoalPercent,
+                IronPercent = source.Terrain.IronPercent,
+                GoldPercent = source.Terrain.GoldPercent,
+                Waterfalls = source.Terrain.Waterfalls,
+                SunLevel = source.Terrain.SunLevel
+            },
+            Parameters = source.Parameters.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
+            Build = source.Build,
+            Placement = source.Placement == null ? null : new BuildPlacement
+            {
+                Mode = source.Placement.Mode,
+                ChancePercent = source.Placement.ChancePercent,
+                Anchor = source.Placement.Anchor,
+                Offset = (int[])(source.Placement.Offset ?? new[] { 16, 0, 16 }).Clone(),
+                MinY = source.Placement.MinY,
+                MaxY = source.Placement.MaxY,
+                Radius = source.Placement.Radius
+            }
+        };
+        NormalizeNode(copy);
+        return copy;
+    }
 
     void MoveLayer(int delta)
     {
@@ -711,7 +732,10 @@ public sealed class PresetEditorViewModel : ViewModelBase
             Kind = PresetNodeKind.Script,
             Name = "Новый скрипт",
             Script = ScriptPaths.FirstOrDefault(),
-            Generator = null
+            Generator = null,
+            Build = null,
+            Placement = null,
+            Terrain = null
         };
         selectedLayer.Model.Nodes.Add(node);
         selectedLayer.Reload();
@@ -729,6 +753,9 @@ public sealed class PresetEditorViewModel : ViewModelBase
             Kind = PresetNodeKind.Build,
             Name = "Новая постройка",
             Build = BuildPaths.FirstOrDefault(),
+            Script = null,
+            Generator = null,
+            Terrain = null,
             Placement = new BuildPlacement()
         };
         selectedLayer.Model.Nodes.Add(node);
@@ -928,6 +955,17 @@ public sealed class PresetEditorViewModel : ViewModelBase
         selectedNode.SelectedBuild = relative;
     }
 
+    /// <summary>Импорт .bsbuild в конкретную строку узла-постройки (кнопка внутри аккордеона).</summary>
+    public async Task ImportBuildIntoNodeAsync(PresetNodeItem node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (node.Model.Kind != PresetNodeKind.Build)
+            return;
+        string? relative = await PickBuildAsync();
+        if (relative != null)
+            node.SelectedBuild = relative;
+    }
+
     /// <summary>Выбирает .bsbuild и кладёт его в builds/ пресета, возвращая относительный путь.</summary>
     async Task<string?> PickBuildAsync()
     {
@@ -1075,21 +1113,39 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
     async Task ImportScriptAsync()
     {
+        await ImportScriptFileAsync();
+    }
+
+    /// <summary>Импорт .cubic в конкретный узел (кнопка внутри аккордеона узла).</summary>
+    public async Task ImportScriptIntoNodeAsync(PresetNodeItem node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (node.Model.Kind != PresetNodeKind.Script)
+            return;
+        string? relative = await ImportScriptFileAsync();
+        if (relative != null)
+            node.SelectedScript = relative;
+    }
+
+    /// <summary>Копирует выбранный .cubic в папку пресета и возвращает относительный путь.</summary>
+    async Task<string?> ImportScriptFileAsync()
+    {
         string? source = await dialogs.PickCubicFileAsync(CancellationToken.None);
         if (string.IsNullOrWhiteSpace(source))
-            return;
+            return null;
         if (!EnsureWritable())
-            return;
+            return null;
         if (!services.PresetService.ImportScript(root, source, out string? relative,
                 out IReadOnlyList<PresetDiagnostic> diagnostics))
         {
             LoadDiagnostics(diagnostics);
             ScriptStatus = "Скрипт не импортирован.";
-            return;
+            return null;
         }
 
         RebuildFiles(relative);
         await CheckAsync();
+        return relative;
     }
 
     void RebuildFiles(string? selectRelative = null)
@@ -1174,8 +1230,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
             return Task.CompletedTask;
 
         var all = new List<PresetDiagnostic>();
-        if (entry != null)
-            all.AddRange(entry.Diagnostics);
+        all.AddRange(loadDiagnostics);
 
         try
         {
@@ -1630,6 +1685,8 @@ public sealed class PresetEditorViewModel : ViewModelBase
         if (preset == null)
         {
             manifest = null;
+            broken = false;
+            loadDiagnostics = Array.Empty<PresetDiagnostic>();
             isReadOnly = false;
             draftId = "";
             ClearAll();
@@ -1662,12 +1719,24 @@ public sealed class PresetEditorViewModel : ViewModelBase
         }
 
         manifest = loaded.Manifest;
+        IReadOnlyList<PresetDiagnostic> validation = Array.Empty<PresetDiagnostic>();
         if (manifest != null)
         {
             NormalizeManifest(manifest);
             NormalizeTerrain(manifest);
+            // Диагностика чтения пересчитывается по нормализованной модели: старые ошибки
+            // (например, лишнее размещение у script-узла) больше не блокируют правку.
+            validation = PresetValidator.Validate(manifest, root);
         }
-        isReadOnly = loaded.ReadOnly || entry?.IsBroken == true || manifest == null;
+
+        loadDiagnostics = loaded.Diagnostics
+            .Where(message => message.Code is PresetDiagnosticCodes.JsonInvalid
+                or PresetDiagnosticCodes.ManifestMissing)
+            .Concat(validation)
+            .ToList();
+        broken = manifest == null
+            || loadDiagnostics.Any(message => message.Severity == PresetSeverity.Error);
+        isReadOnly = loaded.ReadOnly || broken;
         IsDirty = false;
         DraftStatus = IsDraft ? "Черновик восстановлен." : "";
 
@@ -1684,11 +1753,7 @@ public sealed class PresetEditorViewModel : ViewModelBase
 
         RebuildLayers();
         RebuildFiles();
-        var messages = new List<PresetDiagnostic>();
-        if (entry != null)
-            messages.AddRange(entry.Diagnostics);
-        messages.AddRange(loaded.Diagnostics);
-        LoadDiagnostics(messages);
+        LoadDiagnostics(loadDiagnostics);
 
         NotifyHeader();
         CheckAsync();
@@ -1728,7 +1793,37 @@ public sealed class PresetEditorViewModel : ViewModelBase
             {
                 if (node.Parameters is null)
                     node.Parameters = new Dictionary<string, object?>();
+                NormalizeNode(node);
             }
+        }
+    }
+
+    /// <summary>
+    /// Поля узла приводятся к его виду: placement/build есть только у постройки, script/generator
+    /// только у скрипта, terrain — только у встроенного генератора. Это же снимает placement,
+    /// который мог появиться у script-узла из старого JSON или из привязок UI.
+    /// </summary>
+    static void NormalizeNode(PresetNode node)
+    {
+        switch (node.Kind)
+        {
+            case PresetNodeKind.Script:
+                node.Build = null;
+                node.Placement = null;
+                node.Terrain = null;
+                break;
+            case PresetNodeKind.Build:
+                node.Script = null;
+                node.Generator = null;
+                node.Terrain = null;
+                node.Placement ??= new BuildPlacement();
+                break;
+            default:
+                node.Script = null;
+                node.Generator = null;
+                node.Build = null;
+                node.Placement = null;
+                break;
         }
     }
 
