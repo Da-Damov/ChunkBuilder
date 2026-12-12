@@ -133,6 +133,7 @@ public class GenerationAcceptanceHeadlessTests
 
         Assert.EndsWith("extra.cubic", node.SelectedScript ?? "", StringComparison.Ordinal);
         Assert.Equal(node.SelectedScript, node.Model.Script);
+        Assert.False(string.IsNullOrWhiteSpace(node.Model.Generator));
         Assert.DoesNotContain(f.Generation.Editor.Diagnostics, row => row.IsError);
     }
 

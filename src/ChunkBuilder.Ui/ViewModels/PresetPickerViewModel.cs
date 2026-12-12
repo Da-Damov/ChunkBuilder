@@ -100,9 +100,6 @@ public sealed class PresetPickerViewModel : ViewModelBase
 
     public bool HasOperationStatus => OperationStatus.Length > 0;
 
-    // Событие: выбор пресета изменился (для GenerationViewModel)
-    public event Action<PresetEntry?>? SelectedEntryChanged;
-
     // Событие: смена пресета (для GenerationViewModel)
     public event Action<PresetEntry?>? SelectionChanged;
 
@@ -124,13 +121,10 @@ public sealed class PresetPickerViewModel : ViewModelBase
             OnPropertyChanged(nameof(CanExport));
             OnPropertyChanged(nameof(CanDelete));
             NotifyMenuCommands();
-            SelectedEntryChanged?.Invoke(value);
             SelectionChanged?.Invoke(value);
         }
     }
 
-    /// <summary>Кнопка «…»: меню импорта, экспорта, дублирования, удаления и обновления.</summary>
-    public ICommand OpenMenuCommand { get; }
     public ICommand ImportFolderCommand { get; }
     public ICommand ImportArchiveCommand { get; }
     public ICommand ExportArchiveCommand { get; }
@@ -158,7 +152,6 @@ public sealed class PresetPickerViewModel : ViewModelBase
         this.services = services ?? throw new ArgumentNullException(nameof(services));
         this.dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
 
-        OpenMenuCommand = new RelayCommand(() => { }, () => CanOpenMenu);
         ImportFolderCommand = new AsyncRelayCommand(ImportFolderAsync);
         ImportArchiveCommand = new AsyncRelayCommand(ImportArchiveAsync);
         ExportArchiveCommand = new AsyncRelayCommand(ExportArchiveAsync, () => CanExport);
@@ -216,10 +209,44 @@ public sealed class PresetPickerViewModel : ViewModelBase
             }
         }
 
+        RestoreSelection();
+
         OnPropertyChanged(nameof(PresetOptions));
         OnPropertyChanged(nameof(SelectedPresetOption));
         OnPropertyChanged(nameof(SelectedSubItems));
         OnPropertyChanged(nameof(HasSelectedSubItems));
+    }
+
+    /// <summary>После перечитывания каталога сохраняет выбор пресета, если он ещё есть.</summary>
+    void RestoreSelection()
+    {
+        if (SelectedEntry == null)
+            return;
+        PresetPickerSubItem? match = null;
+        PresetPickerKind? matchKind = null;
+        foreach (PresetPickerItem group in PresetOptions)
+        {
+            if (group.SubItems == null)
+                continue;
+            foreach (PresetPickerSubItem item in group.SubItems)
+            {
+                if (item.Entry == null)
+                    continue;
+                if (string.Equals(item.Entry.FolderPath, SelectedEntry.FolderPath, StringComparison.Ordinal)
+                    || string.Equals(item.Entry.Id, SelectedEntry.Id, StringComparison.Ordinal))
+                {
+                    match = item;
+                    matchKind = group.Kind;
+                    break;
+                }
+            }
+            if (match != null)
+                break;
+        }
+        if (match?.Entry == null || matchKind == null)
+            return;
+        SelectGroup(matchKind.Value);
+        SelectEntry(match.Entry);
     }
 
     public void RefreshDrafts()

@@ -415,15 +415,11 @@ public sealed class GenerationViewModel : ViewModelBase, IChunkRangeEditor
         get => Editor.OverwriteExisting;
         set
         {
-            if (Editor.OverwriteExisting == value)
-            {
-                OnPropertyChanged(nameof(OverwriteExisting));
-                OnPropertyChanged(nameof(SkipExisting));
-                return;
-            }
-            Editor.OverwriteExisting = value;
+            if (Editor.OverwriteExisting != value)
+                Editor.OverwriteExisting = value;
             OnPropertyChanged(nameof(OverwriteExisting));
             OnPropertyChanged(nameof(SkipExisting));
+            OnPropertyChanged(nameof(OverwriteModeHint));
         }
     }
 
