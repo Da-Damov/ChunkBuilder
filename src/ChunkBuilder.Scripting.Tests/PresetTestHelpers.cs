@@ -4,7 +4,7 @@ using Xunit;
 
 namespace ChunkBuilder.Scripting.Tests;
 
-/// <summary>Synthetic preset folder for tests: script, manifest and build assets.</summary>
+/// <summary>Synthetic preset folder for tests: script, manifest and layer assets (v2).</summary>
 public sealed class PresetFixture : IDisposable
 {
     public PresetFixture(string label = "preset")
@@ -27,19 +27,23 @@ public sealed class PresetFixture : IDisposable
     public PresetPaths Paths { get; }
     public PresetService Service { get; }
 
+    /// <summary>Writes a preset folder with a default v2 layer folder <c>layers/01-слой</c>.</summary>
     public string WritePreset(string folder, string? manifest = null, bool withScript = true,
-        string scriptName = "scripts/генераторы.cubic", string? script = null)
+        string? layerJson = null)
     {
         string dir = Path.Combine(PresetsRoot, folder);
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, PresetJson.FileName), manifest ?? PresetTestData.Manifest(folder));
+        string layerFolder = "layers/01-слой";
         if (withScript)
         {
-            string path = Path.Combine(dir, scriptName);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, script ?? PresetTestData.GeneratorScript);
+            Directory.CreateDirectory(Path.Combine(dir, layerFolder));
+            File.WriteAllText(Path.Combine(dir, layerFolder, "layer.json"),
+                layerJson ?? PresetTestData.LayerJson("layer", "Слой"));
+            Directory.CreateDirectory(Path.Combine(dir, layerFolder, "scripts"));
+            File.WriteAllText(Path.Combine(dir, layerFolder, "scripts", "генераторы.cubic"),
+                PresetTestData.GeneratorScript);
         }
-
+        File.WriteAllText(Path.Combine(dir, PresetJson.FileName), manifest ?? PresetTestData.Manifest(folder));
         return dir;
     }
 
@@ -55,26 +59,22 @@ public static class PresetTestData
         "    параметр блок = \"stone\"\n" +
         "    чанк.заполнить(блок, 0, высота)\n";
 
-    public static string ScriptLayer(string script = "scripts/генераторы.cubic",
-        string generator = "г", string parameters = "{ \"высота\": 5 }")
-        => "[ { \"id\": \"terrain\", \"name\": \"Рельеф\", \"nodes\": [ { \"id\": \"surface\", "
-           + "\"kind\": \"script\", \"script\": \"" + script + "\", \"generator\": \"" + generator
-           + "\", \"parameters\": " + parameters + " } ] } ]";
+    public static string LayerJson(string id, string name,
+        string stepJson = null)
+    {
+        string step = stepJson ?? "{ \"id\": \"surface\", \"script\": \"scripts/генераторы.cubic\", "
+            + "\"generator\": \"г\", \"parameters\": { \"высота\": 5 } }";
+        return "{ \"schemaVersion\": 1, \"id\": \"" + id + "\", \"name\": \"" + name
+            + "\", \"steps\": [" + step + "] }";
+    }
 
-    public static string Manifest(string id, string name = "Пресет", string? layers = null,
-        string? runtime = null, string extra = "")
-        => "{ \"schemaVersion\": 1, \"id\": \"" + id + "\", \"name\": \"" + name + "\""
-           + (runtime == null ? "" : ", \"runtime\": \"" + runtime + "\"")
-           + ", \"layers\": " + (layers ?? ScriptLayer())
-           + (extra.Length == 0 ? "" : ", " + extra)
-           + " }";
-
-    public static string BuildLayer(string build = "builds/дом.bsbuild",
-        string placement = "{ \"mode\": \"fixed\", \"anchor\": \"origin\", \"offset\": [16, 0, 16], "
-                           + "\"minY\": 0, \"maxY\": 31, \"radius\": 1 }")
-        => "[ { \"id\": \"builds\", \"name\": \"Постройки\", \"nodes\": [ { \"id\": \"village\", "
-           + "\"kind\": \"build\", \"build\": \"" + build + "\", \"placement\": " + placement
-           + " } ] } ]";
+    public static string Manifest(string id, string name = "Пресет", string layers = null)
+    {
+        if (layers == null)
+            layers = "\"layers/01-слой\"";
+        return "{ \"schemaVersion\": 2, \"id\": \"" + id + "\", \"name\": \"" + name + "\", "
+           + "\"layers\": [" + layers + "] }";
+    }
 
     /// <summary>
     /// Writes a v2 .bsbuild with one chunk, one chest and one sign. The build chunk has stone at

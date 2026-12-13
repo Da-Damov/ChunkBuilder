@@ -1,7 +1,8 @@
 namespace ChunkBuilder.Scripting;
 
 /// <summary>
-/// Headless checks of the preset model, catalog and pipeline (P2/P3). Synthetic folders only.
+/// Headless checks of the preset v2 model, loader, catalog, drafts and pipeline (SF1).
+/// Synthetic folders only: no game files, no UI.
 /// </summary>
 public static partial class ScriptSelfTest
 {
@@ -11,52 +12,97 @@ public static partial class ScriptSelfTest
         "    параметр высота = 10\n" +
         "    чанк.заполнить(\"stone\", 0, высота)\n";
 
-    static string PresetJsonText(string id, string name, string? layers = null, string extra = "")
+    internal static string PresetManifestText(string id, string name, params string[] layers)
     {
-        string layerText = layers
-            ?? "[ { \"id\": \"terrain\", \"name\": \"Рельеф\", \"nodes\": [ { \"id\": \"surface\", "
-               + "\"kind\": \"script\", \"script\": \"scripts/генераторы.cubic\", \"generator\": \"г\", "
-               + "\"parameters\": { \"высота\": 5 } } ] } ]";
-        return "{ \"schemaVersion\": 1, \"id\": \"" + id + "\", \"name\": \"" + name + "\", "
-               + "\"runtime\": \"scripts\", \"layers\": " + layerText
-               + (extra.Length == 0 ? "" : ", " + extra) + " }";
+        string list = string.Join(", ", layers.Select(layer => "\"" + layer + "\""));
+        return "{ \"schemaVersion\": 2, \"id\": \"" + id + "\", \"name\": \"" + name + "\", "
+               + "\"seed\": 12345, \"defaultLight\": 1, \"layers\": [" + list + "] }";
     }
 
-    static string WritePresetFolder(string root, string folder, string manifest, bool withScript = true)
+    internal static string PresetLayerText(string id, string name,
+        string script = "scripts/генераторы.cubic", string generator = "г",
+        string parameters = "{ \"высота\": 5 }", bool enabled = true, string stepId = "surface")
+        => "{ \"schemaVersion\": 1, \"id\": \"" + id + "\", \"name\": \"" + name + "\", "
+           + "\"enabled\": " + (enabled ? "true" : "false") + ", \"steps\": [ "
+           + "{ \"id\": \"" + stepId + "\", \"name\": \"Шаг\", \"enabled\": true, "
+           + "\"script\": \"" + script + "\", \"generator\": \"" + generator + "\", "
+           + "\"parameters\": " + parameters + " } ] }";
+
+    /// <summary>
+    /// Writes a synthetic v2 preset folder: preset.json, layers/&lt;name&gt;/layer.json and the
+    /// generator script inside that layer.
+    /// </summary>
+    internal static string WritePresetV2(string root, string folder, string id, string name,
+        string layerFolder = "01-слой", string layerId = "layer", string layerName = "Слой",
+        string? layerJson = null, string scriptText = PresetGeneratorScript, string? manifest = null)
     {
         string dir = Path.Combine(root, folder);
         Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, PresetJson.FileName), manifest);
-        if (withScript)
-        {
-            Directory.CreateDirectory(Path.Combine(dir, "scripts"));
-            File.WriteAllText(Path.Combine(dir, "scripts", "генераторы.cubic"), PresetGeneratorScript);
-        }
-
+        File.WriteAllText(Path.Combine(dir, PresetJson.FileName),
+            manifest ?? PresetManifestText(id, name, "layers/" + layerFolder));
+        string layerDir = Path.Combine(dir, "layers", layerFolder);
+        Directory.CreateDirectory(Path.Combine(layerDir, "scripts"));
+        File.WriteAllText(Path.Combine(layerDir, PresetLayerFile.FileName),
+            layerJson ?? PresetLayerText(layerId, layerName));
+        if (scriptText.Length > 0)
+            File.WriteAllText(Path.Combine(layerDir, "scripts", "генераторы.cubic"), scriptText);
         return dir;
     }
 
     static string CheckPresetModel()
     {
         using TestWorld root = TestWorld.Create("preset-model", seed: null);
-        string folder = WritePresetFolder(root.Root, "surface",
-            PresetJsonText("surface", "Поверхность", extra: "\"custom\": { \"keep\": [1, 2] }"));
+        string folder = WritePresetV2(root.Root, "surface", "surface", "Поверхность",
+            layerJson: "{ \"schemaVersion\": 1, \"id\": \"surface\", \"name\": \"Рельеф\", \"steps\": [ "
+                       + "{ \"id\": \"surface\", \"script\": \"scripts/генераторы.cubic\", \"generator\": \"г\", "
+                       + "\"parameters\": { \"высота\": 5 } } ], \"customLayer\": { \"keep\": [1, 2] } }",
+            manifest:
+                "{ \"schemaVersion\": 2, \"id\": \"surface\", \"name\": \"Поверхность\", "
+                + "\"custom\": { \"keep\": [1, 2] }, \"run\": { \"customRun\": 7 }, "
+                + "\"layers\": [ \"layers/01-слой\" ] }");
 
         if (!PresetJson.TryReadManifest(Path.Combine(folder, PresetJson.FileName),
                 out PresetManifest? manifest, out IReadOnlyList<PresetDiagnostic> diagnostics))
             return "presets: манифест не прочитан: " + string.Join("; ", diagnostics);
-        if (manifest!.Extra == null || !manifest.Extra.ContainsKey("custom"))
-            return "presets: неизвестное поле не сохранено";
+        if (manifest!.SchemaVersion != 2 || manifest.IsLegacyV1)
+            return "presets: v2 не распознан";
+        if (manifest.Extra == null || !manifest.Extra.ContainsKey("custom"))
+            return "presets: неизвестное поле манифеста не сохранено";
+        if (manifest.Run.Extra == null || !manifest.Run.Extra.ContainsKey("customRun"))
+            return "presets: неизвестное поле run не сохранено";
+        if (manifest.Run.Overwrite != true || manifest.Run.Backup != PresetBackupMode.Touched)
+            return "presets: run по умолчанию неверен";
 
         string text = PresetJson.Serialize(manifest);
         File.WriteAllText(Path.Combine(folder, PresetJson.FileName), text);
         if (!PresetJson.TryReadManifest(Path.Combine(folder, PresetJson.FileName),
-                out PresetManifest? again, out _))
+                out PresetManifest? again, out _) || again == null)
             return "presets: манифест не читается после записи";
-        if (again!.Id != "surface" || again.Name != "Поверхность"
+        if (again.Id != "surface" || again.Name != "Поверхность"
             || again.Extra == null || !again.Extra.ContainsKey("custom"))
         {
-            return "presets: round-trip потерял поля";
+            return "presets: round-trip манифеста потерял поля";
+        }
+
+        PresetLoadResult load = PresetLoader.Load(folder, PresetSource.User);
+        if (!load.Ok || load.Layers.Count != 1 || load.Layers[0].Layer == null)
+            return "presets: слой не загрузился: " + string.Join("; ", load.Diagnostics);
+        PresetLayerFile layer = load.Layers[0].Layer!;
+        if (layer.Id != "surface" || layer.Steps.Count != 1)
+            return "presets: layer.json не разобран";
+        if (layer.Extra == null || !layer.Extra.ContainsKey("customLayer"))
+            return "presets: неизвестное поле layer.json потеряно";
+        if (layer.Steps[0].Parameters["высота"] is not long height || height != 5)
+            return "presets: параметр шага не разобран";
+
+        PresetJson.SaveLayer(Path.Combine(folder, "layers", "01-слой", PresetLayerFile.FileName), layer);
+        if (!PresetJson.TryReadLayer(Path.Combine(folder, "layers", "01-слой", PresetLayerFile.FileName),
+                out PresetLayerFile? layerAgain, out _) || layerAgain == null)
+            return "presets: layer.json не читается после записи";
+        if (layerAgain.Steps[0].Script != "scripts/генераторы.cubic"
+            || layerAgain.Extra == null || !layerAgain.Extra.ContainsKey("customLayer"))
+        {
+            return "presets: round-trip layer.json потерял поля";
         }
 
         return "ok";
@@ -70,13 +116,23 @@ public static partial class ScriptSelfTest
         Directory.CreateDirectory(builtIn);
         Directory.CreateDirectory(user);
 
-        WritePresetFolder(builtIn, "surface", PresetJsonText("surface", "Встроенная"));
-        WritePresetFolder(user, "surface-user", PresetJsonText("surface", "Пользовательская"));
+        WritePresetV2(builtIn, "surface", "surface", "Встроенная");
+        WritePresetV2(user, "surface-user", "surface", "Пользовательская");
         Directory.CreateDirectory(Path.Combine(user, "broken"));
         File.WriteAllText(Path.Combine(user, "broken", PresetJson.FileName), "{ это не json");
-        WritePresetFolder(user, "escape", PresetJsonText("escape", "Побег",
-            layers: "[ { \"id\": \"l\", \"name\": \"L\", \"nodes\": [ { \"id\": \"n\", "
-                     + "\"kind\": \"script\", \"script\": \"../outside.cubic\" } ] } ]"));
+
+        // One broken layer must not hide the healthy layer of the same preset.
+        string mixed = WritePresetV2(user, "mixed", "mixed", "Смешанный",
+            layerFolder: "01-good", layerId: "good", layerName: "Хороший");
+        File.WriteAllText(Path.Combine(mixed, PresetJson.FileName),
+            PresetManifestText("mixed", "Смешанный", "layers/01-good", "layers/02-broken"));
+        Directory.CreateDirectory(Path.Combine(mixed, "layers", "02-broken"));
+        File.WriteAllText(Path.Combine(mixed, "layers", "02-broken", PresetLayerFile.FileName), "{ битый");
+
+        // A layer path escaping the preset root is rejected by the loader.
+        string escape = WritePresetV2(user, "escape", "escape", "Побег");
+        File.WriteAllText(Path.Combine(escape, PresetJson.FileName),
+            PresetManifestText("escape", "Побег", "../outside"));
 
         var catalog = new PresetCatalog(new[] { builtIn, user });
 
@@ -85,16 +141,27 @@ public static partial class ScriptSelfTest
             return "presets: ожидалось две записи surface, получено " + surfaces.Count;
         if (surfaces.Single(e => e.ShadowedBy == null).Source != PresetSource.User)
             return "presets: пользовательский пресет не победил встроенный";
-        if (surfaces.Single(e => e.ShadowedBy != null).Source != PresetSource.BuiltIn)
-            return "presets: встроенный пресет не скрыт";
 
         PresetEntry? broken = catalog.Entries.SingleOrDefault(e => e.Id == "broken");
         if (broken == null || !broken.IsBroken || broken.Diagnostics.Count == 0)
             return "presets: битый манифест не помечен";
 
-        PresetEntry? escape = catalog.Entries.SingleOrDefault(e => e.Id == "escape");
-        if (escape == null || !escape.Diagnostics.Any(d => d.Code == PresetDiagnosticCodes.PathInvalid))
-            return "presets: побег пути не отклонён";
+        PresetEntry? mixedEntry = catalog.Entries.SingleOrDefault(e => e.Id == "mixed");
+        if (mixedEntry == null || mixedEntry.IsBroken)
+            return "presets: битый слой сломал весь пресет";
+        PresetLoadResult mixedLoad = catalog.Load(mixedEntry);
+        if (mixedLoad.Layers.Count != 2 || mixedLoad.Layers[0].Layer == null
+            || mixedLoad.Layers[1].Layer != null)
+        {
+            return "presets: битый layer.json не изолирован";
+        }
+
+        if (!mixedLoad.Diagnostics.Any(d => d.Code == PresetDiagnosticCodes.LayerInvalid))
+            return "presets: битый layer.json не дал preset-layer-invalid";
+
+        PresetEntry? escapeEntry = catalog.Entries.SingleOrDefault(e => e.Id == "escape");
+        if (escapeEntry == null || !escapeEntry.Diagnostics.Any(d => d.Code == PresetDiagnosticCodes.PathInvalid))
+            return "presets: побег пути слоя не отклонён";
 
         // A symlinked folder pointing outside the root is skipped with a diagnostic.
         string outside = Path.Combine(root.Root, "outside");
@@ -123,30 +190,44 @@ public static partial class ScriptSelfTest
         string presets = Path.Combine(root.Root, "presets");
         string world = Path.Combine(root.Root, "world");
         Directory.CreateDirectory(world);
-        WritePresetFolder(presets, "p", PresetJsonText("p", "П"));
+
+        string folder = WritePresetV2(presets, "p", "p", "П");
+        // A shared script proves that shared/ is readable through the preset root.
+        Directory.CreateDirectory(Path.Combine(folder, "shared", "scripts"));
+        File.WriteAllText(Path.Combine(folder, "shared", "scripts", "общий.cubic"),
+            "@генератор(\"о\")\nфункция о(чанк):\n    чанк.поставить(\"gold\", 0, 0, 0)\n");
+        string secondLayer = Path.Combine(folder, "layers", "02-общий");
+        Directory.CreateDirectory(Path.Combine(secondLayer, "scripts"));
+        File.WriteAllText(Path.Combine(secondLayer, PresetLayerFile.FileName),
+            PresetLayerText("shared", "Общий", script: "shared/scripts/общий.cubic", generator: "о",
+                parameters: "{}"));
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
+            PresetManifestText("p", "П", "layers/01-слой", "layers/02-общий"));
 
         var paths = new PresetPaths(Path.Combine(root.Root, "data"), presets);
         var service = new PresetService(paths);
-        PresetLoadResult load = service.Load(Path.Combine(presets, "p"));
+        PresetLoadResult load = service.Load(folder);
         if (!load.Ok || load.Manifest == null)
             return "presets: валидный пресет не загрузился: " + string.Join("; ", load.Diagnostics);
 
         PresetManifest manifest = load.Manifest;
-        string presetRoot = load.Entry.FolderPath;
-        PresetCompileResult compiled = PresetCompiler.Compile(manifest, presetRoot);
+        PresetCompileResult compiled = PresetCompiler.Compile(manifest, folder);
         if (!compiled.Ok || compiled.Program == null)
             return "presets: пресет не компилируется: " + string.Join("; ", compiled.Diagnostics);
-        if (compiled.Layers.Count != 1 || compiled.Instances.Count != 1)
-            return "presets: слой/экземпляр не собраны";
-        if (compiled.Instances[0].Name != "terrain.surface")
-            return "presets: имя экземпляра: " + compiled.Instances[0].Name;
+        if (compiled.Layers.Count != 2 || compiled.Instances.Count != 2)
+            return "presets: слои/экземпляры не собраны";
+        if (compiled.Instances[0].Name != "layer.surface"
+            || compiled.Instances[1].Name != "shared.surface")
+        {
+            return "presets: имена экземпляров " + string.Join(", ", compiled.Instances.Select(i => i.Name));
+        }
 
         var span = new ChunkSpan(0, 0, 0, 0, 0, 0);
         string[] before = Directory.GetFiles(root.Root, "*", SearchOption.AllDirectories)
             .OrderBy(p => p, StringComparer.Ordinal).ToArray();
         Heightmap map = PresetPreview.Run(new PresetPreviewOptions
         {
-            PresetRoot = presetRoot,
+            PresetRoot = folder,
             Manifest = manifest,
             Span = span,
             Seed = 5
@@ -168,7 +249,7 @@ public static partial class ScriptSelfTest
             {
                 PresetPreview.Run(new PresetPreviewOptions
                 {
-                    PresetRoot = presetRoot,
+                    PresetRoot = folder,
                     Manifest = manifest,
                     Span = span,
                     Seed = 5,
@@ -184,7 +265,7 @@ public static partial class ScriptSelfTest
         var data = new DataPaths(Path.Combine(root.Root, "data"));
         PresetRunOptions Options(bool dryRun, bool overwrite) => new()
         {
-            PresetRoot = presetRoot,
+            PresetRoot = folder,
             Manifest = manifest,
             WorldPath = world,
             Span = span,
@@ -212,37 +293,9 @@ public static partial class ScriptSelfTest
         if (!firstBytes.AsSpan().SequenceEqual(File.ReadAllBytes(chunkPath)))
             return "presets: два прогона с одним seed дали разные байты";
 
-        // Terrain runtime goes through the same GenerationRequest as the built-in generator.
-        Directory.CreateDirectory(Path.Combine(presets, "terrain"));
-        File.WriteAllText(Path.Combine(presets, "terrain", PresetJson.FileName),
-            "{ \"schemaVersion\": 1, \"id\": \"terrain\", \"name\": \"Рельеф\", \"runtime\": \"terrain\", "
-            + "\"terrain\": { \"mode\": \"terrain\", \"seed\": 3, \"baseHeight\": 20, \"amplitude\": 0, "
-            + "\"frequency\": 0.05, \"fadeWidth\": 0, \"flatHeight\": 0, \"waterLevel\": 0, "
-            + "\"riverDepth\": 5, \"coalPercent\": 0, \"ironPercent\": 0, \"goldPercent\": 0, "
-            + "\"waterfalls\": false, \"sunLevel\": 1 } }");
-        PresetLoadResult terrainLoad = service.Load(Path.Combine(presets, "terrain"));
-        if (!terrainLoad.Ok || terrainLoad.Manifest?.Terrain == null)
-            return "presets: terrain-пресет не загрузился: " + string.Join("; ", terrainLoad.Diagnostics);
-        GenerationRequest request = terrainLoad.Manifest.Terrain.ToRequest(span, 3, 1);
-        byte[] expected = WorldGenerator.BuildChunk(request, 0, 0, 0);
-
-        string terrainWorld = Path.Combine(root.Root, "terrain-world");
-        Directory.CreateDirectory(terrainWorld);
-        OperationResult terrainRun = PresetOperation.Run(new PresetRunOptions
-        {
-            PresetRoot = Path.Combine(presets, "terrain"),
-            Manifest = terrainLoad.Manifest,
-            WorldPath = terrainWorld,
-            Span = span,
-            Seed = 3,
-            DefaultLight = 1,
-            DataPaths = data
-        });
-        if (terrainRun.Status != "ok")
-            return "presets: terrain-прогон " + terrainRun.Status + ": " + string.Join("; ", terrainRun.Errors);
-        string terrainChunk = ChunkFiles.ChunkPath(terrainWorld, 0, 0, 0);
-        if (!File.Exists(terrainChunk) || !expected.AsSpan().SequenceEqual(File.ReadAllBytes(terrainChunk)))
-            return "presets: terrain-пресет не совпал с WorldGenerator";
+        PresetPlan plan = PresetOperation.BuildPlan(folder, manifest, span, world, overwrite: false);
+        if (!plan.Ok || plan.TotalChunks != 1 || plan.SkipChunks != 1)
+            return "presets: BuildPlan " + plan.TotalChunks + "/" + plan.SkipChunks;
 
         return "ok";
     }

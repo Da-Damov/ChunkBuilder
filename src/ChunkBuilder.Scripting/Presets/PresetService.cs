@@ -98,14 +98,17 @@ public sealed class PresetService
         }
 
         Directory.CreateDirectory(folder);
+        if (manifest.SchemaVersion <= 0)
+            manifest.SchemaVersion = PresetManifest.CurrentSchemaVersion;
         string manifestPath = Path.Combine(folder, PresetJson.FileName);
         PresetJson.Save(manifestPath, manifest);
-        messages.AddRange(PresetValidator.Validate(manifest, folder));
+        PresetSchemas.WriteTo(folder);
+        PresetLoadResult reloaded = PresetLoader.Load(folder, PresetSource.User);
         return new PresetSaveResult
         {
             FolderPath = folder,
             ManifestPath = manifestPath,
-            Diagnostics = messages
+            Diagnostics = reloaded.Diagnostics
         };
     }
 
@@ -198,6 +201,7 @@ public sealed class PresetService
         if (!string.IsNullOrWhiteSpace(newName))
             copied.Manifest.Name = newName;
         PresetJson.Save(Path.Combine(target, PresetJson.FileName), copied.Manifest);
+        PresetSchemas.WriteTo(target);
 
         diagnostics = messages;
         return Load(target).Entry;
@@ -979,18 +983,17 @@ public sealed class PresetService
         foreach (string folder in EnumeratePresetFolders(paths.DraftDir))
         {
             string manifestPath = Path.Combine(folder, PresetJson.FileName);
-            PresetLoadResult load = PresetCatalog.LoadFolder(folder, PresetSource.User);
+            PresetLoadResult load = PresetLoader.Load(folder, PresetSource.User);
             PresetManifest? manifest = load.Manifest;
             result.Add(new PresetDraftInfo
             {
                 Id = string.IsNullOrWhiteSpace(manifest?.Id) ? Path.GetFileName(folder) : manifest!.Id,
                 Name = string.IsNullOrWhiteSpace(manifest?.Name) ? Path.GetFileName(folder) : manifest!.Name,
                 FolderPath = folder,
-                Runtime = manifest?.Runtime ?? PresetRuntime.Scripts,
                 LastWriteUtc = File.GetLastWriteTimeUtc(manifestPath),
-                IsEmpty = manifest == null || !manifest.Layers.Any(layer => layer.Enabled
-                    && layer.Nodes.Any(node => node.Enabled)),
+                IsEmpty = manifest == null || manifest.IsLegacyV1 || !manifest.HasEnabledSteps,
                 IsBroken = load.Entry.IsBroken,
+                IsLegacyV1 = manifest?.IsLegacyV1 ?? false,
                 Diagnostics = load.Diagnostics
             });
         }
@@ -1037,14 +1040,17 @@ public sealed class PresetService
 
         Directory.CreateDirectory(folder);
         manifest.Id = id;
+        if (manifest.SchemaVersion <= 0)
+            manifest.SchemaVersion = PresetManifest.CurrentSchemaVersion;
         string manifestPath = Path.Combine(folder, PresetJson.FileName);
         PresetJson.Save(manifestPath, manifest);
-        messages.AddRange(PresetValidator.Validate(manifest, folder));
+        PresetSchemas.WriteTo(folder);
+        PresetLoadResult reloaded = PresetLoader.Load(folder, PresetSource.User);
         return new PresetSaveResult
         {
             FolderPath = folder,
             ManifestPath = manifestPath,
-            Diagnostics = messages
+            Diagnostics = reloaded.Diagnostics
         };
     }
 
@@ -1101,23 +1107,30 @@ public sealed class PresetService
 
         try
         {
-            Directory.CreateDirectory(target);
-            foreach (string file in PresetPaths.EnumerateFiles(sourceFolder))
+            if (source.IsLegacyV1)
             {
-                string relative = Path.GetRelativePath(sourceFolder, file);
-                if (!PresetPaths.TryResolveInside(sourceFolder, relative, out string full, out string error))
+                PresetMigration.MigrateV1ToFolder(sourceFolder, target, messages);
+            }
+            else
+            {
+                Directory.CreateDirectory(target);
+                foreach (string file in PresetPaths.EnumerateFiles(sourceFolder))
                 {
-                    messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid,
-                        PresetSeverity.Warning, "Файл пропущен при копировании: " + error, file));
-                    continue;
-                }
+                    string relative = Path.GetRelativePath(sourceFolder, file);
+                    if (!PresetPaths.TryResolveInside(sourceFolder, relative, out string full, out string error))
+                    {
+                        messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid,
+                            PresetSeverity.Warning, "Файл пропущен при копировании: " + error, file));
+                        continue;
+                    }
 
-                string destination = Path.Combine(target, relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                File.Copy(full, destination, overwrite: false);
+                    string destination = Path.Combine(target, relative);
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    File.Copy(full, destination, overwrite: false);
+                }
             }
 
-            PresetLoadResult copied = PresetCatalog.LoadFolder(target, PresetSource.User);
+            PresetLoadResult copied = PresetLoader.Load(target, PresetSource.User);
             if (copied.Manifest == null)
             {
                 messages.AddRange(copied.Diagnostics);
@@ -1130,6 +1143,7 @@ public sealed class PresetService
             if (!string.IsNullOrWhiteSpace(newName))
                 copied.Manifest.Name = newName;
             PresetJson.Save(Path.Combine(target, PresetJson.FileName), copied.Manifest);
+            PresetSchemas.WriteTo(target);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -1151,14 +1165,9 @@ public sealed class PresetService
     /// copied again), writes preset.json atomically and, with overwrite, sends the old user
     /// preset to .trash. The draft is gone after success (preset-format.md §11).
     /// </summary>
-    public PresetEntry? PromoteDraft(PresetManifest manifest, string newId, string newName,
-        bool overwrite, out IReadOnlyList<PresetDiagnostic> diagnostics)
-        => PromoteDraft(manifest, FindDraftId(manifest), newId, newName, overwrite, out diagnostics);
-
-    public PresetEntry? PromoteDraft(PresetManifest manifest, string draftId, string newId, string newName,
+    public PresetEntry? PromoteDraft(string draftId, string newId, string newName,
         bool overwrite, out IReadOnlyList<PresetDiagnostic> diagnostics)
     {
-        ArgumentNullException.ThrowIfNull(manifest);
         var messages = new List<PresetDiagnostic>();
         string id = newId ?? "";
         if (!PresetValidator.IdPattern.IsMatch(id))
@@ -1194,6 +1203,14 @@ public sealed class PresetService
             return null;
         }
 
+        PresetLoadResult draft = PresetLoader.Load(draftFolder, PresetSource.User);
+        if (draft.Manifest == null)
+        {
+            messages.AddRange(draft.Diagnostics);
+            diagnostics = messages;
+            return null;
+        }
+
         if (Directory.Exists(target))
         {
             if (!overwrite)
@@ -1204,7 +1221,7 @@ public sealed class PresetService
                 return null;
             }
 
-            PresetEntry existing = PresetCatalog.LoadFolder(target, PresetSource.User).Entry;
+            PresetEntry existing = PresetLoader.Load(target, PresetSource.User).Entry;
             if (!Delete(existing, out error))
             {
                 messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
@@ -1214,10 +1231,11 @@ public sealed class PresetService
             }
         }
 
-        manifest.Id = id;
+        draft.Manifest.Id = id;
         if (!string.IsNullOrWhiteSpace(newName))
-            manifest.Name = newName;
-        PresetJson.Save(Path.Combine(draftFolder, PresetJson.FileName), manifest);
+            draft.Manifest.Name = newName;
+        PresetJson.Save(Path.Combine(draftFolder, PresetJson.FileName), draft.Manifest);
+        PresetSchemas.WriteTo(draftFolder);
 
         Directory.CreateDirectory(paths.UserRoot);
         try
@@ -1232,10 +1250,42 @@ public sealed class PresetService
             return null;
         }
 
-        PresetLoadResult promoted = PresetCatalog.LoadFolder(target, PresetSource.User);
+        PresetLoadResult promoted = PresetLoader.Load(target, PresetSource.User);
         messages.AddRange(promoted.Diagnostics);
         diagnostics = messages;
         return promoted.Entry;
+    }
+
+    /// <summary>Old editor signature: the manifest is written into the draft before the move.</summary>
+    public PresetEntry? PromoteDraft(PresetManifest manifest, string newId, string newName,
+        bool overwrite, out IReadOnlyList<PresetDiagnostic> diagnostics)
+        => PromoteDraft(manifest, FindDraftId(manifest), newId, newName, overwrite, out diagnostics);
+
+    public PresetEntry? PromoteDraft(PresetManifest manifest, string draftId, string newId, string newName,
+        bool overwrite, out IReadOnlyList<PresetDiagnostic> diagnostics)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        string draftFolder = DraftPath(draftId);
+        if (draftFolder.Length == 0 || !File.Exists(Path.Combine(draftFolder, PresetJson.FileName)))
+        {
+            IReadOnlyList<PresetDraftInfo> drafts = ListDrafts();
+            draftFolder = drafts.Count > 0 ? drafts[0].FolderPath : "";
+            draftId = draftFolder.Length > 0 ? Path.GetFileName(draftFolder) : draftId;
+        }
+
+        if (draftFolder.Length == 0)
+        {
+            diagnostics = new[]
+            {
+                new PresetDiagnostic(PresetDiagnosticCodes.DraftMigration, PresetSeverity.Error,
+                    "Черновик не найден: " + draftId, paths.DraftDir)
+            };
+            return null;
+        }
+
+        manifest.Id = draftId;
+        PresetJson.Save(Path.Combine(draftFolder, PresetJson.FileName), manifest);
+        return PromoteDraft(draftId, newId, newName, overwrite, out diagnostics);
     }
 
     /// <summary>Draft id used by <see cref="PromoteDraft(PresetManifest, string, string, bool, out IReadOnlyList{PresetDiagnostic})"/>.</summary>

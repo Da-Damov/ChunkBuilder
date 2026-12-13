@@ -3,16 +3,20 @@ using System.Text.RegularExpressions;
 namespace ChunkBuilder.Scripting;
 
 /// <summary>
-/// Structural validation of a preset (preset-format.md §5, §12): field ranges, duplicates,
-/// runtime consistency, path containment and file existence. Script/generator checks that
-/// need compilation belong to <see cref="PresetCompiler"/>.
+/// Structural validation of a preset v2 (preset-format.md §4, §5, §12): field ranges,
+/// duplicate ids/paths, path containment and file existence. Script/generator checks that need
+/// compilation belong to <see cref="PresetCompiler"/>.
 /// </summary>
 public static class PresetValidator
 {
     public const int SupportedSchemaVersion = PresetManifest.CurrentSchemaVersion;
+    public const int SupportedLayerSchemaVersion = PresetLayerFile.CurrentSchemaVersion;
 
     public static readonly Regex IdPattern =
         new("^[a-z0-9][a-z0-9._-]{0,63}$", RegexOptions.CultureInvariant);
+
+    public static readonly Regex ColorPattern =
+        new("^#[0-9a-fA-F]{6}$", RegexOptions.CultureInvariant);
 
     public static IReadOnlyList<PresetDiagnostic> Validate(PresetManifest manifest, string presetRoot)
     {
@@ -26,16 +30,25 @@ public static class PresetValidator
             => result.Add(new PresetDiagnostic(code, severity, message, path, line, column));
 
         // ------------------------------------------------------------ schema and header
+        if (manifest.IsLegacyV1)
+        {
+            Add(PresetDiagnosticCodes.V1Legacy,
+                "Пресет в старом формате v1: запуск новым компилятором недоступен, только миграция в черновик.",
+                presetRoot, severity: PresetSeverity.Warning);
+            return Stable(result);
+        }
+
         if (manifest.SchemaVersion > SupportedSchemaVersion)
         {
             Add(PresetDiagnosticCodes.SchemaUnsupported,
                 "Версия схемы " + manifest.SchemaVersion + " новее поддерживаемой "
-                + SupportedSchemaVersion + ": обновите приложение. Пресет только для чтения.");
+                + SupportedSchemaVersion + ": обновите приложение. Пресет только для чтения.", presetRoot);
+            return Stable(result);
         }
-        else if (manifest.SchemaVersion < 1)
-        {
-            Add(PresetDiagnosticCodes.FieldInvalid, "schemaVersion должен быть не меньше 1.");
-        }
+
+        if (manifest.SchemaVersion != SupportedSchemaVersion)
+            Add(PresetDiagnosticCodes.FieldInvalid,
+                "schemaVersion должен быть " + SupportedSchemaVersion + ": " + manifest.SchemaVersion + ".");
 
         if (!IdPattern.IsMatch(manifest.Id ?? ""))
             Add(PresetDiagnosticCodes.IdInvalid,
@@ -57,237 +70,200 @@ public static class PresetValidator
         if (manifest.DefaultLight is < 0 or > 15)
             Add(PresetDiagnosticCodes.FieldInvalid, "defaultLight должен быть 0..15.");
 
-        // ------------------------------------------------------------ runtime and terrain
-        var terrainNodes = manifest.Layers
-            .SelectMany(layer => layer.Nodes)
-            .Where(node => node.Kind == PresetNodeKind.Terrain)
-            .ToList();
-        bool hasTerrainNode = terrainNodes.Count > 0;
-        bool hasTerrainFallback = manifest.Terrain != null;
-        bool hasLayers = manifest.Layers.Count > 0;
+        if (manifest.Run.Backup is not (PresetBackupMode.Touched or PresetBackupMode.None))
+            Add(PresetDiagnosticCodes.FieldInvalid, "run.backup: только touched или none.");
 
-        if (manifest.Runtime == PresetRuntime.Terrain)
-        {
-            if (hasTerrainNode)
-            {
-                if (terrainNodes.Count != 1)
-                    Add(PresetDiagnosticCodes.TerrainNodeInvalid,
-                        "В terrain-пресете должен быть ровно один terrain-узел.");
-                if (manifest.Layers.Count(layer => layer.Enabled) != 1)
-                    Add(PresetDiagnosticCodes.TerrainNodeInvalid,
-                        "В terrain-пресете должен быть ровно один включённый слой.");
-                if (manifest.Layers.Any(layer => layer.Nodes.Any(node => node.Kind != PresetNodeKind.Terrain))
-                    || manifest.Layers.Any(layer => layer.Builds.Count > 0 || layer.DisabledBuilds.Count > 0)
-                    || manifest.BuildPool.Count > 0)
-                {
-                    Add(PresetDiagnosticCodes.TerrainNodeInvalid,
-                        "Terrain-пресет не может содержать скрипты, постройки и пулы построек.");
-                }
-
-                foreach (PresetNode node in terrainNodes)
-                {
-                    if (!node.Enabled)
-                        Add(PresetDiagnosticCodes.TerrainNodeInvalid,
-                            "Выключенный terrain-узел делает пресет невалидным для запуска.");
-                    if (node.Terrain == null)
-                        Add(PresetDiagnosticCodes.FieldInvalid,
-                            "terrain-узел требует блок terrain.");
-                }
-
-                if (manifest.Layers.Any(layer => !layer.Enabled
-                                                 && layer.Nodes.Any(node => node.Kind == PresetNodeKind.Terrain)))
-                {
-                    Add(PresetDiagnosticCodes.TerrainNodeInvalid,
-                        "Terrain-узел находится в выключенном слое: запуск невозможен.");
-                }
-
-                if (hasTerrainFallback)
-                {
-                    TerrainPresetSettings? nodeSettings = terrainNodes[0].Terrain;
-                    if (nodeSettings != null && nodeSettings.Matches(manifest.Terrain))
-                    {
-                        Add(PresetDiagnosticCodes.TerrainDuplicate,
-                            "Есть и terrain-узел, и блок terrain с теми же значениями: главнее узел.",
-                            severity: PresetSeverity.Warning);
-                    }
-                    else
-                    {
-                        Add(PresetDiagnosticCodes.TerrainDuplicate,
-                            "Terrain-узел и блок terrain расходятся: значения узла главнее.");
-                    }
-                }
-            }
-            else if (hasTerrainFallback)
-            {
-                if (hasLayers)
-                    Add(PresetDiagnosticCodes.RuntimeMixed,
-                        "Нельзя одновременно задавать layers и terrain: гибридные пресеты не поддерживаются.");
-            }
-            else
-            {
-                Add(PresetDiagnosticCodes.TerrainMissing,
-                    "runtime=terrain требует terrain-узел или блок terrain.");
-            }
-        }
-        else
-        {
-            if (hasTerrainFallback)
-                Add(PresetDiagnosticCodes.RuntimeMixed, "runtime=scripts не использует terrain.");
-            if (hasTerrainNode)
-                Add(PresetDiagnosticCodes.TerrainNodeInvalid,
-                    "Terrain-узел допустим только при runtime=terrain.");
-        }
-
-        TerrainPresetSettings? terrainSettings = manifest.Runtime == PresetRuntime.Terrain
-            ? (terrainNodes.FirstOrDefault(node => node.Terrain != null)?.Terrain ?? manifest.Terrain)
-            : manifest.Terrain;
-        if (terrainSettings != null)
-        {
-            if (manifest.Runtime == PresetRuntime.Terrain && terrainSettings.Seed is < 0 or > 999999)
-                Add(PresetDiagnosticCodes.FieldInvalid, "terrain.seed должен быть 0..999999.");
-            GenerationRequest request = terrainSettings.ToRequest(
-                new ChunkSpan(0, 0, 0, 0, 0, 0), terrainSettings.Seed, terrainSettings.SunLevel);
-            var errors = new List<string>();
-            var warnings = new List<string>();
-            request.Validate(errors, warnings);
-            foreach (string error in errors)
-                Add(PresetDiagnosticCodes.FieldInvalid, "terrain: " + error);
-            foreach (string warning in warnings)
-                Add(PresetDiagnosticCodes.FieldInvalid, "terrain: " + warning, severity: PresetSeverity.Warning);
-        }
-
-        // ------------------------------------------------------------ paths
-        void CheckFile(string? relative, string? extension, string what)
-        {
-            if (!PresetPaths.TryResolveInside(presetRoot, relative, out string full, out string error))
-            {
-                Add(PresetDiagnosticCodes.PathInvalid, what + ": " + error, relative ?? "");
-                return;
-            }
-
-            if (!File.Exists(full))
-            {
-                Add(PresetDiagnosticCodes.FileMissing, what + " не найден: " + relative, full);
-                return;
-            }
-
-            if (extension != null && !full.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
-                Add(PresetDiagnosticCodes.FieldInvalid, what + " должен быть " + extension + ": " + relative, full);
-        }
-
+        // ------------------------------------------------------------ icon
         if (manifest.Icon != null)
-            CheckFile(manifest.Icon, ".png", "icon");
-
-        foreach (string build in manifest.BuildPool)
-            CheckFile(build, ".bsbuild", "buildPool");
-
-        // ------------------------------------------------------------ layers and nodes
-        var layerIds = new HashSet<string>(StringComparer.Ordinal);
-        var layerNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (PresetLayer layer in manifest.Layers)
         {
-            string layerId = layer.Id ?? "";
-            if (!IdPattern.IsMatch(layerId))
-                Add(PresetDiagnosticCodes.FieldInvalid, "layer.id не по шаблону: «" + layerId + "».");
-            if (!layerIds.Add(layerId))
-                Add(PresetDiagnosticCodes.LayerDuplicate, "layer.id повторяется: «" + layerId + "».");
-
-            if (string.IsNullOrWhiteSpace(layer.Name) || layer.Name.Length > 80)
-                Add(PresetDiagnosticCodes.FieldInvalid, "layer.name должен быть 1..80 символов.");
-            else if (!layerNames.Add(layer.Name))
-                Add(PresetDiagnosticCodes.LayerDuplicate, "layer.name повторяется: «" + layer.Name + "».");
-
-            foreach (string build in layer.Builds)
-                CheckFile(build, ".bsbuild", "layer " + layerId + ": builds");
-            foreach (string build in layer.DisabledBuilds)
-            {
-                if (!layer.Builds.Contains(build, StringComparer.Ordinal))
-                    Add(PresetDiagnosticCodes.FieldInvalid,
-                        "disabledBuilds: путь не из builds слоя " + layerId + ": " + build,
-                        severity: PresetSeverity.Warning);
-            }
-
-            var nodeIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (PresetNode node in layer.Nodes)
-            {
-                string nodeId = node.Id ?? "";
-                if (!IdPattern.IsMatch(nodeId))
-                    Add(PresetDiagnosticCodes.FieldInvalid,
-                        "node.id не по шаблону: «" + nodeId + "» (слой " + layerId + ").");
-                if (!nodeIds.Add(nodeId))
-                    Add(PresetDiagnosticCodes.NodeDuplicate,
-                        "node.id повторяется в слое " + layerId + ": «" + nodeId + "».");
-
-                if (node.Kind == PresetNodeKind.Script)
-                {
-                    if (string.IsNullOrWhiteSpace(node.Script))
-                        Add(PresetDiagnosticCodes.FieldInvalid,
-                            "Узел script должен указывать script (слой " + layerId + ", узел " + nodeId + ").");
-                    else
-                        CheckFile(node.Script, ".cubic", "script узла " + layerId + "." + nodeId);
-
-                    if (node.Build != null)
-                        Add(PresetDiagnosticCodes.FieldInvalid,
-                            "Узел script не может иметь build (слой " + layerId + ", узел " + nodeId + ").");
-                    if (node.Placement != null)
-                        Add(PresetDiagnosticCodes.FieldInvalid,
-                            "Узел script не может иметь placement (слой " + layerId + ", узел " + nodeId + ").");
-                    if (node.Terrain != null)
-                        Add(PresetDiagnosticCodes.FieldInvalid,
-                            "Узел script не может иметь terrain (слой " + layerId + ", узел " + nodeId + ").");
-                }
-                else if (node.Kind == PresetNodeKind.Build)
-                {
-                    if (string.IsNullOrWhiteSpace(node.Build))
-                        Add(PresetDiagnosticCodes.FieldInvalid,
-                            "Узел build должен указывать build (слой " + layerId + ", узел " + nodeId + ").");
-                    else
-                        CheckFile(node.Build, ".bsbuild", "build узла " + layerId + "." + nodeId);
-
-                    if (node.Script != null || node.Generator != null)
-                        Add(PresetDiagnosticCodes.FieldInvalid,
-                            "Узел build не может иметь script/generator (слой " + layerId + ", узел " + nodeId + ").");
-                    if (node.Terrain != null)
-                        Add(PresetDiagnosticCodes.FieldInvalid,
-                            "Узел build не может иметь terrain (слой " + layerId + ", узел " + nodeId + ").");
-                    ValidatePlacement(node.Placement ?? new BuildPlacement(), layerId, nodeId, Add);
-                }
-                else
-                {
-                    if (node.Script != null || node.Generator != null || node.Build != null
-                        || node.Placement != null)
-                    {
-                        Add(PresetDiagnosticCodes.FieldInvalid,
-                            "Узел terrain не может иметь script/generator/build/placement (слой "
-                            + layerId + ", узел " + nodeId + ").");
-                    }
-                }
-            }
+            if (!PresetPaths.TryResolveInside(presetRoot, manifest.Icon, out string iconFull, out string iconError))
+                Add(PresetDiagnosticCodes.PathInvalid, "icon: " + iconError, manifest.Icon);
+            else if (!File.Exists(iconFull))
+                Add(PresetDiagnosticCodes.FileMissing, "icon не найден: " + manifest.Icon, iconFull);
+            else if (!iconFull.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                Add(PresetDiagnosticCodes.FieldInvalid, "icon должен быть .png: " + manifest.Icon, iconFull);
         }
 
-        // ------------------------------------------------------------ reserved recipe file
-        foreach (string file in PresetPaths.EnumerateFiles(presetRoot, "*.cubic"))
+        // ------------------------------------------------------------ layer index
+        var seenPaths = new HashSet<string>(StringComparer.Ordinal);
+        var seenLayerIds = new HashSet<string>(StringComparer.Ordinal);
+        var loaded = manifest.LoadedLayers;
+        foreach (string folder in manifest.Layers)
         {
-            string name = Path.GetFileName(file);
-            if (name.Equals(ScriptCompiler.DefaultRecipeName, StringComparison.OrdinalIgnoreCase)
-                || name.Equals(ScriptCompiler.DefaultRecipeNameEnglish, StringComparison.OrdinalIgnoreCase))
+            string normalized = (folder ?? "").Replace('\\', '/').TrimEnd('/');
+            if (normalized.Length == 0)
             {
-                Add(PresetDiagnosticCodes.RecipeReserved,
-                    "Файл рецепта запрещён в пресете: рецепт строится из preset.json.", file);
+                Add(PresetDiagnosticCodes.LayerInvalid, "Пустой путь слоя в layers.");
+                continue;
+            }
+
+            if (!seenPaths.Add(normalized))
+                Add(PresetDiagnosticCodes.LayerDuplicate, "Путь слоя повторяется: " + normalized, normalized);
+        }
+
+        foreach (PresetLayerEntry entry in loaded)
+        {
+            PresetLayerFile? layer = entry.Layer;
+            if (layer == null)
+                continue;
+
+            if (!seenLayerIds.Add(layer.Id ?? ""))
+                Add(PresetDiagnosticCodes.LayerIdDuplicate,
+                    "layer.id повторяется: «" + layer.Id + "».", entry.FolderPath);
+
+            AdditionalLayerDiagnostics(entry, presetRoot, Add);
+        }
+
+        // ------------------------------------------------------------ reserved names
+        foreach (string file in PresetPaths.EnumerateFiles(presetRoot))
+        {
+            string relative = Path.GetRelativePath(presetRoot, file).Replace('\\', '/');
+            if (PresetPaths.IsReservedName(relative))
+            {
+                Add(PresetDiagnosticCodes.ReservedName,
+                    "Зарезервированное имя в пресете: " + relative, file);
             }
         }
 
         // ------------------------------------------------------------ runnable content
-        if (manifest.Runtime == PresetRuntime.Scripts
-            && !manifest.Layers.Any(layer => layer.Enabled
-                                             && layer.Nodes.Any(node => node.Enabled)))
+        // The empty warning needs the loaded layers; a manifest that was not loaded yet
+        // (Save before Load) must not be reported as empty.
+        bool layersKnown = manifest.Layers.Count == 0 || loaded.Count > 0;
+        if (layersKnown && !manifest.HasEnabledSteps)
         {
             Add(PresetDiagnosticCodes.Empty,
-                "Нет включённых слоёв с узлами: запуск недоступен.", severity: PresetSeverity.Warning);
+                "Нет включённых слоёв с шагами: запуск недоступен.", presetRoot,
+                severity: PresetSeverity.Warning);
         }
 
-        // Stable order and no duplicate messages.
-        return result
+        return Stable(result);
+    }
+
+    /// <summary>Deep validation of one loaded layer (preset-format.md §5).</summary>
+    public static IReadOnlyList<PresetDiagnostic> ValidateLayer(PresetLayerEntry entry, string presetRoot)
+    {
+        var result = new List<PresetDiagnostic>();
+        void Add(string code, string message, string path = "", int line = 0, int column = 0,
+            PresetSeverity severity = PresetSeverity.Error)
+            => result.Add(new PresetDiagnostic(code, severity, message, path, line, column));
+
+        AdditionalLayerDiagnostics(entry, presetRoot, Add);
+        return Stable(result);
+    }
+
+    static void AdditionalLayerDiagnostics(PresetLayerEntry entry, string presetRoot,
+        Action<string, string, string, int, int, PresetSeverity> add)
+    {
+        PresetLayerFile? layer = entry.Layer;
+        if (layer == null)
+            return;
+
+        layer.Normalize();
+        string at = " (слой " + (string.IsNullOrWhiteSpace(layer.Id) ? entry.FolderPath : layer.Id) + ")";
+        if (layer.SchemaVersion > SupportedLayerSchemaVersion)
+            add(PresetDiagnosticCodes.LayerInvalid,
+                "layer.schemaVersion " + layer.SchemaVersion + " новее поддерживаемой "
+                + SupportedLayerSchemaVersion + at, entry.FolderPath, 0, 0, PresetSeverity.Error);
+
+        if (!IdPattern.IsMatch(layer.Id ?? ""))
+            add(PresetDiagnosticCodes.FieldInvalid, "layer.id не по шаблону: «" + layer.Id + "»", entry.FolderPath, 0, 0, PresetSeverity.Error);
+        if (string.IsNullOrWhiteSpace(layer.Name) || layer.Name.Length > 80)
+            add(PresetDiagnosticCodes.FieldInvalid, "layer.name должен быть 1..80 символов" + at, entry.FolderPath, 0, 0, PresetSeverity.Error);
+        if (!string.IsNullOrEmpty(layer.Color) && !ColorPattern.IsMatch(layer.Color))
+            add(PresetDiagnosticCodes.FieldInvalid, "layer.color должен быть #rrggbb: «" + layer.Color + "»" + at, entry.FolderPath, 0, 0, PresetSeverity.Error);
+
+        var stepIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (PresetLayerStep step in layer.Steps)
+        {
+            if (!IdPattern.IsMatch(step.Id ?? ""))
+                add(PresetDiagnosticCodes.FieldInvalid,
+                    "step.id не по шаблону: «" + step.Id + "»" + at, entry.FolderPath, 0, 0, PresetSeverity.Error);
+            if (!stepIds.Add(step.Id ?? ""))
+                add(PresetDiagnosticCodes.StepDuplicate,
+                    "step.id повторяется в слое: «" + step.Id + "»" + at, entry.FolderPath, 0, 0, PresetSeverity.Error);
+
+            if (!string.IsNullOrWhiteSpace(step.Name) && step.Name.Length > 80)
+                add(PresetDiagnosticCodes.FieldInvalid, "step.name длиннее 80 символов" + at, entry.FolderPath, 0, 0, PresetSeverity.Error);
+
+            if (string.IsNullOrWhiteSpace(step.Script))
+            {
+                add(PresetDiagnosticCodes.FieldInvalid,
+                    "Шаг должен указывать script" + at, entry.FolderPath, 0, 0, PresetSeverity.Error);
+                continue;
+            }
+
+            string script = step.Script.Replace('\\', '/');
+            if (script.StartsWith("shared/", StringComparison.Ordinal))
+            {
+                if (!PresetPaths.TryResolveInside(presetRoot, script, out string sharedFull, out string sharedError))
+                {
+                    add(PresetDiagnosticCodes.SharedPathInvalid, "script: " + sharedError, script, 0, 0, PresetSeverity.Error);
+                }
+                else if (!PresetPaths.IsInside(PresetPaths.SharedFolder(presetRoot), sharedFull))
+                {
+                    add(PresetDiagnosticCodes.SharedPathInvalid,
+                        "script должен оставаться внутри shared/: " + script, script, 0, 0, PresetSeverity.Error);
+                }
+                else if (!File.Exists(sharedFull))
+                {
+                    add(PresetDiagnosticCodes.SharedFileMissing, "Нет файла в shared: " + script, sharedFull, 0, 0, PresetSeverity.Error);
+                }
+                else if (!sharedFull.EndsWith(".cubic", StringComparison.OrdinalIgnoreCase))
+                {
+                    add(PresetDiagnosticCodes.SharedPathInvalid, "Скрипт должен быть .cubic: " + script, sharedFull, 0, 0, PresetSeverity.Error);
+                }
+            }
+            else if (script.Contains("shared/", StringComparison.Ordinal))
+            {
+                add(PresetDiagnosticCodes.SharedPathInvalid,
+                    "Ссылка на shared допускается только от корня: " + script, script, 0, 0, PresetSeverity.Error);
+            }
+            else
+            {
+                if (!PresetPaths.TryResolveInside(entry.AbsoluteFolderPath, script, out string full, out string error))
+                {
+                    add(PresetDiagnosticCodes.PathInvalid, "script: " + error, script, 0, 0, PresetSeverity.Error);
+                }
+                else if (!File.Exists(full))
+                {
+                    add(PresetDiagnosticCodes.FileMissing, "Скрипт не найден: " + script, full, 0, 0, PresetSeverity.Error);
+                }
+                else if (!full.EndsWith(".cubic", StringComparison.OrdinalIgnoreCase))
+                {
+                    add(PresetDiagnosticCodes.PathInvalid, "Скрипт должен быть .cubic: " + script, full, 0, 0, PresetSeverity.Error);
+                }
+            }
+
+            foreach (string key in step.Parameters.Keys)
+            {
+                if (string.IsNullOrWhiteSpace(key))
+                    add(PresetDiagnosticCodes.FieldInvalid, "Пустой ключ параметра" + at, entry.FolderPath, 0, 0, PresetSeverity.Error);
+            }
+        }
+
+        foreach (string build in layer.DisabledBuilds)
+        {
+            if (!PresetPaths.TryResolveInside(presetRoot, build, out string full, out string error))
+            {
+                add(PresetDiagnosticCodes.PathInvalid, "disabledBuilds: " + error, build, 0, 0, PresetSeverity.Error);
+                continue;
+            }
+
+            if (!build.Replace('\\', '/').StartsWith("builds/", StringComparison.Ordinal)
+                && !build.Replace('\\', '/').StartsWith("shared/builds/", StringComparison.Ordinal))
+            {
+                add(PresetDiagnosticCodes.FieldInvalid,
+                    "disabledBuilds: путь не из builds/: " + build, build, 0, 0, PresetSeverity.Warning);
+            }
+            else if (!File.Exists(full))
+            {
+                add(PresetDiagnosticCodes.FileMissing, "Постройка не найдена: " + build, full, 0, 0, PresetSeverity.Warning);
+            }
+        }
+    }
+
+    static IReadOnlyList<PresetDiagnostic> Stable(List<PresetDiagnostic> result)
+        => result
             .GroupBy(d => (d.Code, d.Severity, d.Message, d.Path, d.Line, d.Column))
             .Select(g => g.First())
             .OrderBy(d => d.Path, StringComparer.Ordinal)
@@ -296,29 +272,4 @@ public static class PresetValidator
             .ThenBy(d => d.Code, StringComparer.Ordinal)
             .ThenBy(d => d.Message, StringComparer.Ordinal)
             .ToList();
-    }
-
-    static void ValidatePlacement(BuildPlacement placement, string layerId, string nodeId,
-        Action<string, string, string, int, int, PresetSeverity> add)
-    {
-        string at = " (слой " + layerId + ", узел " + nodeId + ")";
-        if (placement.ChancePercent is < 0 or > 100)
-            add(PresetDiagnosticCodes.FieldInvalid, "placement.chancePercent должен быть 0..100" + at, "", 0, 0, PresetSeverity.Error);
-        if (placement.Radius is < 0 or > 8)
-            add(PresetDiagnosticCodes.FieldInvalid, "placement.radius должен быть 0..8" + at, "", 0, 0, PresetSeverity.Error);
-        if (placement.Offset == null || placement.Offset.Length != 3)
-            add(PresetDiagnosticCodes.FieldInvalid, "placement.offset должен быть [X, Y, Z]" + at, "", 0, 0, PresetSeverity.Error);
-        else
-        {
-            if (placement.Offset[0] is < 0 or > 31 || placement.Offset[2] is < 0 or > 31)
-                add(PresetDiagnosticCodes.FieldInvalid, "placement.offset X/Z должны быть 0..31" + at, "", 0, 0, PresetSeverity.Error);
-            if (placement.Offset[1] is < -100 or > 200)
-                add(PresetDiagnosticCodes.FieldInvalid, "placement.offset Y должен быть -100..200" + at, "", 0, 0, PresetSeverity.Error);
-        }
-
-        if (placement.MinY > placement.MaxY)
-            add(PresetDiagnosticCodes.FieldInvalid, "placement.minY больше maxY" + at, "", 0, 0, PresetSeverity.Error);
-        if (placement.MinY is < -100 or > 200 || placement.MaxY is < -100 or > 200)
-            add(PresetDiagnosticCodes.FieldInvalid, "placement.minY/maxY должны быть -100..200" + at, "", 0, 0, PresetSeverity.Error);
-    }
 }

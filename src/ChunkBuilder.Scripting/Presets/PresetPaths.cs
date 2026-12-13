@@ -26,6 +26,30 @@ public sealed class PresetPaths
 
     public string UserRoot => Path.Combine(DataRoot, "Presets");
 
+    /// <summary>Read-only root of shared scripts/builds inside every preset (preset-format.md §6).</summary>
+    public static string SharedFolder(string presetRoot) => Path.Combine(presetRoot, "shared");
+
+    /// <summary>Layer folders have to live under this folder of the preset.</summary>
+    public static string LayersFolder(string presetRoot) => Path.Combine(presetRoot, "layers");
+
+    /// <summary>Reserved v1 leftovers that must never appear in a v2 preset (preset-format.md §3).</summary>
+    public static bool IsReservedName(string? relative)
+    {
+        string path = (relative ?? "").Replace('\\', '/').TrimStart('/');
+        if (path.Length == 0)
+            return false;
+        string[] parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        foreach (string part in parts)
+        {
+            if (part.Equals("_preset", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        string name = parts.Length == 0 ? "" : parts[^1];
+        return name.Equals(ScriptCompiler.DefaultRecipeName, StringComparison.OrdinalIgnoreCase)
+               || name.Equals(ScriptCompiler.DefaultRecipeNameEnglish, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Deleted presets are moved here, never removed from disk.</summary>
     public string TrashDir => Path.Combine(DataRoot, ".trash");
 

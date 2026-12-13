@@ -3207,7 +3207,7 @@ internal static class Program
         "preset check --preset \"<папка>\" [--json]\n" +
         "preset run --preset \"<папка>\" --world \"<мир>\" --from \"(X, Z, Y)\" [--to \"(X, Z, Y)\"]\n" +
         "    [--seed N] [--default-light 0..15] [--overwrite] [--backup touched|none] [--threads N]\n" +
-        "    [--allow-over-limit] [--rebuild] [--dry-run] [--yes] [--json]";
+        "    [--allow-over-limit] [--dry-run] [--yes] [--json]";
 
     static int RunPreset(string[] args)
     {
@@ -3242,9 +3242,6 @@ internal static class Program
         column = diagnostic.Column
     };
 
-    static string PresetRuntimeName(PresetRuntime runtime)
-        => runtime == PresetRuntime.Terrain ? "terrain" : "scripts";
-
     static int RunPresetList(string[] args)
     {
         var flags = ParseFlags(args, out string? parseError);
@@ -3276,7 +3273,7 @@ internal static class Program
         {
             Console.WriteLine(JsonSerializer.Serialize(new
             {
-                schemaVersion = 1,
+                schemaVersion = 2,
                 ok,
                 command = "preset list",
                 exitCode = 0,
@@ -3288,10 +3285,10 @@ internal static class Program
                     name = e.Name,
                     description = e.Description,
                     tags = e.Tags,
-                    runtime = PresetRuntimeName(e.Runtime),
                     source = e.Source == PresetSource.User ? "user" : "builtin",
                     folder = e.FolderPath,
                     schemaVersion = e.SchemaVersion,
+                    isLegacyV1 = e.IsLegacyV1,
                     shadowedBy = e.ShadowedBy,
                     isBroken = e.IsBroken,
                     diagnostics = e.Diagnostics.Select(PresetDiagnosticJson).ToArray()
@@ -3309,10 +3306,10 @@ internal static class Program
             string state = entry.ShadowedBy != null
                 ? " (скрыт: " + entry.ShadowedBy + ")"
                 : entry.IsBroken ? " (битый)" : "";
-            Console.WriteLine("  [" + PresetRuntimeName(entry.Runtime) + "] " + entry.Id
-                              + " «" + entry.Name + "» "
+            string legacy = entry.IsLegacyV1 ? " (v1 legacy)" : "";
+            Console.WriteLine("  " + entry.Id + " «" + entry.Name + "» "
                               + (entry.Source == PresetSource.User ? "user" : "builtin")
-                              + state + " " + entry.FolderPath);
+                              + legacy + state + " " + entry.FolderPath);
             foreach (PresetDiagnostic diagnostic in entry.Diagnostics)
                 Console.WriteLine("    " + diagnostic);
         }
@@ -3343,7 +3340,7 @@ internal static class Program
         PresetLoadResult load = service.Load(folder);
         var diagnostics = new List<PresetDiagnostic>(load.Diagnostics);
         PresetCompileResult? compiled = null;
-        if (load.Manifest != null && !load.ReadOnly && load.Manifest.Runtime == PresetRuntime.Scripts)
+        if (load.Manifest != null && !load.ReadOnly && !load.Manifest.IsLegacyV1)
         {
             compiled = PresetCompiler.Compile(load.Manifest, folder);
             diagnostics.AddRange(compiled.Diagnostics);
@@ -3355,14 +3352,14 @@ internal static class Program
         {
             Console.WriteLine(JsonSerializer.Serialize(new
             {
-                schemaVersion = 1,
+                schemaVersion = 2,
                 ok,
                 command = "preset check",
                 exitCode,
                 preset = folder,
                 id = load.Entry.Id,
                 name = load.Entry.Name,
-                runtime = PresetRuntimeName(load.Manifest?.Runtime ?? load.Entry.Runtime),
+                isLegacyV1 = load.Entry.IsLegacyV1,
                 readOnly = load.ReadOnly,
                 diagnostics = diagnostics.Select(PresetDiagnosticJson).ToArray(),
                 layers = compiled?.Layers ?? Array.Empty<string>(),
@@ -3372,8 +3369,8 @@ internal static class Program
         }
 
         Console.WriteLine("Пресет: " + folder);
-        Console.WriteLine("id: " + load.Entry.Id + ", имя: «" + load.Entry.Name + "», runtime: "
-                          + PresetRuntimeName(load.Manifest?.Runtime ?? load.Entry.Runtime)
+        Console.WriteLine("id: " + load.Entry.Id + ", имя: «" + load.Entry.Name + "»"
+                          + (load.Entry.IsLegacyV1 ? ", v1 legacy" : "")
                           + (load.ReadOnly ? ", только чтение" : ""));
         foreach (PresetDiagnostic diagnostic in diagnostics)
             Console.WriteLine(diagnostic.ToString());
@@ -3497,8 +3494,7 @@ internal static class Program
         }
 
         ChunkSpan span = ChunkSpan.Between(from, to);
-        if (manifest.Runtime == PresetRuntime.Terrain
-            && GenerateOperation.ExceedsSoftLimit(span) && !f.Has("--allow-over-limit"))
+        if (GenerateOperation.ExceedsSoftLimit(span) && !f.Has("--allow-over-limit"))
         {
             return Fail(json, "preset run", world, 1, new[]
             {
@@ -3517,7 +3513,7 @@ internal static class Program
             DefaultLight = defaultLight,
             Threads = threads,
             OverwriteExisting = f.Has("--overwrite") || manifest.Run.Overwrite,
-            DeleteExisting = f.Has("--rebuild"),
+            DeleteExisting = false,
             Backup = backup,
             CancellationToken = Shutdown.Token,
             DryRun = dryRun || !yes,
@@ -3534,13 +3530,12 @@ internal static class Program
         {
             Console.WriteLine(JsonSerializer.Serialize(new
             {
-                schemaVersion = 1,
+                schemaVersion = 2,
                 ok = exitCode == 0,
                 command = "preset run",
                 exitCode,
                 preset = folder,
                 presetId = manifest.Id,
-                runtime = PresetRuntimeName(manifest.Runtime),
                 world,
                 seed = effectiveSeed,
                 defaultLight = effectiveLight,
@@ -3568,7 +3563,7 @@ internal static class Program
         }
         else
         {
-            Console.WriteLine("Пресет: " + folder + " («" + manifest.Id + "», " + PresetRuntimeName(manifest.Runtime) + ")");
+            Console.WriteLine("Пресет: " + folder + " («" + manifest.Id + "»)");
             Console.WriteLine("Мир: " + world);
             Console.WriteLine("Чанков в области: " + span.Count + ", сид: " + effectiveSeed + ", свет: " + effectiveLight);
             foreach (string warning in result.Warnings)
@@ -3596,13 +3591,14 @@ internal static class Program
         string folder = Path.Combine(presets, "p");
         string world = Path.Combine(root.Root, "world");
         string data = Path.Combine(root.Root, "data");
-        Directory.CreateDirectory(Path.Combine(folder, "scripts"));
+        Directory.CreateDirectory(Path.Combine(folder, "layers", "01-слой", "scripts"));
         Directory.CreateDirectory(world);
         File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
-            "{ \"schemaVersion\": 1, \"id\": \"p\", \"name\": \"П\", \"runtime\": \"scripts\", "
-            + "\"layers\": [ { \"id\": \"l\", \"name\": \"Слой\", \"nodes\": [ { \"id\": \"n\", "
-            + "\"kind\": \"script\", \"script\": \"scripts/г.cubic\", \"generator\": \"г\" } ] } ] }");
-        File.WriteAllText(Path.Combine(folder, "scripts", "г.cubic"),
+            "{ \"schemaVersion\": 2, \"id\": \"p\", \"name\": \"П\", \"layers\": [ \"layers/01-слой\" ] }");
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"l\", \"name\": \"Слой\", \"steps\": [ { \"id\": \"n\", "
+            + "\"script\": \"scripts/г.cubic\", \"generator\": \"г\" } ] }");
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", "scripts", "г.cubic"),
             "@генератор(\"г\")\nфункция г(чанк):\n    чанк.поставить(\"stone\", 0, 0, 0)\n");
 
         int Run(string[] args, out string output)

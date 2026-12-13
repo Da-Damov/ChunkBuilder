@@ -17,12 +17,12 @@ public class PresetCatalogTests
 
         var catalog = new PresetCatalog(new[] { fixture.BuiltInRoot, fixture.PresetsRoot });
 
-        List<PresetEntry> entries = catalog.Entries.Where(e => e.Id == "surface").ToList();
-        Assert.Equal(2, entries.Count);
-        PresetEntry winner = Assert.Single(entries, e => e.ShadowedBy == null);
+        List<PresetEntry> surfaces = catalog.Entries.Where(e => e.Id == "surface").ToList();
+        Assert.Equal(2, surfaces.Count);
+        PresetEntry winner = Assert.Single(surfaces.Where(e => e.ShadowedBy == null));
         Assert.Equal(PresetSource.User, winner.Source);
         Assert.Equal("Пользовательская", winner.Name);
-        PresetEntry shadowed = Assert.Single(entries, e => e.ShadowedBy != null);
+        PresetEntry shadowed = Assert.Single(surfaces.Where(e => e.ShadowedBy != null));
         Assert.Equal(PresetSource.BuiltIn, shadowed.Source);
         Assert.Contains(catalog.Diagnostics, d => d.Code == PresetDiagnosticCodes.IdDuplicate);
     }
@@ -61,7 +61,7 @@ public class PresetCatalogTests
     {
         using var fixture = new PresetFixture();
         string folder = fixture.WritePreset("future",
-            PresetTestData.Manifest("future").Replace("\"schemaVersion\": 1", "\"schemaVersion\": 2", StringComparison.Ordinal));
+            PresetTestData.Manifest("future").Replace("\"schemaVersion\": 2", "\"schemaVersion\": 3", StringComparison.Ordinal));
 
         PresetEntry entry = Assert.Single(new PresetCatalog(new[] { fixture.PresetsRoot }).Entries);
         PresetLoadResult load = new PresetCatalog(new[] { fixture.PresetsRoot }).Load(entry);
@@ -80,7 +80,7 @@ public class PresetCatalogTests
     {
         using var fixture = new PresetFixture();
         string folder = fixture.WritePreset("negative",
-            PresetTestData.Manifest("negative", extra: "\"seed\": -5"));
+            "{ \"schemaVersion\": 2, \"id\": \"negative\", \"name\": \"negative\", \"seed\": -5, \"layers\": [] }");
 
         PresetLoadResult load = fixture.Service.Load(folder);
 
@@ -94,8 +94,11 @@ public class PresetCatalogTests
     {
         using var fixture = new PresetFixture();
         File.WriteAllText(Path.Combine(fixture.PresetsRoot, "outside.cubic"), "функция f(чанк):\n    вернуть\n");
-        fixture.WritePreset("escape", PresetTestData.Manifest("escape",
-            layers: PresetTestData.ScriptLayer(script: "../outside.cubic")));
+        string folder = fixture.WritePreset("escape", "{ \"schemaVersion\": 2, \"id\": \"escape\", \"name\": \"Побег\", \"layers\": [ \"layers/01-слой\" ] }", withScript: false);
+        Directory.CreateDirectory(Path.Combine(folder, "layers", "01-слой"));
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"l\", \"name\": \"L\", \"steps\": [ "
+            + "{ \"id\": \"n\", \"script\": \"../outside.cubic\" } ] }");
 
         PresetEntry entry = Assert.Single(new PresetCatalog(new[] { fixture.PresetsRoot }).Entries);
 
@@ -109,8 +112,11 @@ public class PresetCatalogTests
         using var fixture = new PresetFixture();
         string absolute = Path.Combine(fixture.PresetsRoot, "absolute.cubic");
         File.WriteAllText(absolute, "функция f(чанк):\n    вернуть\n");
-        fixture.WritePreset("absolute", PresetTestData.Manifest("absolute",
-            layers: PresetTestData.ScriptLayer(script: absolute)));
+        string folder = fixture.WritePreset("absolute", "{ \"schemaVersion\": 2, \"id\": \"absolute\", \"name\": \"Абсолютный\", \"layers\": [ \"layers/01-слой\" ] }", withScript: false);
+        Directory.CreateDirectory(Path.Combine(folder, "layers", "01-слой"));
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"l\", \"name\": \"L\", \"steps\": [ "
+            + "{ \"id\": \"n\", \"script\": \"" + absolute.Replace("\\", "\\\\") + "\" } ] }");
 
         PresetEntry entry = Assert.Single(new PresetCatalog(new[] { fixture.PresetsRoot }).Entries);
 
@@ -121,13 +127,18 @@ public class PresetCatalogTests
     public void SymlinkedFileOutside_IsRejected()
     {
         using var fixture = new PresetFixture();
-        string preset = fixture.WritePreset("link", PresetTestData.Manifest("link",
-            layers: PresetTestData.ScriptLayer(script: "scripts/link.cubic")));
+        string preset = fixture.WritePreset("link",
+            "{ \"schemaVersion\": 2, \"id\": \"link\", \"name\": \"Link\", \"layers\": [ \"layers/01-слой\" ] }",
+            withScript: false);
         string outside = Path.Combine(fixture.Root.Root, "outside.cubic");
         File.WriteAllText(outside, "функция f(чанк):\n    вернуть\n");
+        Directory.CreateDirectory(Path.Combine(preset, "layers", "01-слой", "scripts"));
+        File.WriteAllText(Path.Combine(preset, "layers", "01-слой", PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"l\", \"name\": \"L\", \"steps\": [ "
+            + "{ \"id\": \"n\", \"script\": \"scripts/link.cubic\" } ] }");
         try
         {
-            File.CreateSymbolicLink(Path.Combine(preset, "scripts", "link.cubic"), outside);
+            File.CreateSymbolicLink(Path.Combine(preset, "layers", "01-слой", "scripts", "link.cubic"), outside);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -194,13 +205,14 @@ public class PresetCatalogTests
     {
         using var fixture = new PresetFixture();
         string folder = Path.Combine(fixture.PresetsRoot, "manual");
-        Directory.CreateDirectory(Path.Combine(folder, "scripts"));
-        File.WriteAllText(Path.Combine(folder, "scripts", "г.cubic"), PresetTestData.GeneratorScript);
+        Directory.CreateDirectory(Path.Combine(folder, "layers", "01-слой", "scripts"));
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", "layer.json"),
+            "{ \"schemaVersion\": 1, \"id\": \"l\", \"name\": \"L\", \"steps\": null }");
         File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
-            "{ \"schemaVersion\": 1, \"id\": \"manual\", \"name\": \"Ручной\", \"tags\": null, "
-            + "\"layers\": [ null, { \"id\": \"l\", \"name\": \"L\", \"builds\": null, \"nodes\": [ null, "
-            + "{ \"id\": \"n\", \"kind\": \"script\", \"script\": \"scripts/г.cubic\", \"parameters\": null } ] } ], "
-            + "\"buildPool\": null, \"run\": null }");
+            "{ \"schemaVersion\": 2, \"id\": \"manual\", \"name\": \"Ручной\", \"tags\": null, "
+            + "\"layers\": [ \"layers/01-слой\" ], \"run\": null }");
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", "scripts", "г.cubic"),
+            PresetTestData.GeneratorScript);
 
         var catalog = new PresetCatalog(new[] { fixture.PresetsRoot });
 
@@ -211,9 +223,7 @@ public class PresetCatalogTests
         Assert.NotNull(load.Manifest);
         Assert.Empty(load.Manifest!.Tags);
         Assert.NotNull(load.Manifest.Run);
-        Assert.Single(load.Manifest.Layers);
-        Assert.Single(load.Manifest.Layers[0].Nodes);
-        Assert.NotNull(load.Manifest.Layers[0].Nodes[0].Parameters);
+        Assert.NotNull(load.Layers[0].Layer);
     }
 
     [Fact]
@@ -223,8 +233,7 @@ public class PresetCatalogTests
         for (int i = 0; i < 500; i++)
         {
             string id = "p" + i.ToString("000", System.Globalization.CultureInfo.InvariantCulture);
-            fixture.WritePreset(id, "{ \"schemaVersion\": 1, \"id\": \"" + id + "\", \"name\": \""
-                                     + id + "\", \"runtime\": \"scripts\", \"layers\": [] }", withScript: false);
+            fixture.WritePreset(id, PresetTestData.Manifest(id, id, ""), withScript: false);
         }
 
         var catalog = new PresetCatalog(new[] { fixture.PresetsRoot });

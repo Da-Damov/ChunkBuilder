@@ -81,15 +81,31 @@ public sealed class PresetCatalog
                     Name = other.Result.Entry.Name,
                     Description = other.Result.Entry.Description,
                     Tags = other.Result.Entry.Tags,
-                    Runtime = other.Result.Entry.Runtime,
                     Source = other.Result.Entry.Source,
                     FolderPath = other.Result.Entry.FolderPath,
                     SchemaVersion = other.Result.Entry.SchemaVersion,
                     ShadowedBy = winner.Result.Entry.FolderPath,
                     IsBroken = other.Result.Entry.IsBroken,
+                    IsLegacyV1 = other.Result.Entry.IsLegacyV1,
                     Diagnostics = other.Result.Entry.Diagnostics.Append(duplicate).ToList()
                 };
                 entries.Add(shadowed);
+            }
+        }
+
+        foreach (IGrouping<string, PresetEntry> group in entries
+                     .Where(entry => !string.IsNullOrWhiteSpace(entry.Name))
+                     .GroupBy(entry => entry.Name.Trim(), StringComparer.OrdinalIgnoreCase))
+        {
+            List<PresetEntry> sameName = group.ToList();
+            if (sameName.Count < 2)
+                continue;
+            string first = sameName[0].FolderPath;
+            foreach (PresetEntry entry in sameName.Skip(1))
+            {
+                diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.NameDuplicate,
+                    PresetSeverity.Warning,
+                    "Имя «" + entry.Name + "» уже используется: " + first + ".", entry.FolderPath));
             }
         }
 
@@ -178,45 +194,7 @@ public sealed class PresetCatalog
         return result;
     }
 
-    /// <summary>Reads one preset folder: JSON, validation and the light catalog entry.</summary>
+    /// <summary>Reads one preset folder: preset.json, layer.json files, validation and the light entry.</summary>
     public static PresetLoadResult LoadFolder(string folder, PresetSource source)
-    {
-        folder = Path.GetFullPath(folder);
-        string manifestPath = Path.Combine(folder, PresetJson.FileName);
-        PresetJson.TryReadManifest(manifestPath, out PresetManifest? manifest,
-            out IReadOnlyList<PresetDiagnostic> jsonDiagnostics);
-        var messages = new List<PresetDiagnostic>(jsonDiagnostics);
-
-        bool readOnly = false;
-        if (manifest != null)
-        {
-            readOnly = manifest.SchemaVersion > PresetValidator.SupportedSchemaVersion;
-            messages.AddRange(PresetValidator.Validate(manifest, folder));
-        }
-
-        string folderName = Path.GetFileName(folder);
-        var entry = new PresetEntry
-        {
-            Id = string.IsNullOrWhiteSpace(manifest?.Id) ? folderName : manifest!.Id,
-            Name = string.IsNullOrWhiteSpace(manifest?.Name) ? folderName : manifest!.Name,
-            Description = manifest?.Description ?? "",
-            Tags = manifest?.Tags ?? new List<string>(),
-            Runtime = manifest?.Runtime ?? PresetRuntime.Scripts,
-            Source = source,
-            FolderPath = folder,
-            SchemaVersion = manifest?.SchemaVersion ?? 0,
-            // A newer schema is read-only, not damaged: the editor still opens it with a banner.
-            IsBroken = manifest == null || messages.Any(d => d.Severity == PresetSeverity.Error
-                && d.Code != PresetDiagnosticCodes.SchemaUnsupported),
-            Diagnostics = messages
-        };
-
-        return new PresetLoadResult
-        {
-            Entry = entry,
-            Manifest = manifest,
-            Diagnostics = messages,
-            ReadOnly = readOnly
-        };
-    }
+        => PresetLoader.Load(folder, source);
 }
