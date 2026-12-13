@@ -17,90 +17,70 @@ public class PresetCompilerTests
     public void Compile_BuildsLayersAndInstances()
     {
         using var fixture = new PresetFixture();
-        string folder = fixture.WritePreset("p", PresetTestData.Manifest("p", "П",
-            layers: "[ { \"id\": \"terrain\", \"name\": \"Рельеф\", \"nodes\": [ "
-                    + "{ \"id\": \"surface\", \"kind\": \"script\", \"script\": \"scripts/генераторы.cubic\", "
-                    + "\"generator\": \"г\", \"parameters\": { \"высота\": 5 } } ] }, "
-                    + "{ \"id\": \"empty\", \"name\": \"Пустой\", \"nodes\": [] } ]"));
+        string folder = fixture.WritePreset("p", PresetTestData.Manifest("p", "П"));
 
         PresetCompileResult result = PresetCompiler.Compile(Load(fixture, folder).Manifest!, folder);
 
         Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
-        Assert.Equal(new[] { "Рельеф", "Пустой" }, result.Layers);
+        Assert.Equal(new[] { "layer" }, result.Layers);
         ScriptInstance instance = Assert.Single(result.Instances);
-        Assert.Equal("terrain.surface", instance.Name);
-        Assert.Equal("scripts/генераторы::г", instance.Generator);
-        Assert.Equal("Рельеф", instance.Layer);
+        Assert.Equal("layer.surface", instance.Name);
+        Assert.Equal("layers/01-слой/scripts/генераторы::г", instance.Generator);
+        Assert.Equal("layer", instance.Layer);
         Assert.Equal(5L, instance.Parameters["высота"]);
         Assert.Equal("stone", instance.Parameters["блок"]);
     }
 
     [Fact]
-    public void Compile_IsEquivalentToAManualRecipe()
+    public void Compile_MultipleLayersAndSteps_InOrder()
     {
         using var fixture = new PresetFixture();
-        string folder = fixture.WritePreset("p");
-        string recipePath = Path.Combine(fixture.Root.Root, "manual-recipe.cubic");
-        File.WriteAllText(recipePath,
-            "режим = ручной\n" +
-            "слои = [\"Рельеф\"]\n" +
-            "surface1 = использовать \"scripts/генераторы::г\" в слое \"Рельеф\" с { \"высота\": 5 }\n");
+        string first = Path.Combine(fixture.PresetsRoot, "p");
+        Directory.CreateDirectory(Path.Combine(first, "layers", "01-слой", "scripts"));
+        File.WriteAllText(Path.Combine(first, PresetJson.FileName),
+            "{ \"schemaVersion\": 2, \"id\": \"p\", \"name\": \"П\", \"layers\": [ \"layers/01-слой\", \"layers/02-общий\" ] }");
+        File.WriteAllText(Path.Combine(first, "layers", "01-слой", PresetLayerFile.FileName),
+            PresetTestData.LayerJson("first", "Первый"));
+        File.WriteAllText(Path.Combine(first, "layers", "01-слой", "scripts", "генераторы.cubic"), PresetTestData.GeneratorScript);
+        Directory.CreateDirectory(Path.Combine(first, "layers", "02-общий"));
+        File.WriteAllText(Path.Combine(first, "layers", "02-общий", PresetLayerFile.FileName),
+            PresetTestData.LayerJson("second", "Второй"));
+        string shared = Path.Combine(first, "shared", "scripts");
+        Directory.CreateDirectory(shared);
+        File.WriteAllText(Path.Combine(shared, "общий.cubic"),
+            "@генератор(\"о\")\nфункция о(чанк):\n    чанк.поставить(\"gold\", 0, 0, 0)\n");
+        File.WriteAllText(Path.Combine(first, "layers", "02-общий", PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"second\", \"name\": \"Второй\", \"steps\": [ { "
+            + "\"id\": \"s\", \"script\": \"shared/scripts/общий.cubic\", \"generator\": \"о\" } ] }");
 
-        PresetCompileResult preset = PresetCompiler.Compile(Load(fixture, folder).Manifest!, folder);
-        ScriptCompileResult manual = ScriptCompiler.Compile(new ScriptCompileOptions
-        {
-            ScriptRoot = folder,
-            RecipePath = recipePath
-        });
+        PresetCompileResult result = PresetCompiler.Compile(Load(fixture, first).Manifest!, first);
 
-        Assert.True(preset.Ok, string.Join("\n", preset.Diagnostics));
-        Assert.True(manual.Ok, string.Join("\n", manual.Diagnostics));
-        Assert.Equal(manual.Program!.Layers, preset.Layers);
-        Assert.Equal(manual.Program.Instances.Count, preset.Instances.Count);
-        Assert.Equal("terrain.surface", preset.Instances[0].Name);
-        for (int i = 0; i < preset.Instances.Count; i++)
-        {
-            ScriptInstance expected = manual.Program.Instances[i];
-            ScriptInstance actual = preset.Instances[i];
-            Assert.Equal(expected.Generator, actual.Generator);
-            Assert.Equal(expected.Layer, actual.Layer);
-            Assert.Equal(expected.Parameters.Keys.OrderBy(k => k, StringComparer.Ordinal),
-                actual.Parameters.Keys.OrderBy(k => k, StringComparer.Ordinal));
-            foreach (string key in expected.Parameters.Keys)
-                Assert.Equal(expected.Parameters[key], actual.Parameters[key]);
-        }
+        Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
+        Assert.Equal(new[] { "first", "second" }, result.Layers);
+        Assert.Equal(new[] { "first.surface", "second.s" }, result.Instances.Select(i => i.Name));
+        Assert.Equal("shared/scripts/общий::о", result.Instances[1].Generator);
+    }
 
-        // The script uses no randomness, so the instance name cannot change the bytes:
-        // preset and manual recipe must write the same chunk.
-        string worldA = Path.Combine(fixture.Root.Root, "world-a");
-        string worldB = Path.Combine(fixture.Root.Root, "world-b");
-        Directory.CreateDirectory(worldA);
-        Directory.CreateDirectory(worldB);
-        var span = new ChunkSpan(0, 0, 0, 0, 0, 0);
-        var data = new DataPaths(fixture.DataRoot);
-        OperationResult presetRun = PresetOperation.Run(new PresetRunOptions
-        {
-            PresetRoot = folder,
-            Manifest = Load(fixture, folder).Manifest!,
-            WorldPath = worldA,
-            Span = span,
-            Seed = 7,
-            DataPaths = data
-        });
-        OperationResult manualRun = ScriptOperation.Run(new ScriptRunOptions
-        {
-            ScriptRoot = folder,
-            RecipePath = recipePath,
-            WorldPath = worldB,
-            Span = span,
-            Seed = 7,
-            DataPaths = data
-        });
-        Assert.Equal("ok", presetRun.Status);
-        Assert.Equal("ok", manualRun.Status);
-        Assert.Equal(
-            File.ReadAllBytes(ChunkFiles.ChunkPath(worldB, 0, 0, 0)),
-            File.ReadAllBytes(ChunkFiles.ChunkPath(worldA, 0, 0, 0)));
+    [Fact]
+    public void Compile_DisabledLayerAndStep_IsSkipped()
+    {
+        using var fixture = new PresetFixture();
+        string folder = Path.Combine(fixture.PresetsRoot, "p");
+        Directory.CreateDirectory(Path.Combine(folder, "layers", "01-off", "scripts"));
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
+            "{ \"schemaVersion\": 2, \"id\": \"p\", \"name\": \"П\", \"layers\": [ \"layers/01-off\" ] }");
+        File.WriteAllText(Path.Combine(folder, "layers", "01-off", PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"off\", \"name\": \"Выключен\", \"enabled\": false, "
+            + "\"steps\": [ { \"id\": \"a\", \"script\": \"scripts/x.cubic\" } ] }");
+        File.WriteAllText(Path.Combine(folder, "layers", "01-off", "scripts", "x.cubic"),
+            PresetTestData.GeneratorScript);
+
+        PresetCompileResult result = PresetCompiler.Compile(Load(fixture, folder).Manifest!, folder);
+
+        Assert.Null(result.Program);
+        Assert.Contains(result.Diagnostics, d => d.Code == PresetDiagnosticCodes.Empty
+                                               && d.Severity == PresetSeverity.Warning);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == PresetSeverity.Error);
     }
 
     [Fact]
@@ -143,8 +123,16 @@ public class PresetCompilerTests
     public void MissingGenerator_IsMappedToPresetCode()
     {
         using var fixture = new PresetFixture();
-        string folder = fixture.WritePreset("p", PresetTestData.Manifest("p",
-            layers: PresetTestData.ScriptLayer(generator: "нет-такого")));
+        string folder = Path.Combine(fixture.PresetsRoot, "p");
+        Directory.CreateDirectory(Path.Combine(folder, "layers", "01-слой", "scripts"));
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
+            "{ \"schemaVersion\": 2, \"id\": \"p\", \"name\": \"П\", \"layers\": [ \"layers/01-слой\" ] }");
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"layer\", \"name\": \"Слой\", \"steps\": [ "
+            + "{ \"id\": \"surface\", \"script\": \"scripts/г.cubic\" } ] }");
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", "scripts", "г.cubic"),
+            "@генератор(\"а\")\nфункция а(чанк):\n    чанк.поставить(\"stone\", 0, 0, 0)\n"
+            + "@генератор(\"б\")\nфункция б(чанк):\n    чанк.поставить(\"stone\", 0, 0, 0)\n");
 
         PresetCompileResult result = PresetCompiler.Compile(Load(fixture, folder).Manifest!, folder);
 
@@ -156,8 +144,15 @@ public class PresetCompilerTests
     public void UnknownParameter_IsMappedToPresetCode()
     {
         using var fixture = new PresetFixture();
-        string folder = fixture.WritePreset("p", PresetTestData.Manifest("p",
-            layers: PresetTestData.ScriptLayer(parameters: "{ \"нет\": 1 }")));
+        string folder = Path.Combine(fixture.PresetsRoot, "p");
+        Directory.CreateDirectory(Path.Combine(folder, "layers", "01-слой", "scripts"));
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
+            "{ \"schemaVersion\": 2, \"id\": \"p\", \"name\": \"П\", \"layers\": [ \"layers/01-слой\" ] }");
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"layer\", \"name\": \"Слой\", \"steps\": [ "
+            + "{ \"id\": \"surface\", \"script\": \"scripts/г.cubic\", \"generator\": \"г\", "
+            + "\"parameters\": { \"нет\": 1 } } ] }");
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", "scripts", "г.cubic"), PresetTestData.GeneratorScript);
 
         PresetCompileResult result = PresetCompiler.Compile(Load(fixture, folder).Manifest!, folder);
 
@@ -169,7 +164,7 @@ public class PresetCompilerTests
     public void EmptyPreset_CompilesWithWarningOnly()
     {
         using var fixture = new PresetFixture();
-        string folder = fixture.WritePreset("p", PresetTestData.Manifest("p", layers: "[]"));
+        string folder = fixture.WritePreset("p", PresetTestData.Manifest("p", "П", ""), withScript: false);
 
         PresetCompileResult result = PresetCompiler.Compile(Load(fixture, folder).Manifest!, folder);
 
@@ -180,99 +175,7 @@ public class PresetCompilerTests
     }
 
     [Fact]
-    public void AutoBuild_TemplateContainsHeaderDecoratorAndPlacement()
-    {
-        var layer = new PresetLayer { Id = "builds", Name = "Постройки" };
-        var node = new PresetNode
-        {
-            Id = "village",
-            Kind = PresetNodeKind.Build,
-            Build = "builds/дом.bsbuild",
-            Placement = new BuildPlacement
-            {
-                Mode = BuildPlacementMode.Random,
-                ChancePercent = 7,
-                Anchor = BuildAnchor.Surface,
-                Offset = new[] { 3, 4, 5 },
-                MinY = 2,
-                MaxY = 30,
-                Radius = 2
-            }
-        };
-
-        string wrapper = AutoBuildTemplateV1.Render(layer, node);
-
-        Assert.StartsWith(AutoBuildTemplateV1.Header, wrapper, StringComparison.Ordinal);
-        Assert.Contains("@генератор(\"place\", слой=\"Постройки\", радиус=2)", wrapper, StringComparison.Ordinal);
-        Assert.Contains("если чанк.случайно(0, 99) >= 7:", wrapper, StringComparison.Ordinal);
-        Assert.Contains("x = 3", wrapper, StringComparison.Ordinal);
-        Assert.Contains("y = 4", wrapper, StringComparison.Ordinal);
-        Assert.Contains("z = 5", wrapper, StringComparison.Ordinal);
-        Assert.Contains("h = чанк.высота(x, z)", wrapper, StringComparison.Ordinal);
-        Assert.Contains("если y < 2 или y > 30:", wrapper, StringComparison.Ordinal);
-        Assert.Contains("дом = постройка(\"builds/дом.bsbuild\")", wrapper, StringComparison.Ordinal);
-        Assert.Contains("чанк.сундук(", wrapper, StringComparison.Ordinal);
-        Assert.Contains("чанк.табличка(", wrapper, StringComparison.Ordinal);
-        Assert.Equal("_preset/auto/builds.village", AutoBuildTemplateV1.ModulePath(layer, node));
-    }
-
-    [Fact]
-    public void AutoBuild_PlacesBlocksChestAndSign_AcrossChunkBoundary()
-    {
-        using var fixture = new PresetFixture();
-        string folder = fixture.WritePreset("village",
-            PresetTestData.Manifest("village", "Деревня", layers: PresetTestData.BuildLayer()));
-        PresetTestData.WriteBuild(Path.Combine(folder, "builds", "дом.bsbuild"));
-        PresetLoadResult load = fixture.Service.Load(folder);
-        Assert.True(load.Ok, string.Join("\n", load.Diagnostics));
-
-        string world = Path.Combine(fixture.Root.Root, "world");
-        Directory.CreateDirectory(world);
-        var span = new ChunkSpan(0, 0, 0, 1, 0, 1);
-        OperationResult result = PresetOperation.Run(new PresetRunOptions
-        {
-            PresetRoot = folder,
-            Manifest = load.Manifest!,
-            WorldPath = world,
-            Span = span,
-            Seed = 1,
-            DataPaths = new DataPaths(fixture.DataRoot)
-        });
-
-        Assert.Equal("ok", result.Status);
-        (ushort Id, byte Data)[] center = PresetTestData.Unpack(ChunkFiles.ChunkPath(world, 0, 0, 0));
-        Assert.Equal((8, (byte)1), center[ChunkBuffer.Index(16, 0, 16)]);
-        (ushort Id, byte Data)[] neighbour = PresetTestData.Unpack(ChunkFiles.ChunkPath(world, 1, 0, 1));
-        Assert.Equal((12, (byte)1), neighbour[ChunkBuffer.Index(4, 0, 4)]);
-        Assert.True(File.Exists(ChestFile.ChestPath(world, 33, 0, 32)), "сундук не размещён");
-        List<SignEntry> signs = SignFile.ReadFile(SignFile.SignPath(world)).Signs;
-        Assert.Contains(signs, s => (s.X, s.Y, s.Z, s.Text) == (17, 0, 16, "т"));
-    }
-
-    [Fact]
-    public void ExtraModules_CompileWithoutScriptFiles()
-    {
-        using var fixture = new PresetFixture();
-        string folder = Path.Combine(fixture.Root.Root, "modules");
-        Directory.CreateDirectory(folder);
-
-        ScriptCompileResult result = ScriptCompiler.Compile(new ScriptCompileOptions
-        {
-            ScriptRoot = folder,
-            ExtraModules = new Dictionary<string, string>
-            {
-                ["_preset/auto/l.n"] =
-                    "@генератор(\"place\")\nфункция place(чанк):\n    чанк.поставить(\"stone\", 0, 0, 0)\n"
-            }
-        });
-
-        Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
-        Assert.Single(result.Program!.Instances);
-        Assert.Equal("_preset/auto/l.n::place", result.Program.Instances[0].Generator);
-    }
-
-    [Fact]
-    public void ExtraModules_DuplicateOfARealFile_IsRejected()
+    public void ScriptCompilerExtraModules_DuplicateOfARealFile_IsRejected()
     {
         using var fixture = new PresetFixture();
         string folder = fixture.WritePreset("p");
@@ -282,7 +185,7 @@ public class PresetCompilerTests
             ScriptRoot = folder,
             ExtraModules = new Dictionary<string, string>
             {
-                ["scripts/генераторы"] = "функция другое(чанк):\n    вернуть\n"
+                ["layers/01-слой/scripts/генераторы"] = "функция другое(чанк):\n    вернуть\n"
             }
         });
 

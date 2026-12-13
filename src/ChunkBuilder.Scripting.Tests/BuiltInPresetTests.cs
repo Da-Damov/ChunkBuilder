@@ -4,10 +4,7 @@ using Xunit;
 
 namespace ChunkBuilder.Scripting.Tests;
 
-/// <summary>
-/// P8 acceptance: every shipped built-in preset is valid, compiles (scripts) and runs on a
-/// synthetic one-chunk world.
-/// </summary>
+/// <summary>SF1: the shipped built-in presets are still v1: read-only legacy, not runnable.</summary>
 public class BuiltInPresetTests
 {
     static string PresetsRoot()
@@ -31,43 +28,20 @@ public class BuiltInPresetTests
 
     [Theory]
     [MemberData(nameof(Folders))]
-    public void BuiltInPreset_IsValidAndRuns(string name)
+    public void BuiltInPreset_IsLegacyV1_ReadOnlyAndNotCompiled(string name)
     {
         string folder = Path.Combine(PresetsRoot(), name);
         PresetLoadResult load = PresetCatalog.LoadFolder(folder, PresetSource.BuiltIn);
 
         Assert.True(load.Ok, name + ":\n" + string.Join("\n", load.Diagnostics));
-        Assert.False(load.ReadOnly);
-        PresetManifest manifest = load.Manifest!;
-        Assert.Equal(name, manifest.Id);
+        Assert.True(load.Entry.IsLegacyV1, name + ": встроенный пресет должен быть legacy v1");
+        Assert.True(load.ReadOnly);
+        Assert.NotNull(load.Manifest);
 
-        if (manifest.Runtime == PresetRuntime.Scripts)
-        {
-            PresetCompileResult compiled = PresetCompiler.Compile(manifest, folder);
-            Assert.True(compiled.Ok, name + ":\n" + string.Join("\n", compiled.Diagnostics));
-            Assert.NotEmpty(compiled.Instances);
-        }
-        else
-        {
-            Assert.NotNull(manifest.Terrain);
-            Assert.Empty(manifest.Layers);
-        }
-
-        using TestWorld world = TestWorld.Create("builtin-" + name, seed: null);
-        using TestWorld data = TestWorld.Create("builtin-data-" + name, seed: null);
-        OperationResult result = PresetOperation.Run(new PresetRunOptions
-        {
-            PresetRoot = folder,
-            Manifest = manifest,
-            WorldPath = world.Root,
-            Span = new ChunkSpan(0, 0, 0, 0, 0, 0),
-            Threads = 2,
-            DataPaths = new DataPaths(data.Root)
-        });
-
-        Assert.True(result.Status == "ok", name + ": " + result.Status + " " + string.Join("; ", result.Errors));
-        string chunk = ChunkFiles.ChunkPath(world.Root, 0, 0, 0);
-        Assert.True(File.Exists(chunk), name + ": чанк не записан");
-        Assert.True(ChunkRle.TryValidate(File.ReadAllBytes(chunk), out string error), name + ": " + error);
+        // The new compiler refuses v1 presets.
+        PresetCompileResult compiled = PresetCompiler.Compile(load.Manifest!, folder);
+        Assert.False(compiled.Ok);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == PresetDiagnosticCodes.V1Legacy
+                                                  && d.Severity == PresetSeverity.Error);
     }
 }

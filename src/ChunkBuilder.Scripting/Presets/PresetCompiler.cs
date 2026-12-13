@@ -12,10 +12,14 @@ public sealed class PresetCompileResult
 }
 
 /// <summary>
-/// Builds the cubic recipe of a preset from preset.json and auto-generated build wrappers,
-/// then compiles it through the same <see cref="ScriptCompiler"/> as a manual recipe
-/// (preset-format.md §9). Deterministic: parameter keys are sorted ordinal and instance
-/// names come from stable layer/node ids.
+/// Builds the cubic recipe of a v2 preset from <c>preset.json</c> + <c>layer.json</c> files and
+/// compiles it through the same <see cref="ScriptCompiler"/> as a manual recipe
+/// (preset-format.md §4, §5, §9). Deterministic: layers follow <see cref="PresetManifest.Layers"/>
+/// order, steps follow <see cref="PresetLayerFile.Steps"/> order, parameter keys are sorted
+/// ordinal and instance names are <c>&lt;layer.id&gt;.&lt;step.id&gt;</c>.
+/// v1 presets are not compiled: they are read-only and only migrate into a draft.
+/// Layer sandbox/per-layer programs arrive in SF2; this build resolves every layer against the
+/// preset root.
 /// </summary>
 public static class PresetCompiler
 {
@@ -25,93 +29,80 @@ public static class PresetCompiler
         presetRoot ??= "";
 
         var diagnostics = new List<PresetDiagnostic>();
-        if (manifest.Runtime == PresetRuntime.Terrain)
+        if (manifest.IsLegacyV1)
         {
-            diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.TerrainNotScripts, PresetSeverity.Error,
-                "Terrain-пресет не компилируется в ScriptProgram: используйте GenerationRequest.", presetRoot));
+            diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.V1Legacy, PresetSeverity.Error,
+                "Пресет в старом формате v1 не запускается: мигрируйте его в черновик.", presetRoot));
             return new PresetCompileResult { Diagnostics = diagnostics };
         }
+
+        IReadOnlyList<PresetLayerEntry> layers = manifest.LoadedLayers;
+        if (layers.Count == 0 && manifest.Layers.Count > 0)
+        {
+            var layerMessages = new List<PresetDiagnostic>();
+            layers = PresetLoader.LoadLayers(manifest, presetRoot, layerMessages);
+            manifest.LoadedLayers = layers;
+            diagnostics.AddRange(layerMessages);
+        }
+
+        foreach (PresetLayerEntry entry in layers)
+            diagnostics.AddRange(entry.Diagnostics);
 
         diagnostics.AddRange(PresetValidator.Validate(manifest, presetRoot));
         if (diagnostics.Any(d => d.Severity == PresetSeverity.Error))
             return new PresetCompileResult { Diagnostics = diagnostics };
 
-        // ------------------------------------------------------------ wrappers of build nodes
-        var wrappers = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (PresetLayer layer in manifest.Layers.Where(layer => layer.Enabled))
-        {
-            foreach (PresetNode node in layer.Nodes.Where(node =>
-                         node.Kind == PresetNodeKind.Build && node.Enabled))
-            {
-                if (!PresetPaths.TryResolveInside(presetRoot, node.Build, out string full, out string error))
-                {
-                    diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
-                        "build: " + error, presetRoot));
-                    continue;
-                }
-
-                BsBuildReadResult read = BsBuildReader.Read(full);
-                if (!read.Ok)
-                {
-                    diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.BuildInvalid, PresetSeverity.Error,
-                        "Постройка не читается: " + node.Build + ": " + string.Join("; ", read.Errors), full));
-                    continue;
-                }
-
-                wrappers[AutoBuildTemplateV1.ModulePath(layer, node)] = AutoBuildTemplateV1.Render(layer, node);
-            }
-        }
-
-        if (diagnostics.Any(d => d.Severity == PresetSeverity.Error))
-            return new PresetCompileResult { Diagnostics = diagnostics };
-
-        // ------------------------------------------------------------ recipe AST
         var entries = new List<RecipeEntry>();
         var layerNames = new List<string>();
-        var instanceCount = 0;
+        int instanceCount = 0;
         SourceSpan at = SourceSpan.At(1, 1);
 
         entries.Add(new ModeEntry(at, Manual: true));
-        foreach (PresetLayer layer in manifest.Layers.Where(layer => layer.Enabled))
-            layerNames.Add(layer.Name);
-        entries.Add(new LayersEntry(at, layerNames.Select(name => (Expr)new StringExpr(at, name)).ToList()));
-
-        foreach (PresetLayer layer in manifest.Layers.Where(layer => layer.Enabled))
+        foreach (PresetLayerEntry entry in layers)
         {
-            foreach (PresetNode node in layer.Nodes.Where(node => node.Enabled))
+            if (entry.Layer is not { Enabled: true } layer)
+                continue;
+            if (!layerNames.Contains(layer.Id))
+                layerNames.Add(layer.Id);
+
+            foreach (PresetLayerStep step in layer.Steps.Where(step => step.Enabled))
             {
-                string instanceName = layer.Id + "." + node.Id;
-                if (node.Kind == PresetNodeKind.Build)
+                if (string.IsNullOrWhiteSpace(step.Script))
+                    continue;
+                if (!TryResolveScript(presetRoot, entry, step, out string full, out string error))
                 {
-                    entries.Add(new InstanceEntry(at, instanceName,
-                        AutoBuildTemplateV1.ModulePath(layer, node) + "::" + AutoBuildTemplateV1.GeneratorName,
-                        layer.Name, null));
-                    instanceCount++;
+                    diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.PathInvalid, PresetSeverity.Error,
+                        "script: " + error, step.Script));
                     continue;
                 }
 
-                string modulePath = ScriptCompiler.NormalizeModuleId(node.Script);
-                string generator = string.IsNullOrWhiteSpace(node.Generator)
+                string modulePath = ScriptCompiler.ModulePath(presetRoot, full);
+                string generator = string.IsNullOrWhiteSpace(step.Generator)
                     ? modulePath
-                    : modulePath + "::" + node.Generator.Trim();
-                entries.Add(new InstanceEntry(at, instanceName, generator, layer.Name,
-                    ParametersExpr(node.Parameters, at)));
+                    : modulePath + "::" + step.Generator.Trim();
+                string instanceName = layer.Id + "." + step.Id;
+                entries.Add(new InstanceEntry(at, instanceName, generator, layer.Id,
+                    ParametersExpr(step.Parameters, at)));
                 instanceCount++;
             }
         }
 
+        entries.Add(new LayersEntry(at, layerNames.Select(name => (Expr)new StringExpr(at, name)).ToList()));
+
+        if (diagnostics.Any(d => d.Severity == PresetSeverity.Error))
+            return new PresetCompileResult { Diagnostics = diagnostics };
+
         if (instanceCount == 0)
         {
             diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.Empty, PresetSeverity.Warning,
-                "Нет включённых узлов: запуск недоступен.", presetRoot));
+                "Нет включённых шагов: запуск недоступен.", presetRoot));
             return new PresetCompileResult { Diagnostics = diagnostics };
         }
 
         ScriptCompileResult compiled = ScriptCompiler.Compile(new ScriptCompileOptions
         {
             ScriptRoot = presetRoot,
-            Recipe = new Recipe(at, entries),
-            ExtraModules = wrappers
+            Recipe = new Recipe(at, entries)
         });
 
         diagnostics.AddRange(compiled.Diagnostics.Select(Map));
@@ -125,6 +116,17 @@ public static class PresetCompiler
             Layers = compiled.Program.Layers,
             Instances = compiled.Program.Instances
         };
+    }
+
+    /// <summary>Layer-relative script or preset-root-relative <c>shared/...</c> script.</summary>
+    static bool TryResolveScript(string presetRoot, PresetLayerEntry entry, PresetLayerStep step,
+        out string full, out string error)
+    {
+        string script = (step.Script ?? "").Replace('\\', '/').TrimStart('/');
+        string root = script.StartsWith("shared/", StringComparison.Ordinal)
+            ? presetRoot
+            : entry.AbsoluteFolderPath;
+        return PresetPaths.TryResolveInside(root, script, out full, out error);
     }
 
     /// <summary>Preset parameters are literals; keys are sorted ordinal for determinism.</summary>
@@ -146,6 +148,15 @@ public static class PresetCompiler
         long number => new NumberExpr(at, number.ToString(System.Globalization.CultureInfo.InvariantCulture)),
         double number => new NumberExpr(at, DoubleText(number)),
         float number => new NumberExpr(at, DoubleText(number)),
+        System.Text.Json.JsonElement element => element.ValueKind switch
+        {
+            System.Text.Json.JsonValueKind.True => new BoolExpr(at, true),
+            System.Text.Json.JsonValueKind.False => new BoolExpr(at, false),
+            System.Text.Json.JsonValueKind.String => new StringExpr(at, element.GetString() ?? ""),
+            System.Text.Json.JsonValueKind.Number => new NumberExpr(at, element.GetRawText()),
+            System.Text.Json.JsonValueKind.Null => new NullExpr(at),
+            _ => new StringExpr(at, element.GetRawText())
+        },
         IReadOnlyDictionary<string, object?> dict => new DictExpr(at,
             dict.OrderBy(p => p.Key, StringComparer.Ordinal)
                 .Select(p => new DictEntry(at, p.Key, LiteralExpr(p.Value, at))).ToList()),

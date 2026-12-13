@@ -1,325 +1,151 @@
 namespace ChunkBuilder.Scripting;
 
 /// <summary>
-/// Headless checks of the gen01 additions: enabled flags, terrain node, drafts, names and the
-/// terrain resolver (preset-format.md §4, §9, §11). Synthetic folders only.
+/// Headless checks of the SF1 additions: layer order/enabled flags, reserved and shared paths,
+/// v1 legacy detection + migration, drafts and names (preset-format.md §3..§14).
+/// Synthetic folders only.
 /// </summary>
 public static partial class ScriptSelfTest
 {
-    static string CheckPresetNodes()
+    static string CheckPresetLayers()
     {
-        using TestWorld root = TestWorld.Create("preset-nodes", seed: null);
-        string folder = Path.Combine(root.Root, "nodes");
-        Directory.CreateDirectory(folder);
-        const string json = """
+        using TestWorld root = TestWorld.Create("preset-layers", seed: null);
+        string folder = WritePresetV2(root.Root, "layers", "layers", "Слои",
+            layerFolder: "01-on", layerId: "on", layerName: "Включён");
+        File.WriteAllText(Path.Combine(folder, "layers", "01-on", PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"on\", \"name\": \"Включён\", \"steps\": [ "
+            + "{ \"id\": \"a\", \"script\": \"scripts/генераторы.cubic\", \"generator\": \"г\" }, "
+            + "{ \"id\": \"b\", \"enabled\": false, \"script\": \"scripts/генераторы.cubic\", "
+            + "\"generator\": \"г\" } ] }");
+        string off = Path.Combine(folder, "layers", "02-off");
+        Directory.CreateDirectory(Path.Combine(off, "scripts"));
+        File.WriteAllText(Path.Combine(off, PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"off\", \"name\": \"Выключен\", \"enabled\": false, "
+            + "\"steps\": [ { \"id\": \"c\", \"script\": \"scripts/генераторы.cubic\" } ] }");
+        File.WriteAllText(Path.Combine(off, "scripts", "генераторы.cubic"), PresetGeneratorScript);
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
+            PresetManifestText("layers", "Слои", "layers/01-on", "layers/02-off"));
+
+        PresetLoadResult load = PresetLoader.Load(folder);
+        if (!load.Ok)
+            return "layers: валидный пресет не загрузился: " + string.Join("; ", load.Diagnostics);
+        PresetCompileResult compiled = PresetCompiler.Compile(load.Manifest!, folder);
+        if (!compiled.Ok)
+            return "layers: компиляция не прошла: " + string.Join("; ", compiled.Diagnostics);
+        if (compiled.Layers.Count != 1 || compiled.Layers[0] != "on")
+            return "layers: выключенный слой попал в рецепт: " + string.Join(",", compiled.Layers);
+        if (compiled.Instances.Count != 1 || compiled.Instances[0].Name != "on.a")
+            return "layers: выключенный шаг попал в рецепт";
+        if (compiled.Instances[0].Generator != "layers/01-on/scripts/генераторы::г")
+            return "layers: путь модуля " + compiled.Instances[0].Generator;
+
+        // Reserved recipe file and _preset folder are rejected by the validator.
+        File.WriteAllText(Path.Combine(folder, ScriptCompiler.DefaultRecipeName), "x = 1\n");
+        Directory.CreateDirectory(Path.Combine(folder, "_preset"));
+        File.WriteAllText(Path.Combine(folder, "_preset", "auto.cubic"), "x = 1\n");
+        IReadOnlyList<PresetDiagnostic> reserved = PresetValidator.Validate(load.Manifest!, folder);
+        if (!reserved.Any(d => d.Code == PresetDiagnosticCodes.ReservedName))
+            return "layers: зарезервированное имя не отклонено";
+        File.Delete(Path.Combine(folder, ScriptCompiler.DefaultRecipeName));
+        Directory.Delete(Path.Combine(folder, "_preset"), recursive: true);
+
+        // A shared path that escapes the preset root and an absolute path are both rejected.
+        string badLayer = Path.Combine(folder, "layers", "03-bad");
+        Directory.CreateDirectory(Path.Combine(badLayer, "scripts"));
+        File.WriteAllText(Path.Combine(badLayer, PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"bad\", \"name\": \"Плохой\", \"steps\": [ "
+            + "{ \"id\": \"a\", \"script\": \"shared/../escape.cubic\" }, "
+            + "{ \"id\": \"b\", \"script\": \"" + Path.Combine(root.Root, "absolute.cubic").Replace("\\", "\\\\") + "\" } ] }");
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
+            PresetManifestText("layers", "Слои", "layers/01-on", "layers/02-off", "layers/03-bad"));
+        PresetLoadResult badLoad = PresetLoader.Load(folder);
+        if (!badLoad.Diagnostics.Any(d => d.Code == PresetDiagnosticCodes.SharedPathInvalid))
+            return "layers: shared-побег не отклонён";
+        if (!badLoad.Diagnostics.Any(d => d.Code == PresetDiagnosticCodes.PathInvalid))
+            return "layers: абсолютный путь не отклонён";
+
+        return "ok";
+    }
+
+    static string CheckPresetLegacy()
+    {
+        using TestWorld root = TestWorld.Create("preset-legacy", seed: null);
+        string presets = Path.Combine(root.Root, "presets");
+        string folder = Path.Combine(presets, "old");
+        Directory.CreateDirectory(Path.Combine(folder, "scripts"));
+        Directory.CreateDirectory(Path.Combine(folder, "builds"));
+        const string v1 = """
         {
           "schemaVersion": 1,
-          "id": "nodes",
-          "name": "Узлы",
-          "runtime": "terrain",
-          "run": { "backup": "touched", "customRun": 7 },
+          "id": "old",
+          "name": "Старый",
+          "runtime": "scripts",
           "layers": [
-            {
-              "id": "terrain",
-              "name": "Рельеф",
-              "nodes": [
-                {
-                  "id": "gen",
-                  "kind": "terrain",
-                  "terrain": { "mode": "terrain", "customTerrain": "t" },
-                  "customNode": [1, 2]
-                }
-              ]
-            }
+            { "id": "terrain", "name": "Рельеф", "nodes": [
+              { "id": "surface", "kind": "script", "script": "scripts/г.cubic", "generator": "г" } ] }
           ]
         }
         """;
-        string path = Path.Combine(folder, PresetJson.FileName);
-        File.WriteAllText(path, json);
-        if (!PresetJson.TryReadManifest(path, out PresetManifest? manifest, out _) || manifest == null)
-            return "preset nodes: манифест не прочитан";
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName), v1);
+        File.WriteAllText(Path.Combine(folder, "scripts", "г.cubic"), PresetGeneratorScript);
+        File.WriteAllBytes(Path.Combine(folder, "builds", "дом.bsbuild"), new byte[] { 1, 2, 3 });
 
-        PresetNode node = manifest.Layers[0].Nodes[0];
-        if (node.Kind != PresetNodeKind.Terrain || node.Terrain == null)
-            return "preset nodes: kind=terrain не разобран";
-        if (!node.Enabled)
-            return "preset nodes: отсутствующий enabled должен быть true";
-        if (node.Extra == null || !node.Extra.ContainsKey("customNode"))
-            return "preset nodes: неизвестное поле узла потеряно";
-        if (node.Terrain.Extra == null || !node.Terrain.Extra.ContainsKey("customTerrain"))
-            return "preset nodes: неизвестное поле terrain потеряно";
-        if (manifest.Run.Overwrite != true)
-            return "preset nodes: run.overwrite по умолчанию должен быть true";
-        if (manifest.Run.Extra == null || !manifest.Run.Extra.ContainsKey("customRun"))
-            return "preset nodes: неизвестное поле run потеряно";
-        if (manifest.Layers[0].DisabledBuilds.Count != 0)
-            return "preset nodes: disabledBuilds по умолчанию пуст";
+        PresetLoadResult load = PresetLoader.Load(folder, PresetSource.BuiltIn);
+        if (load.Manifest == null || !load.Entry.IsLegacyV1 || !load.ReadOnly)
+            return "legacy: v1 не помечен как legacy";
+        if (!load.Diagnostics.Any(d => d.Code == PresetDiagnosticCodes.V1Legacy))
+            return "legacy: нет preset-v1-legacy";
 
-        // Explicit false must survive a write/read round-trip, both for the node and for run.
-        node.Enabled = false;
-        manifest.Run.Overwrite = false;
-        PresetJson.Save(path, manifest);
-        if (!PresetJson.TryReadManifest(path, out PresetManifest? again, out _) || again == null)
-            return "preset nodes: манифест не читается после записи";
-        if (again.Layers[0].Nodes[0].Enabled)
-            return "preset nodes: enabled=false не сохранился";
-        if (again.Run.Overwrite)
-            return "preset nodes: run.overwrite=false не сохранился";
-        if (again.Layers[0].Nodes[0].Extra == null
-            || !again.Layers[0].Nodes[0].Extra!.ContainsKey("customNode"))
+        PresetCompileResult compiled = PresetCompiler.Compile(load.Manifest, folder);
+        if (compiled.Ok || !compiled.Diagnostics.Any(d => d.Code == PresetDiagnosticCodes.V1Legacy
+                                                         && d.Severity == PresetSeverity.Error))
         {
-            return "preset nodes: неизвестное поле узла потеряно после round-trip";
+            return "legacy: v1 скомпилировался новым компилятором";
         }
 
-        // Unknown placement fields are kept as well.
-        var placementManifest = new PresetManifest
+        var paths = new PresetPaths(Path.Combine(root.Root, "data"), presets);
+        var service = new PresetService(paths);
+        PresetEntry? draft = service.ForkToDraft(load.Entry, "old-draft", "Мигрированный",
+            out IReadOnlyList<PresetDiagnostic> migration);
+        if (draft == null)
+            return "legacy: миграция в черновик не удалась: " + string.Join("; ", migration);
+        if (!migration.Any(d => d.Code == PresetDiagnosticCodes.Migration))
+            return "legacy: миграция не дала диагностику";
+
+        PresetLoadResult migrated = service.Load(draft.FolderPath);
+        if (migrated.Manifest == null || migrated.Manifest.SchemaVersion != 2
+            || migrated.Manifest.IsLegacyV1)
         {
-            SchemaVersion = 1,
-            Id = "placement",
-            Name = "P",
-            Layers =
-            {
-                new PresetLayer
-                {
-                    Id = "builds", Name = "B",
-                    Nodes =
-                    {
-                        new PresetNode
-                        {
-                            Id = "v", Kind = PresetNodeKind.Build, Build = "builds/дом.bsbuild",
-                            Placement = new BuildPlacement
-                            {
-                                Extra = new Dictionary<string, System.Text.Json.JsonElement>
-                                {
-                                    ["customPlacement"] = System.Text.Json.JsonDocument
-                                        .Parse("{\"x\":1}").RootElement.Clone()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        };
-        string text = PresetJson.Serialize(placementManifest);
-        File.WriteAllText(path, text);
-        if (!PresetJson.TryReadManifest(path, out PresetManifest? placementBack, out _)
-            || placementBack == null)
-        {
-            return "preset nodes: placement round-trip не читается";
+            return "legacy: черновик не v2";
         }
 
-        if (placementBack.Layers[0].Nodes[0].Placement?.Extra == null
-            || !placementBack.Layers[0].Nodes[0].Placement!.Extra!.ContainsKey("customPlacement"))
+        if (migrated.Manifest.Id != "old-draft" || migrated.Manifest.Name != "Мигрированный")
+            return "legacy: id/имя черновика не переписаны";
+        if (migrated.Layers.Count != 1 || migrated.Layers[0].Layer == null)
+            return "legacy: слой не перенесён";
+        if (migrated.Layers[0].Layer!.Steps.Count != 1
+            || migrated.Layers[0].Layer!.Steps[0].Script != "scripts/г.cubic")
         {
-            return "preset nodes: неизвестное поле placement потеряно";
+            return "legacy: шаг не перенесён";
+        }
+
+        if (!File.Exists(Path.Combine(draft.FolderPath, "layers", "01-terrain", "scripts", "г.cubic")))
+            return "legacy: скрипт не скопирован в слой";
+        if (!PresetPaths.EnumerateFiles(draft.FolderPath)
+                .Any(file => file.EndsWith("дом.bsbuild", StringComparison.Ordinal)))
+        {
+            return "legacy: постройка потеряна при миграции";
+        }
+
+        // The source v1 preset stays untouched.
+        if (!File.ReadAllText(Path.Combine(folder, PresetJson.FileName)).Contains("\"runtime\": \"scripts\"",
+                StringComparison.Ordinal))
+        {
+            return "legacy: исходный v1-пресет изменён";
         }
 
         return "ok";
     }
-
-    static string CheckPresetTerrainNode()
-    {
-        using TestWorld root = TestWorld.Create("preset-terrain-node", seed: null);
-        TerrainPresetSettings settings = TerrainSettings();
-
-        PresetManifest NodeManifest(bool withNode, bool withFallback, int scriptNodes = 0)
-        {
-            var manifest = new PresetManifest
-            {
-                SchemaVersion = 1,
-                Id = "t",
-                Name = "T",
-                Runtime = PresetRuntime.Terrain,
-                Terrain = withFallback ? TerrainSettings() : null
-            };
-            var layer = new PresetLayer { Id = "terrain", Name = "Рельеф" };
-            if (withNode)
-            {
-                layer.Nodes.Add(new PresetNode
-                {
-                    Id = "terrain", Kind = PresetNodeKind.Terrain, Terrain = TerrainSettings()
-                });
-            }
-
-            for (int i = 0; i < scriptNodes; i++)
-            {
-                layer.Nodes.Add(new PresetNode
-                {
-                    Id = "s" + i, Kind = PresetNodeKind.Script,
-                    Script = "scripts/генераторы.cubic", Generator = "г"
-                });
-            }
-
-            if (withNode || scriptNodes > 0)
-                manifest.Layers.Add(layer);
-            return manifest;
-        }
-
-        var span = new ChunkSpan(0, 0, 0, 0, 0, 0);
-
-        // Valid terrain node: no errors, the resolver prefers the node over the fallback.
-        PresetManifest valid = NodeManifest(withNode: true, withFallback: false);
-        if (PresetValidator.Validate(valid, root.Root).Any(d => d.Severity == PresetSeverity.Error))
-            return "terrain node: валидный пресет дал ошибки";
-        TerrainPresetSettings? resolved = PresetOperation.ResolveTerrain(valid);
-        if (resolved == null || !resolved.Matches(settings))
-            return "terrain node: резолвер не вернул настройки узла";
-
-        // The node wins over the fallback. Identical values are a warning, different values an error.
-        PresetManifest same = NodeManifest(withNode: true, withFallback: true);
-        IReadOnlyList<PresetDiagnostic> sameDiagnostics = PresetValidator.Validate(same, root.Root);
-        if (!sameDiagnostics.Any(d => d.Code == PresetDiagnosticCodes.TerrainDuplicate
-                                      && d.Severity == PresetSeverity.Warning))
-        {
-            return "terrain node: совпадающий fallback не дал warning";
-        }
-        if (sameDiagnostics.Any(d => d.Severity == PresetSeverity.Error))
-            return "terrain node: совпадающий fallback не должен быть ошибкой";
-
-        PresetManifest both = NodeManifest(withNode: true, withFallback: true);
-        both.Terrain!.BaseHeight = 99;
-        IReadOnlyList<PresetDiagnostic> bothDiagnostics = PresetValidator.Validate(both, root.Root);
-        if (!bothDiagnostics.Any(d => d.Code == PresetDiagnosticCodes.TerrainDuplicate
-                                      && d.Severity == PresetSeverity.Error))
-        {
-            return "terrain node: расхождение с fallback не стало ошибкой";
-        }
-        if (PresetOperation.ResolveTerrain(both)?.BaseHeight != settings.BaseHeight)
-            return "terrain node: fallback перебил узел";
-
-        // Two terrain nodes, a script node in a terrain preset and a disabled node are errors.
-        PresetManifest twoNodes = NodeManifest(withNode: true, withFallback: false);
-        twoNodes.Layers[0].Nodes.Add(new PresetNode
-        {
-            Id = "second", Kind = PresetNodeKind.Terrain, Terrain = TerrainSettings()
-        });
-        if (!PresetValidator.Validate(twoNodes, root.Root)
-                .Any(d => d.Code == PresetDiagnosticCodes.TerrainNodeInvalid
-                          && d.Severity == PresetSeverity.Error))
-        {
-            return "terrain node: два узла не отклонены";
-        }
-
-        PresetManifest withScript = NodeManifest(withNode: true, withFallback: false, scriptNodes: 1);
-        if (!PresetValidator.Validate(withScript, root.Root)
-                .Any(d => d.Code == PresetDiagnosticCodes.TerrainNodeInvalid))
-        {
-            return "terrain node: script-узел не отклонён";
-        }
-
-        PresetManifest disabledNode = NodeManifest(withNode: true, withFallback: false);
-        disabledNode.Layers[0].Nodes[0].Enabled = false;
-        if (!PresetValidator.Validate(disabledNode, root.Root)
-                .Any(d => d.Code == PresetDiagnosticCodes.TerrainNodeInvalid))
-        {
-            return "terrain node: выключенный узел не отклонён";
-        }
-
-        // A terrain preset without any source is invalid.
-        PresetManifest empty = NodeManifest(withNode: false, withFallback: false);
-        if (!PresetValidator.Validate(empty, root.Root)
-                .Any(d => d.Code == PresetDiagnosticCodes.TerrainMissing
-                          && d.Severity == PresetSeverity.Error))
-        {
-            return "terrain node: отсутствие источника не отклонено";
-        }
-
-        // The compiler refuses terrain with the documented code instead of a generic one.
-        PresetCompileResult compiled = PresetCompiler.Compile(valid, root.Root);
-        if (compiled.Ok || !compiled.Diagnostics.Any(d => d.Code == PresetDiagnosticCodes.TerrainNotScripts))
-            return "terrain node: компилятор не вернул preset-terrain-not-scripts";
-
-        // A terrain node must produce the same request as the legacy fallback (parity gate).
-        PresetManifest legacy = NodeManifest(withNode: false, withFallback: true);
-        byte[] expected = WorldGenerator.BuildChunk(
-            legacy.Terrain!.ToRequest(span, 5, 1), 0, 0, 0);
-        byte[] actual = WorldGenerator.BuildChunk(
-            PresetOperation.ResolveTerrain(valid)!.ToRequest(span, 5, 1), 0, 0, 0);
-        if (!expected.AsSpan().SequenceEqual(actual))
-            return "terrain node: запрос узла не совпал со старым terrain";
-        if (PresetOperation.EffectiveSeed(valid, null) != settings.Seed
-            || PresetOperation.EffectiveLight(valid, null) != settings.SunLevel)
-        {
-            return "terrain node: EffectiveSeed/EffectiveLight";
-        }
-
-        PresetPlan plan = PresetOperation.BuildPlan(root.Root, valid, span,
-            worldPath: null, overwrite: true, seed: 5, light: 1);
-        if (!plan.Ok || plan.TotalChunks != 1 || plan.CreateChunks != 1)
-            return "terrain node: BuildPlan " + plan.TotalChunks + "/" + plan.CreateChunks;
-
-        // Disabled layers and nodes are not compiled.
-        string folder = Path.Combine(root.Root, "compile");
-        Directory.CreateDirectory(Path.Combine(folder, "scripts"));
-        File.WriteAllText(Path.Combine(folder, "scripts", "генераторы.cubic"), PresetGeneratorScript);
-        var compileManifest = new PresetManifest
-        {
-            SchemaVersion = 1,
-            Id = "c",
-            Name = "C",
-            Runtime = PresetRuntime.Scripts,
-            Layers =
-            {
-                new PresetLayer
-                {
-                    Id = "on", Name = "Включён",
-                    Nodes =
-                    {
-                        new PresetNode
-                        {
-                            Id = "a", Kind = PresetNodeKind.Script,
-                            Script = "scripts/генераторы.cubic", Generator = "г"
-                        },
-                        new PresetNode
-                        {
-                            Id = "b", Kind = PresetNodeKind.Script, Enabled = false,
-                            Script = "scripts/генераторы.cubic", Generator = "г"
-                        }
-                    }
-                },
-                new PresetLayer
-                {
-                    Id = "off", Name = "Выключен", Enabled = false,
-                    Nodes =
-                    {
-                        new PresetNode
-                        {
-                            Id = "c", Kind = PresetNodeKind.Script,
-                            Script = "scripts/генераторы.cubic", Generator = "г"
-                        }
-                    }
-                }
-            }
-        };
-        PresetCompileResult compiledScripts = PresetCompiler.Compile(compileManifest, folder);
-        if (!compiledScripts.Ok)
-            return "disabled nodes: компиляция не прошла: "
-                   + string.Join("; ", compiledScripts.Diagnostics);
-        if (compiledScripts.Layers.Count != 1 || compiledScripts.Layers[0] != "Включён")
-            return "disabled nodes: выключенный слой попал в рецепт";
-        if (compiledScripts.Instances.Count != 1 || compiledScripts.Instances[0].Name != "on.a")
-            return "disabled nodes: выключенный узел попал в рецепт";
-
-        return "ok";
-    }
-
-    static TerrainPresetSettings TerrainSettings() => new()
-    {
-        Mode = GenerationMode.Terrain,
-        Seed = 3,
-        BaseHeight = 20,
-        Amplitude = 0,
-        Frequency = 0.05,
-        FadeWidth = 0,
-        FlatHeight = 0,
-        WaterLevel = 0,
-        RiverDepth = 5,
-        CoalPercent = 0,
-        IronPercent = 0,
-        GoldPercent = 0,
-        Waterfalls = false,
-        SunLevel = 1
-    };
 
     static string CheckPresetDrafts()
     {
@@ -346,16 +172,18 @@ public static partial class ScriptSelfTest
         if (!migration.Any(d => d.Code == PresetDiagnosticCodes.DraftMigration))
             return "drafts: миграция не дала диагностику";
 
-        // Two draft folders with stable ids; nothing leaks into the user root.
-        var first = new PresetManifest { SchemaVersion = 1, Name = "Первый", Runtime = PresetRuntime.Scripts };
+        // Two draft folders with stable ids; schemas are written on save; nothing leaks into the user root.
+        var first = new PresetManifest { SchemaVersion = 2, Name = "Первый" };
         string id1 = service.FreeDraftId("draft");
         if (id1 != "draft")
             return "drafts: FreeDraftId " + id1;
         PresetSaveResult saved1 = service.SaveDraft(first, id1);
         if (!saved1.Ok || !File.Exists(Path.Combine(service.DraftPath(id1), PresetJson.FileName)))
-            return "drafts: SaveDraft не записал preset.json";
+            return "drafts: SaveDraft не записал preset.json: " + string.Join("; ", saved1.Diagnostics);
+        if (!PresetSchemas.Exists(service.DraftPath(id1)))
+            return "drafts: схемы не записаны при сохранении";
 
-        var second = new PresetManifest { SchemaVersion = 1, Name = "Второй", Runtime = PresetRuntime.Scripts };
+        var second = new PresetManifest { SchemaVersion = 2, Name = "Второй" };
         string id2 = service.FreeDraftId("draft");
         if (id2 != "draft-2")
             return "drafts: FreeDraftId после первого " + id2;
@@ -375,8 +203,9 @@ public static partial class ScriptSelfTest
             return "drafts: DeleteDraft не удалил папку";
 
         // Name rules: case-insensitive, no collision with user presets or drafts.
-        string busyManifest = PresetJsonText("busy", "Занято");
-        WritePresetFolder(paths.UserRoot, "busy", busyManifest);
+        string busy = WritePresetV2(paths.UserRoot, "busy", "busy", "Занято");
+        if (!File.Exists(Path.Combine(busy, PresetJson.FileName)))
+            return "drafts: пользовательский пресет не записан";
         if (!service.NameExists("Занято") || !service.NameExists("зАнЯтО"))
             return "names: NameExists не игнорирует регистр";
         if (service.NameExists("Свободно"))
@@ -398,12 +227,8 @@ public static partial class ScriptSelfTest
             return "names: FreeId не учёл папку " + service.FreeId("surface");
 
         // Promote moves the draft folder into the user root and removes the draft.
-        var promoteManifest = new PresetManifest
-        {
-            SchemaVersion = 1, Id = id1, Name = "Первый", Runtime = PresetRuntime.Scripts
-        };
         string promoteId = "promoted";
-        PresetEntry? promoted = service.PromoteDraft(promoteManifest, id1, promoteId, "Первый",
+        PresetEntry? promoted = service.PromoteDraft(id1, promoteId, "Первый",
             overwrite: false, out IReadOnlyList<PresetDiagnostic> promoteDiagnostics);
         if (promoted == null)
             return "drafts: PromoteDraft " + string.Join("; ", promoteDiagnostics);

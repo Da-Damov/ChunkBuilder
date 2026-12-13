@@ -6,14 +6,14 @@ namespace ChunkBuilder.Scripting.Tests;
 
 public class PresetServiceTests
 {
-    static PresetManifest NewManifest(string id, string name) => new()
-    {
-        SchemaVersion = 1,
-        Id = id,
-        Name = name,
-        Runtime = PresetRuntime.Scripts,
-        Layers = new List<PresetLayer>()
-    };
+    static PresetManifest NewManifest(string id, string name)
+        => new()
+        {
+            SchemaVersion = PresetManifest.CurrentSchemaVersion,
+            Id = id,
+            Name = name,
+            Layers = new List<string>()
+        };
 
     [Fact]
     public void Save_WritesToTheUserRoot()
@@ -47,10 +47,11 @@ public class PresetServiceTests
     public void RoundTrip_PreservesKnownAndUnknownFields()
     {
         using var fixture = new PresetFixture();
-        string folder = fixture.WritePreset("surface", PresetTestData.Manifest("surface", "Поверхность",
-            extra: "\"custom\": { \"keep\": [1, 2] }"));
+        string folder = fixture.WritePreset("surface",
+            "{ \"schemaVersion\": 2, \"id\": \"surface\", \"name\": \"Поверхность\", "
+            + "\"custom\": { \"keep\": [1, 2] }, \"layers\": [ \"layers/01-слой\" ] }");
         PresetLoadResult loaded = fixture.Service.Load(folder);
-        Assert.NotNull(loaded.Manifest);
+        Assert.True(loaded.Manifest != null, string.Join("; ", loaded.Diagnostics));
 
         PresetSaveResult saved = fixture.Service.Save(loaded.Manifest!, "surface-copy");
         PresetLoadResult again = fixture.Service.Load(saved.FolderPath);
@@ -69,7 +70,7 @@ public class PresetServiceTests
         string folder = fixture.WritePreset("victim");
         PresetEntry entry = fixture.Service.Load(folder).Entry;
 
-        Assert.True(fixture.Service.Delete(entry, out string error), error);
+        Assert.True(fixture.Service.Delete(entry, out string error));
 
         Assert.False(Directory.Exists(folder));
         Assert.True(Directory.Exists(Path.Combine(fixture.Paths.TrashDir, "victim")));
@@ -103,7 +104,7 @@ public class PresetServiceTests
         Assert.Empty(diagnostics);
         Assert.Equal("copy", copy!.Id);
         Assert.Equal("Копия", copy.Name);
-        Assert.True(File.Exists(Path.Combine(copy.FolderPath, "scripts", "генераторы.cubic")));
+        Assert.True(File.Exists(Path.Combine(copy.FolderPath, "layers", "01-слой", "scripts", "генераторы.cubic")));
         PresetLoadResult reloaded = fixture.Service.Load(copy.FolderPath);
         Assert.Equal("copy", reloaded.Manifest!.Id);
         Assert.Equal("Копия", reloaded.Manifest.Name);
@@ -113,8 +114,8 @@ public class PresetServiceTests
     public void Duplicate_RejectsExistingTarget()
     {
         using var fixture = new PresetFixture();
-        string folder = fixture.WritePreset("original");
-        fixture.WritePreset("copy");
+        string folder = fixture.WritePreset("original", PresetTestData.Manifest("original"));
+        fixture.WritePreset("copy", PresetTestData.Manifest("copy"));
         PresetEntry entry = fixture.Service.Load(folder).Entry;
 
         Assert.Null(fixture.Service.Duplicate(entry, "copy", "Копия", out IReadOnlyList<PresetDiagnostic> diagnostics));
@@ -165,7 +166,7 @@ public class PresetServiceTests
 
         // Drafts live in their own folder (.draft/<id>/preset.json), preset-format.md §11.
         Assert.True(File.Exists(Path.Combine(fixture.Service.DraftPath("draft"), PresetJson.FileName)));
-        PresetLoadResult? draft = fixture.Service.LoadDraft();
+        PresetLoadResult? draft = fixture.Service.LoadDraft("draft");
         Assert.Equal("draft", draft!.Manifest!.Id);
         Assert.Equal("Черновик", draft.Manifest.Name);
         Assert.True(saved.Ok);
@@ -180,7 +181,7 @@ public class PresetServiceTests
         using var fixture = new PresetFixture();
         string source = Path.Combine(fixture.Root.Root, "incoming");
         Directory.CreateDirectory(Path.Combine(source, "scripts"));
-        File.WriteAllText(Path.Combine(source, PresetJson.FileName), PresetTestData.Manifest("incoming", "Входящий"));
+        File.WriteAllText(Path.Combine(source, PresetJson.FileName), PresetTestData.Manifest("incoming", "Входящий", ""));
         File.WriteAllText(Path.Combine(source, "scripts", "генераторы.cubic"), PresetTestData.GeneratorScript);
 
         PresetImportResult result = fixture.Service.ImportFolder(source);
@@ -196,7 +197,7 @@ public class PresetServiceTests
         using var fixture = new PresetFixture();
         string source = Path.Combine(fixture.Root.Root, "incoming");
         Directory.CreateDirectory(Path.Combine(source, "scripts"));
-        File.WriteAllText(Path.Combine(source, PresetJson.FileName), PresetTestData.Manifest("incoming", "Входящий"));
+        File.WriteAllText(Path.Combine(source, PresetJson.FileName), PresetTestData.Manifest("incoming", "Входящий", ""));
         File.WriteAllText(Path.Combine(source, "scripts", "генераторы.cubic"), PresetTestData.GeneratorScript);
         Assert.True(fixture.Service.ImportFolder(source).Ok);
 
@@ -223,7 +224,7 @@ public class PresetServiceTests
         using var fixture = new PresetFixture();
         string source = Path.Combine(fixture.Root.Root, "source");
         Directory.CreateDirectory(Path.Combine(source, "scripts"));
-        File.WriteAllText(Path.Combine(source, PresetJson.FileName), PresetTestData.Manifest("source"));
+        File.WriteAllText(Path.Combine(source, PresetJson.FileName), PresetTestData.Manifest("source", "Source", ""));
         File.WriteAllText(Path.Combine(source, "scripts", "генераторы.cubic"), PresetTestData.GeneratorScript);
         using var zip = new MemoryStream();
         using (var archive = new System.IO.Compression.ZipArchive(zip,
@@ -285,7 +286,7 @@ public class PresetServiceTests
         Assert.Equal(File.ReadAllBytes(firstPath), File.ReadAllBytes(secondPath));
         using System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(firstPath);
         Assert.Contains(zip.Entries, e => e.FullName == PresetJson.FileName);
-        Assert.Contains(zip.Entries, e => e.FullName == "scripts/генераторы.cubic");
+        Assert.Contains(zip.Entries, e => e.FullName == "layers/01-слой/scripts/генераторы.cubic");
     }
 
     [Fact]
@@ -295,11 +296,11 @@ public class PresetServiceTests
         var manifest = NewManifest("draft", "Черновик");
         fixture.Service.SaveDraft(manifest);
         string draftFolder = fixture.Service.DraftPath("draft");
-        Directory.CreateDirectory(Path.Combine(draftFolder, "scripts"));
-        File.WriteAllText(Path.Combine(draftFolder, "scripts", "x.cubic"),
+        Directory.CreateDirectory(Path.Combine(draftFolder, "layers", "01-слой", "scripts"));
+        File.WriteAllText(Path.Combine(draftFolder, "layers", "01-слой", "scripts", "x.cubic"),
             PresetTestData.GeneratorScript);
 
-        PresetEntry? promoted = fixture.Service.PromoteDraft(manifest, "promoted", "Итог", false,
+        PresetEntry? promoted = fixture.Service.PromoteDraft("draft", "promoted", "Итог", false,
             out IReadOnlyList<PresetDiagnostic> diagnostics);
 
         Assert.NotNull(promoted);
@@ -307,7 +308,7 @@ public class PresetServiceTests
         Assert.Equal("promoted", promoted!.Id);
         Assert.Equal("Итог", promoted.Name);
         Assert.False(Directory.Exists(draftFolder));
-        Assert.True(File.Exists(Path.Combine(promoted.FolderPath, "scripts", "x.cubic")));
+        Assert.True(File.Exists(Path.Combine(promoted.FolderPath, "layers", "01-слой", "scripts", "x.cubic")));
     }
 
     [Fact]
@@ -320,47 +321,10 @@ public class PresetServiceTests
 
         IReadOnlyList<string> files = fixture.Service.ListFiles(folder);
 
-        Assert.Contains("scripts/генераторы.cubic", files);
+        Assert.Contains("layers/01-слой/scripts/генераторы.cubic", files);
         Assert.Contains("builds/дом.bsbuild", files);
         Assert.DoesNotContain(PresetJson.FileName, files);
         Assert.Equal(files.OrderBy(f => f, StringComparer.Ordinal), files);
-    }
-
-    [Fact]
-    public void ImportBuildAndScript_CopyIntoAWritablePreset()
-    {
-        using var fixture = new PresetFixture();
-        string folder = fixture.WritePreset("import");
-        string build = Path.Combine(fixture.Root.Root, "внешняя.bsbuild");
-        File.WriteAllBytes(build, new byte[] { 1, 2, 3 });
-        string script = Path.Combine(fixture.Root.Root, "внешний.cubic");
-        File.WriteAllText(script, PresetTestData.GeneratorScript);
-
-        Assert.True(fixture.Service.ImportBuild(folder, build, out string? buildRelative,
-            out IReadOnlyList<PresetDiagnostic> buildDiagnostics), string.Join("\n", buildDiagnostics));
-        Assert.Equal("builds/внешняя.bsbuild", buildRelative);
-        Assert.True(File.Exists(Path.Combine(folder, buildRelative!)));
-
-        Assert.True(fixture.Service.ImportScript(folder, script, out string? scriptRelative,
-            out IReadOnlyList<PresetDiagnostic> scriptDiagnostics), string.Join("\n", scriptDiagnostics));
-        Assert.Equal("scripts/внешний.cubic", scriptRelative);
-        Assert.True(File.Exists(Path.Combine(folder, scriptRelative!)));
-        Assert.True(fixture.Service.Exists(folder, scriptRelative!));
-    }
-
-    [Fact]
-    public void ImportBuild_RefusesABuiltInPreset()
-    {
-        using var fixture = new PresetFixture();
-        string folder = fixture.WritePreset("builtin-import");
-        string moved = Path.Combine(fixture.BuiltInRoot, "builtin-import");
-        Directory.Move(folder, moved);
-        string build = Path.Combine(fixture.Root.Root, "x.bsbuild");
-        File.WriteAllBytes(build, new byte[] { 1 });
-
-        Assert.False(fixture.Service.ImportBuild(moved, build, out _,
-            out IReadOnlyList<PresetDiagnostic> diagnostics));
-        Assert.Contains(diagnostics, d => d.Code == PresetDiagnosticCodes.PathInvalid);
     }
 
     [Fact]

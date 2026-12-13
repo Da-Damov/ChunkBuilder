@@ -10,13 +10,13 @@ public sealed class PresetRunOptions
     public string WorldPath { get; init; } = "";
     public ChunkSpan Span { get; init; }
 
-    /// <summary>Explicit seed override; null uses the preset (terrain.seed for terrain, manifest.seed for scripts).</summary>
+    /// <summary>Explicit seed override; null uses manifest.seed.</summary>
     public int? Seed { get; init; }
 
-    /// <summary>Explicit light override; null uses the preset (terrain.sunLevel / manifest.defaultLight).</summary>
+    /// <summary>Explicit light override; null uses manifest.defaultLight.</summary>
     public int? DefaultLight { get; init; }
 
-    /// <summary>Soft chunk limit of the terrain path (null = all chunks of the span).</summary>
+    /// <summary>Soft chunk limit (null = all chunks of the span).</summary>
     public long? Limit { get; init; }
 
     /// <summary>Worker threads; 0 = «Все» = all cores (Android ≤ 4), explicit 1..CPU.</summary>
@@ -24,7 +24,7 @@ public sealed class PresetRunOptions
 
     public bool OverwriteExisting { get; init; }
 
-    /// <summary>«Пересоздать»: delete existing chunks and create them again (terrain only, wins over overwrite).</summary>
+    /// <summary>«Пересоздать» is not supported by script presets: setting it is an error.</summary>
     public bool DeleteExisting { get; init; }
 
     public ScriptBackupMode Backup { get; init; } = ScriptBackupMode.Touched;
@@ -34,20 +34,18 @@ public sealed class PresetRunOptions
     public DataPaths? DataPaths { get; init; }
 }
 
-/// <summary>Read-only estimate of a preset run: chunk counts plus layers/instances or terrain request.</summary>
+/// <summary>Read-only estimate of a preset run: chunk counts plus compiled layers/instances.</summary>
 public sealed class PresetPlan
 {
     public string PresetRoot { get; init; } = "";
     public string PresetId { get; init; } = "";
-    public PresetRuntime Runtime { get; init; }
     public ChunkSpan Span { get; init; }
     public long TotalChunks { get; init; }
     public long CreateChunks { get; init; }
     public long OverwriteChunks { get; init; }
-    public long DeleteChunks { get; init; }
     public long SkipChunks { get; init; }
 
-    /// <summary>True when the terrain soft limit cut the plan (same meaning as GeneratePlan.Limited).</summary>
+    /// <summary>True when the soft limit cut the plan.</summary>
     public bool Limited { get; init; }
 
     public long Limit { get; init; }
@@ -55,58 +53,31 @@ public sealed class PresetPlan
     public IReadOnlyList<ScriptInstance> Instances { get; init; } = Array.Empty<ScriptInstance>();
     public IReadOnlyList<PresetDiagnostic> Diagnostics { get; init; } = Array.Empty<PresetDiagnostic>();
     public PresetCompileResult? Compile { get; init; }
-    public GenerationRequest? TerrainRequest { get; init; }
     public bool Ok => Diagnostics.All(d => d.Severity != PresetSeverity.Error);
 
-    /// <summary>
-    /// Scripts can touch fewer chunks than the span: create/skip/overwrite are an upper bound.
-    /// The exact plan is a dry run. Terrain counts are exact.
-    /// </summary>
-    public bool CountsAreUpperBound => Runtime == PresetRuntime.Scripts;
+    /// <summary>Scripts can touch fewer chunks than the span: the counts are an upper bound.</summary>
+    public bool CountsAreUpperBound => true;
 }
 
 /// <summary>
-/// Runs a preset through the normal operation pipeline: scripts through <see cref="ScriptRunner"/>,
-/// terrain through <see cref="GenerateOperation"/>; both end in <see cref="OperationRunner"/>
-/// (lock, journal, backup, atomic writes).
+/// Runs a v2 preset through the normal operation pipeline: scripts through
+/// <see cref="ScriptRunner"/>, then <see cref="OperationRunner"/> (lock, journal, backup, atomic
+/// writes). v1 presets are read-only and are never executed by the new compiler.
 /// </summary>
 public static class PresetOperation
 {
-    /// <summary>
-    /// Terrain settings of a preset: the terrain node of an enabled layer first, then the legacy
-    /// <see cref="PresetManifest.Terrain"/> fallback; null when the preset has neither.
-    /// </summary>
-    public static TerrainPresetSettings? ResolveTerrain(PresetManifest manifest)
-    {
-        ArgumentNullException.ThrowIfNull(manifest);
-        foreach (PresetLayer layer in manifest.Layers)
-        {
-            if (!layer.Enabled)
-                continue;
-            foreach (PresetNode node in layer.Nodes)
-            {
-                if (node.Kind == PresetNodeKind.Terrain && node.Enabled && node.Terrain != null)
-                    return node.Terrain;
-            }
-        }
-
-        return manifest.Terrain;
-    }
-
-    /// <summary>Seed actually used by a run: explicit override, terrain.seed or manifest.seed.</summary>
+    /// <summary>Seed actually used by a run: explicit override or manifest.seed.</summary>
     public static int EffectiveSeed(PresetManifest manifest, int? seed)
     {
-        if (seed != null)
-            return seed.Value;
-        return ResolveTerrain(manifest)?.Seed ?? manifest.Seed;
+        ArgumentNullException.ThrowIfNull(manifest);
+        return seed ?? manifest.Seed;
     }
 
-    /// <summary>Light actually used by a run: explicit override, terrain.sunLevel or manifest.defaultLight.</summary>
+    /// <summary>Light actually used by a run: explicit override or manifest.defaultLight.</summary>
     public static int EffectiveLight(PresetManifest manifest, int? light)
     {
-        if (light != null)
-            return light.Value;
-        return ResolveTerrain(manifest)?.SunLevel ?? manifest.DefaultLight;
+        ArgumentNullException.ThrowIfNull(manifest);
+        return light ?? manifest.DefaultLight;
     }
 
     public static PresetPlan BuildPlan(string presetRoot, PresetManifest manifest, ChunkSpan span,
@@ -116,9 +87,8 @@ public static class PresetOperation
 
     /// <summary>
     /// Compiles/validates and counts the chunks of the span. With a world path the existing
-    /// .chunk files are counted too (create/skip/overwrite); the terrain path applies the
-    /// same soft limit as GenerateOperation. Seed/light default to the terrain settings and are
-    /// only overridden when given. Never writes anything.
+    /// .chunk files are counted too (create/skip/overwrite); the soft limit caps the counts.
+    /// Never writes anything.
     /// </summary>
     public static PresetPlan BuildPlan(string presetRoot, PresetManifest manifest, ChunkSpan span,
         string? worldPath, bool overwrite, long? limit = null, bool rebuild = false,
@@ -127,100 +97,30 @@ public static class PresetOperation
         ArgumentNullException.ThrowIfNull(manifest);
         presetRoot ??= "";
 
-        if (manifest.Runtime == PresetRuntime.Terrain)
-        {
-            var diagnostics = new List<PresetDiagnostic>();
-            TerrainPresetSettings? terrain = ResolveTerrain(manifest);
-            if (terrain == null)
-            {
-                diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.TerrainMissing, PresetSeverity.Error,
-                    "runtime=terrain без terrain-узла и без блока terrain.", presetRoot));
-                return new PresetPlan
-                {
-                    PresetRoot = presetRoot,
-                    PresetId = manifest.Id,
-                    Runtime = manifest.Runtime,
-                    Span = span,
-                    Diagnostics = diagnostics
-                };
-            }
-
-            GenerationRequest request = terrain.ToRequest(span, seed ?? terrain.Seed, light ?? terrain.SunLevel,
-                overwrite, rebuild);
-            var errors = new List<string>();
-            var warnings = new List<string>();
-            request.Validate(errors, warnings);
-            foreach (string error in errors)
-                diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Error,
-                    error, presetRoot));
-            foreach (string warning in warnings)
-                diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Warning,
-                    warning, presetRoot));
-
-            if (!string.IsNullOrWhiteSpace(worldPath))
-            {
-                GeneratePlan preview = GenerateOperation.BuildPlan(worldPath, request, limit);
-                foreach (string error in preview.Errors)
-                    diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Error,
-                        error, presetRoot));
-                foreach (string warning in preview.Warnings)
-                    diagnostics.Add(new PresetDiagnostic(PresetDiagnosticCodes.FieldInvalid, PresetSeverity.Warning,
-                        warning, presetRoot));
-                return new PresetPlan
-                {
-                    PresetRoot = presetRoot,
-                    PresetId = manifest.Id,
-                    Runtime = manifest.Runtime,
-                    Span = span,
-                    TotalChunks = preview.Planned,
-                    CreateChunks = preview.Create.Count,
-                    OverwriteChunks = preview.Overwrite.Count,
-                    DeleteChunks = preview.Delete.Count,
-                    SkipChunks = preview.Skip.Count,
-                    Limited = preview.Limited,
-                    Limit = preview.Limit,
-                    Diagnostics = diagnostics,
-                    TerrainRequest = request
-                };
-            }
-
-            long count = span.Count;
-            bool limited = false;
-            long applied = 0;
-            if (limit is { } cap && cap >= 0 && count > cap)
-            {
-                count = cap;
-                limited = true;
-                applied = cap;
-            }
-
-            return new PresetPlan
-            {
-                PresetRoot = presetRoot,
-                PresetId = manifest.Id,
-                Runtime = manifest.Runtime,
-                Span = span,
-                TotalChunks = span.Count,
-                CreateChunks = count,
-                Limited = limited,
-                Limit = applied,
-                Diagnostics = diagnostics,
-                TerrainRequest = request
-            };
-        }
-
         PresetCompileResult compiled = PresetCompiler.Compile(manifest, presetRoot);
         long existingChunks = CountExisting(worldPath, span);
+
+        long total = span.Count;
+        long capped = total;
+        if (limit is { } cap && cap >= 0 && total > cap)
+            capped = cap;
+        bool limited = capped != total;
+
+        long creates = Math.Max(0, capped - existingChunks);
+        long overwrites = overwrite ? Math.Min(existingChunks, capped) : 0;
+        long skips = overwrite ? 0 : Math.Min(existingChunks, capped);
+
         return new PresetPlan
         {
             PresetRoot = presetRoot,
             PresetId = manifest.Id,
-            Runtime = manifest.Runtime,
             Span = span,
-            TotalChunks = span.Count,
-            CreateChunks = span.Count - existingChunks,
-            OverwriteChunks = overwrite ? existingChunks : 0,
-            SkipChunks = overwrite ? 0 : existingChunks,
+            TotalChunks = total,
+            CreateChunks = creates,
+            OverwriteChunks = overwrites,
+            SkipChunks = skips,
+            Limited = limited,
+            Limit = limited ? capped : 0,
             Layers = compiled.Layers,
             Instances = compiled.Instances,
             Diagnostics = compiled.Diagnostics,
@@ -249,24 +149,11 @@ public static class PresetOperation
             ?? throw new ArgumentException("Manifest обязателен.", nameof(options));
         DataPaths dataPaths = options.DataPaths ?? DataPaths.FromEnvironment();
 
-        if (manifest.Runtime == PresetRuntime.Terrain)
+        if (manifest.IsLegacyV1)
         {
-            TerrainPresetSettings? terrain = ResolveTerrain(manifest);
-            if (terrain == null)
-                return Error(options, new[] { "runtime=terrain без terrain-узла и без блока terrain." });
-
-            GenerationRequest request = terrain.ToRequest(options.Span, options.Seed,
-                options.DefaultLight, options.OverwriteExisting, options.DeleteExisting);
-            GeneratePlan preview = GenerateOperation.BuildPlan(options.WorldPath, request, options.Limit);
-            if (!preview.Ok)
-                return Error(options, preview.Errors);
-            OperationPlan operation = GenerateOperation.BuildOperation(options.WorldPath, request, preview,
-                options.Threads, options.CancellationToken);
-            return new OperationRunner(dataPaths).Run(operation, new OperationOptions
+            return Error(options, new[]
             {
-                DryRun = options.DryRun,
-                CancellationToken = options.CancellationToken,
-                Progress = options.Progress == null ? null : new ScriptProgressAdapter(options.Progress)
+                "Пресет в старом формате v1 не запускается: мигрируйте его в черновик."
             });
         }
 
@@ -274,7 +161,7 @@ public static class PresetOperation
         {
             return Error(options, new[]
             {
-                "Пересоздание (--rebuild) доступно только для terrain-пресетов: для скриптов используйте --overwrite."
+                "Пересоздание (--rebuild) не поддерживается пресетами: используйте --overwrite."
             });
         }
 
@@ -311,17 +198,6 @@ public static class PresetOperation
             WorldPath = options.WorldPath,
             OperationType = "preset"
         };
-
-    /// <summary>Operation progress is exposed to the UI through the same ScriptProgress shape.</summary>
-    sealed class ScriptProgressAdapter : IProgress<OperationProgress>
-    {
-        readonly IProgress<ScriptProgress> inner;
-
-        public ScriptProgressAdapter(IProgress<ScriptProgress> inner) => this.inner = inner;
-
-        public void Report(OperationProgress value)
-            => inner.Report(new ScriptProgress(value.TotalFiles, value.DoneFiles, "terrain", value.CurrentFile));
-    }
 }
 
 /// <summary>Inputs of a preset preview: the same span/seed as the run but nothing is written.</summary>
@@ -337,7 +213,7 @@ public sealed class PresetPreviewOptions
     public IProgress<ScriptProgress>? Progress { get; init; }
 }
 
-/// <summary>Dispatches the preview by runtime: script trial run in memory or terrain heightmap.</summary>
+/// <summary>Trial run of a v2 preset in memory; the heightmap is drawn by the UI.</summary>
 public static class PresetPreview
 {
     public static Heightmap Run(PresetPreviewOptions options)
@@ -345,14 +221,6 @@ public static class PresetPreview
         ArgumentNullException.ThrowIfNull(options);
         PresetManifest manifest = options.Manifest
             ?? throw new ArgumentException("Manifest обязателен.", nameof(options));
-
-        if (manifest.Runtime == PresetRuntime.Terrain)
-        {
-            TerrainPresetSettings terrain = PresetOperation.ResolveTerrain(manifest)
-                ?? throw new InvalidOperationException("runtime=terrain без terrain-узла и без блока terrain.");
-            GenerationRequest request = terrain.ToRequest(options.Span, options.Seed, options.DefaultLight);
-            return ScriptPreview.RunTerrain(request, options.Step, options.CancellationToken);
-        }
 
         PresetCompileResult compiled = PresetCompiler.Compile(manifest, options.PresetRoot);
         if (!compiled.Ok || compiled.Program == null)
@@ -366,15 +234,11 @@ public static class PresetPreview
             Program = compiled.Program,
             ScriptRoot = options.PresetRoot,
             Span = options.Span,
-            Seed = EffectiveSeed(manifest, options.Seed),
-            DefaultLight = EffectiveLight(manifest, options.DefaultLight),
+            Seed = PresetOperation.EffectiveSeed(manifest, options.Seed),
+            DefaultLight = PresetOperation.EffectiveLight(manifest, options.DefaultLight),
             Step = options.Step,
             CancellationToken = options.CancellationToken,
             Progress = options.Progress
         });
     }
-
-    static int EffectiveSeed(PresetManifest manifest, int? seed) => PresetOperation.EffectiveSeed(manifest, seed);
-
-    static int EffectiveLight(PresetManifest manifest, int? light) => PresetOperation.EffectiveLight(manifest, light);
 }

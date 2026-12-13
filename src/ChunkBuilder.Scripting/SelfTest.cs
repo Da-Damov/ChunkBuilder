@@ -48,21 +48,17 @@ public static partial class ScriptSelfTest
         if (presetRun != "ok")
             return presetRun;
 
-        string presetNodes = CheckPresetNodes();
-        if (presetNodes != "ok")
-            return presetNodes;
+        string presetLayers = CheckPresetLayers();
+        if (presetLayers != "ok")
+            return presetLayers;
 
-        string terrainNode = CheckPresetTerrainNode();
-        if (terrainNode != "ok")
-            return terrainNode;
+        string presetLegacy = CheckPresetLegacy();
+        if (presetLegacy != "ok")
+            return presetLegacy;
 
         string drafts = CheckPresetDrafts();
         if (drafts != "ok")
             return drafts;
-
-        string bilingual = CheckBuiltInBilingualPresets();
-        if (bilingual != "ok")
-            return bilingual;
 
         using TestWorld root = TestWorld.Create("cubic", seed: null);
 

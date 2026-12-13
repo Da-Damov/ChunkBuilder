@@ -6,9 +6,9 @@ using System.Text.Json.Serialization;
 namespace ChunkBuilder.Scripting;
 
 /// <summary>
-/// JSON of preset.json: camelCase on write, case-insensitive names, comments and trailing
-/// commas allowed on read, unknown fields preserved through JsonExtensionData
-/// (preset-format.md §4, §13). Numbers use the invariant culture through System.Text.Json.
+/// JSON of preset.json and layer.json: camelCase on write, case-insensitive names, comments and
+/// trailing commas allowed on read, unknown fields preserved through JsonExtensionData
+/// (preset-format.md §4, §5, §13). Numbers use the invariant culture through System.Text.Json.
 /// </summary>
 public static class PresetJson
 {
@@ -61,9 +61,14 @@ public static class PresetJson
             return false;
         }
 
+        JsonDocument document;
         try
         {
-            manifest = JsonSerializer.Deserialize<PresetManifest>(text, ReadOptions);
+            document = JsonDocument.Parse(text, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            });
         }
         catch (JsonException exception)
         {
@@ -75,15 +80,105 @@ public static class PresetJson
             return false;
         }
 
-        if (manifest == null)
+        using (document)
         {
-            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.JsonInvalid, PresetSeverity.Error,
-                "preset.json пуст.", path));
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.JsonInvalid, PresetSeverity.Error,
+                    "preset.json должен быть объектом.", path));
+                diagnostics = messages;
+                return false;
+            }
+
+            bool legacy = LooksLikeLegacyV1(root);
+            string source = legacy ? WithoutProperty(root, "layers") : text;
+            try
+            {
+                manifest = JsonSerializer.Deserialize<PresetManifest>(source, ReadOptions);
+            }
+            catch (JsonException exception)
+            {
+                int line = (int)(exception.LineNumber ?? 0) + 1;
+                int column = (int)(exception.BytePositionInLine ?? 0) + 1;
+                messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.JsonInvalid, PresetSeverity.Error,
+                    "preset.json не разбирается: " + exception.Message, path, line, column));
+                diagnostics = messages;
+                return false;
+            }
+
+            if (manifest == null)
+            {
+                messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.JsonInvalid, PresetSeverity.Error,
+                    "preset.json пуст.", path));
+                diagnostics = messages;
+                return false;
+            }
+
+            if (legacy)
+            {
+                manifest.IsLegacyV1 = true;
+                if (manifest.SchemaVersion <= 0)
+                    manifest.SchemaVersion = 1;
+            }
+
+            manifest.Normalize();
+        }
+
+        diagnostics = messages;
+        return true;
+    }
+
+    /// <summary>Reads and parses layer.json of one layer folder (preset-format.md §5).</summary>
+    public static bool TryReadLayer(string path, out PresetLayerFile? layer,
+        out IReadOnlyList<PresetDiagnostic> diagnostics)
+    {
+        layer = null;
+        var messages = new List<PresetDiagnostic>();
+        if (!File.Exists(path))
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.LayerInvalid, PresetSeverity.Error,
+                "В папке слоя нет layer.json.", path));
             diagnostics = messages;
             return false;
         }
 
-        manifest.Normalize();
+        string text;
+        try
+        {
+            text = File.ReadAllText(path, Encoding.UTF8);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.LayerInvalid, PresetSeverity.Error,
+                "Не удалось прочитать layer.json: " + exception.Message, path));
+            diagnostics = messages;
+            return false;
+        }
+
+        try
+        {
+            layer = JsonSerializer.Deserialize<PresetLayerFile>(text, ReadOptions);
+        }
+        catch (JsonException exception)
+        {
+            int line = (int)(exception.LineNumber ?? 0) + 1;
+            int column = (int)(exception.BytePositionInLine ?? 0) + 1;
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.LayerInvalid, PresetSeverity.Error,
+                "layer.json не разбирается: " + exception.Message, path, line, column));
+            diagnostics = messages;
+            return false;
+        }
+
+        if (layer == null)
+        {
+            messages.Add(new PresetDiagnostic(PresetDiagnosticCodes.LayerInvalid, PresetSeverity.Error,
+                "layer.json пуст.", path));
+            diagnostics = messages;
+            return false;
+        }
+
+        layer.Normalize();
         diagnostics = messages;
         return true;
     }
@@ -94,11 +189,85 @@ public static class PresetJson
         return JsonSerializer.Serialize(manifest, WriteOptions);
     }
 
+    public static string SerializeLayer(PresetLayerFile layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        return JsonSerializer.Serialize(layer, WriteOptions);
+    }
+
     /// <summary>Writes preset.json atomically (temp file + move, never a half-written manifest).</summary>
     public static void Save(string path, PresetManifest manifest)
     {
         byte[] bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(Serialize(manifest));
         AtomicFile.WriteAllBytes(path, bytes);
+    }
+
+    /// <summary>Writes layer.json atomically.</summary>
+    public static void SaveLayer(string path, PresetLayerFile layer)
+    {
+        byte[] bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(SerializeLayer(layer));
+        AtomicFile.WriteAllBytes(path, bytes);
+    }
+
+    /// <summary>
+    /// A v1 manifest has inline layer objects, a runtime/terrain block or schemaVersion 1.
+    /// v2 layers are plain strings (preset-format.md §4, §13).
+    /// </summary>
+    static bool LooksLikeLegacyV1(JsonElement root)
+    {
+        foreach (JsonProperty property in root.EnumerateObject())
+        {
+            if (property.Name.Equals("runtime", StringComparison.OrdinalIgnoreCase)
+                || property.Name.Equals("terrain", StringComparison.OrdinalIgnoreCase)
+                || property.Name.Equals("buildPool", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (property.Name.Equals("layers", StringComparison.OrdinalIgnoreCase)
+                && property.Value.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement item in property.Value.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.Object)
+                        return true;
+                    if (item.ValueKind != JsonValueKind.String)
+                        return true;
+                    break;
+                }
+            }
+
+            if (property.Name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase)
+                && property.Value.ValueKind == JsonValueKind.Number
+                && property.Value.TryGetInt32(out int version)
+                && version < PresetManifest.CurrentSchemaVersion)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Serializes the root object without one property (used to read v1 metadata as v2).</summary>
+    static string WithoutProperty(JsonElement root, string name)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            foreach (JsonProperty property in root.EnumerateObject())
+            {
+                if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                writer.WritePropertyName(property.Name);
+                property.Value.WriteTo(writer);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
     }
 }
 

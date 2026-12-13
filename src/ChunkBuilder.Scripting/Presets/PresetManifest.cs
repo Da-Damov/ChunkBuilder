@@ -4,17 +4,11 @@ using System.Text.Json.Serialization;
 namespace ChunkBuilder.Scripting;
 
 // ---------------------------------------------------------------------------------------------
-// Model of the generation preset (preset-format.md §4, §5, §11, §12).
-// A preset is data only: preset.json + .cubic + .bsbuild. The model never executes code and
-// never writes a .chunk; compilation lives in PresetCompiler, execution in PresetOperation.
+// Model of the generation preset v2 (preset-format.md §3..§5, §11, §12).
+// A preset is data only: preset.json + layer.json + .cubic + .bsbuild. The model never executes
+// code and never writes a .chunk; compilation lives in PresetCompiler, execution in
+// PresetOperation.
 // ---------------------------------------------------------------------------------------------
-
-/// <summary>How a preset is executed: through the cubic script host or the built-in terrain generator.</summary>
-public enum PresetRuntime
-{
-    Scripts,
-    Terrain
-}
 
 /// <summary>Where a preset folder comes from: the shipped application folder or the data root.</summary>
 public enum PresetSource
@@ -27,26 +21,6 @@ public enum PresetSeverity
 {
     Warning,
     Error
-}
-
-/// <summary>Node of a layer: a cubic script instance, an automatically placed .bsbuild or the built-in terrain.</summary>
-public enum PresetNodeKind
-{
-    Script,
-    Build,
-    Terrain
-}
-
-public enum BuildPlacementMode
-{
-    Random,
-    Fixed
-}
-
-public enum BuildAnchor
-{
-    Surface,
-    Origin
 }
 
 public enum PresetBackupMode
@@ -64,22 +38,30 @@ public static class PresetDiagnosticCodes
     public const string FieldInvalid = "preset-field-invalid";
     public const string IdInvalid = "preset-id-invalid";
     public const string IdDuplicate = "preset-id-duplicate";
+    public const string NameDuplicate = "preset-name-duplicate";
+
+    public const string LayerMissing = "preset-layer-missing";
+    public const string LayerInvalid = "preset-layer-invalid";
     public const string LayerDuplicate = "preset-layer-duplicate";
-    public const string NodeDuplicate = "preset-node-duplicate";
+    public const string LayerIdDuplicate = "preset-layer-id-duplicate";
+    public const string LayerMismatch = "preset-layer-mismatch";
+    public const string StepDuplicate = "preset-step-duplicate";
+
     public const string PathInvalid = "preset-path-invalid";
     public const string FileMissing = "preset-file-missing";
-    public const string RecipeReserved = "preset-recipe-reserved";
-    public const string RuntimeMixed = "preset-runtime-mixed";
-    public const string TerrainMissing = "preset-terrain-missing";
-    public const string TerrainDuplicate = "preset-terrain-duplicate";
-    public const string TerrainNodeInvalid = "preset-terrain-node-invalid";
-    public const string TerrainNotScripts = "preset-terrain-not-scripts";
-    public const string DraftMigration = "preset-draft-migration";
+    public const string SharedPathInvalid = "preset-shared-path-invalid";
+    public const string SharedFileMissing = "preset-shared-file-missing";
+
+    public const string ScriptInvalid = "preset-script-invalid";
     public const string GeneratorMissing = "preset-generator-missing";
     public const string ParameterUnknown = "preset-parameter-unknown";
     public const string BuildInvalid = "preset-build-invalid";
-    public const string ScriptInvalid = "preset-script-invalid";
+
+    public const string ReservedName = "preset-reserved-name";
     public const string Empty = "preset-empty";
+    public const string V1Legacy = "preset-v1-legacy";
+    public const string Migration = "preset-migration";
+    public const string DraftMigration = "preset-draft-migration";
 
     // ScriptCompiler-level codes used while compiling a preset.
     public const string RecipeConflict = "preset-recipe-conflict";
@@ -104,38 +86,44 @@ public sealed record PresetDiagnostic(
     }
 }
 
-/// <summary>Manifest v1 of a preset folder (preset.json). Unknown fields survive a round-trip.</summary>
+/// <summary>
+/// Thin index of a preset folder (preset.json, preset-format.md §4). Order of
+/// <see cref="Layers"/> is the execution order; contents live in each layer.json.
+/// Unknown fields survive a round-trip.
+/// </summary>
 public sealed class PresetManifest
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
-    public int SchemaVersion { get; set; }
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
     public string Author { get; set; } = "";
     public List<string> Tags { get; set; } = new();
     public string? Icon { get; set; }
-    public PresetRuntime Runtime { get; set; } = PresetRuntime.Scripts;
     public int Seed { get; set; } = 12345;
     public int DefaultLight { get; set; } = 1;
-    public List<PresetLayer> Layers { get; set; } = new();
-    public List<string> BuildPool { get; set; } = new();
-    public TerrainPresetSettings? Terrain { get; set; }
+
+    /// <summary>Relative folders of the layers, in execution order (preset-format.md §4).</summary>
+    public List<string> Layers { get; set; } = new();
+
     public PresetRunSettings Run { get; set; } = new();
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 
+    /// <summary>The file is an old v1 preset: read-only, only migration is allowed.</summary>
     [JsonIgnore]
-    public bool HasScripts => Layers.Count > 0;
+    public bool IsLegacyV1 { get; set; }
 
+    /// <summary>Layers read by <see cref="PresetLoader"/>; never serialized.</summary>
     [JsonIgnore]
-    public bool HasTerrain => Terrain != null;
+    public IReadOnlyList<PresetLayerEntry> LoadedLayers { get; set; } = Array.Empty<PresetLayerEntry>();
 
     /// <summary>
-    /// Repairs null collections of hand-written JSON ("tags": null, "layers": [null],
-    /// "nodes": null, ...) so the catalog and the validator never see a null list.
+    /// Repairs null collections of hand-written JSON ("tags": null, "layers": [null], ...)
+    /// so the catalog and the validator never see a null list.
     /// </summary>
     public void Normalize()
     {
@@ -144,163 +132,96 @@ public sealed class PresetManifest
         Description ??= "";
         Author ??= "";
         Tags = (Tags ?? new List<string>()).Where(tag => tag != null).ToList();
-        Layers = (Layers ?? new List<PresetLayer>()).Where(layer => layer != null).ToList();
-        BuildPool = (BuildPool ?? new List<string>()).Where(build => build != null).ToList();
+        Layers = (Layers ?? new List<string>()).Where(layer => layer != null).ToList();
         Run ??= new PresetRunSettings();
-
-        foreach (PresetLayer layer in Layers)
-        {
-            layer.Id ??= "";
-            layer.Name ??= "";
-            layer.Builds = (layer.Builds ?? new List<string>()).Where(build => build != null).ToList();
-            layer.DisabledBuilds = (layer.DisabledBuilds ?? new List<string>()).Where(build => build != null).ToList();
-            layer.Nodes = (layer.Nodes ?? new List<PresetNode>()).Where(node => node != null).ToList();
-            foreach (PresetNode node in layer.Nodes)
-            {
-                node.Id ??= "";
-                node.Name ??= "";
-                node.Parameters ??= new Dictionary<string, object?>(StringComparer.Ordinal);
-            }
-        }
+        if (SchemaVersion == 0 && !IsLegacyV1)
+            SchemaVersion = CurrentSchemaVersion;
     }
+
+    [JsonIgnore]
+    public bool HasEnabledSteps => LoadedLayers.Any(entry => entry.Layer is { Enabled: true } layer
+        && layer.Steps.Any(step => step.Enabled));
 }
 
-/// <summary>Ordered group of nodes. Array order is execution order.</summary>
-public sealed class PresetLayer
+/// <summary>Passport and steps of one layer folder (layer.json, preset-format.md §5).</summary>
+public sealed class PresetLayerFile
 {
+    public const int CurrentSchemaVersion = 1;
+    public const string FileName = "layer.json";
+
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Pool of local .bsbuild files of this layer.</summary>
-    public List<string> Builds { get; set; } = new();
+    /// <summary>Visual group title; not nesting.</summary>
+    public string Group { get; set; } = "";
 
-    /// <summary>Paths from <see cref="Builds"/> switched off in the editor; files and strings stay.</summary>
+    /// <summary>#rrggbb, presentation only.</summary>
+    public string? Color { get; set; }
+
+    /// <summary>Steps of the layer in execution order.</summary>
+    public List<PresetLayerStep> Steps { get; set; } = new();
+
+    /// <summary>Paths from builds/ switched off in the editor; files stay on disk.</summary>
     public List<string> DisabledBuilds { get; set; } = new();
 
-    public List<PresetNode> Nodes { get; set; } = new();
-
-    [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; set; }
-}
-
-/// <summary>One script instance, one auto-placed build or the built-in terrain generator of a layer.</summary>
-public sealed class PresetNode
-{
-    public string Id { get; set; } = "";
-    public PresetNodeKind Kind { get; set; }
-    public string Name { get; set; } = "";
-
-    /// <summary>Disabled nodes stay in the JSON but are not compiled (default true for old JSON).</summary>
-    public bool Enabled { get; set; } = true;
-
-    // kind = script
-    public string? Script { get; set; }
-    public string? Generator { get; set; }
-    public Dictionary<string, object?> Parameters { get; set; } = new();
-
-    // kind = build
-    public string? Build { get; set; }
-    public BuildPlacement? Placement { get; set; }
-
-    // kind = terrain
-    public TerrainPresetSettings? Terrain { get; set; }
-
-    [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; set; }
-}
-
-/// <summary>Placement of an automatically inserted .bsbuild (preset-format.md §7).</summary>
-public sealed class BuildPlacement
-{
-    public BuildPlacementMode Mode { get; set; } = BuildPlacementMode.Random;
-    public int ChancePercent { get; set; } = 2;
-    public BuildAnchor Anchor { get; set; } = BuildAnchor.Surface;
-    public int[] Offset { get; set; } = { 16, 0, 16 };
-    public int MinY { get; set; }
-    public int MaxY { get; set; } = 31;
-    public int Radius { get; set; } = 1;
-
-    [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; set; }
-}
-
-/// <summary>Parameters of the built-in terrain generator (preset-format.md §5, "Terrain").</summary>
-public sealed class TerrainPresetSettings
-{
-    public GenerationMode Mode { get; set; } = GenerationMode.Terrain;
-    public int Seed { get; set; } = 12345;
-    public int BaseHeight { get; set; } = 20;
-    public int Amplitude { get; set; } = 15;
-    public double Frequency { get; set; } = 0.05;
-    public int FadeWidth { get; set; } = 8;
-    public int FlatHeight { get; set; }
-    public int WaterLevel { get; set; }
-    public int RiverDepth { get; set; } = 5;
-    public int CoalPercent { get; set; } = 30;
-    public int IronPercent { get; set; } = 20;
-    public int GoldPercent { get; set; } = 10;
-    public bool Waterfalls { get; set; } = true;
-    public int SunLevel { get; set; } = 1;
-
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 
-    /// <summary>Field-by-field equality of two terrain sources (preset-terrain-duplicate).</summary>
-    public bool Matches(TerrainPresetSettings? other)
-        => other != null
-           && Mode == other.Mode
-           && Seed == other.Seed
-           && BaseHeight == other.BaseHeight
-           && Amplitude == other.Amplitude
-           && Frequency.Equals(other.Frequency)
-           && FadeWidth == other.FadeWidth
-           && FlatHeight == other.FlatHeight
-           && WaterLevel == other.WaterLevel
-           && RiverDepth == other.RiverDepth
-           && CoalPercent == other.CoalPercent
-           && IronPercent == other.IronPercent
-           && GoldPercent == other.GoldPercent
-           && Waterfalls == other.Waterfalls
-           && SunLevel == other.SunLevel;
-
-    /// <summary>
-    /// Builds the terrain request of a run; values are a verbatim port of the old UI.
-    /// Explicit seed/sun overrides (CLI or editor) win over <see cref="Seed"/> and
-    /// <see cref="SunLevel"/>; manifest.seed/defaultLight are only UI starter values.
-    /// </summary>
-    public GenerationRequest ToRequest(ChunkSpan span, int? seed = null, int? sunLevel = null,
-        bool overwriteExisting = false, bool deleteExisting = false)
+    public void Normalize()
     {
-        // Same normalization as the old MainForm handlers: Fields is flat without waterfalls,
-        // Beautiful has no flat edge height. Manifest values are not "improved" here.
-        int amplitude = Mode == GenerationMode.Fields ? 0 : Amplitude;
-        int flatHeight = Mode == GenerationMode.Beautiful ? 0 : FlatHeight;
-        bool waterfalls = Mode != GenerationMode.Fields && Waterfalls;
-        return new GenerationRequest
-        {
-            Span = span,
-            Mode = Mode,
-            Seed = seed ?? Seed,
-            BaseHeight = BaseHeight,
-            Amplitude = amplitude,
-            Frequency = Frequency,
-            FadeWidth = FadeWidth,
-            FlatHeight = flatHeight,
-            WaterLevel = WaterLevel,
-            RiverDepth = RiverDepth,
-            CoalPercent = CoalPercent,
-            IronPercent = IronPercent,
-            GoldPercent = GoldPercent,
-            Waterfalls = waterfalls,
-            SunLevel = sunLevel ?? SunLevel,
-            OverwriteExisting = overwriteExisting,
-            DeleteExisting = deleteExisting
-        };
+        Id ??= "";
+        Name ??= "";
+        Group ??= "";
+        Steps = (Steps ?? new List<PresetLayerStep>()).Where(step => step != null).ToList();
+        DisabledBuilds = (DisabledBuilds ?? new List<string>()).Where(path => path != null).ToList();
+        foreach (PresetLayerStep step in Steps)
+            step.Normalize();
     }
 }
 
-/// <summary>Run defaults stored in the manifest (preset-format.md §5).</summary>
+/// <summary>One script instance of a layer (preset-format.md §5, "Step").</summary>
+public sealed class PresetLayerStep
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>scripts/... of the layer or shared/scripts/... of the preset.</summary>
+    public string Script { get; set; } = "";
+
+    /// <summary>@генератор name; required only when the file has several generators.</summary>
+    public string? Generator { get; set; }
+
+    public Dictionary<string, object?> Parameters { get; set; } = new();
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+
+    public void Normalize()
+    {
+        Id ??= "";
+        Name ??= "";
+        Script ??= "";
+        Parameters ??= new Dictionary<string, object?>(StringComparer.Ordinal);
+    }
+}
+
+/// <summary>Loaded layer: folder relative to the preset root plus its parsed layer.json.</summary>
+public sealed class PresetLayerEntry
+{
+    /// <summary>Relative path from preset.json.layers, '/'-separated.</summary>
+    public string FolderPath { get; init; } = "";
+
+    /// <summary>Absolute folder on disk.</summary>
+    public string AbsoluteFolderPath { get; init; } = "";
+
+    public PresetLayerFile? Layer { get; init; }
+    public IReadOnlyList<PresetDiagnostic> Diagnostics { get; init; } = Array.Empty<PresetDiagnostic>();
+}
+
+/// <summary>Run defaults stored in the manifest (preset-format.md §4).</summary>
 public sealed class PresetRunSettings
 {
     /// <summary>Overwrite existing chunks; on for every preset without an explicit "run".</summary>
@@ -319,13 +240,13 @@ public sealed class PresetDraftInfo
     public string Id { get; init; } = "";
     public string Name { get; init; } = "";
     public string FolderPath { get; init; } = "";
-    public PresetRuntime Runtime { get; init; }
     public DateTime LastWriteUtc { get; init; }
 
-    /// <summary>No enabled layer with enabled nodes (the run is unavailable).</summary>
+    /// <summary>No enabled layer with enabled steps (the run is unavailable).</summary>
     public bool IsEmpty { get; init; }
 
     public bool IsBroken { get; init; }
+    public bool IsLegacyV1 { get; init; }
     public IReadOnlyList<PresetDiagnostic> Diagnostics { get; init; } = Array.Empty<PresetDiagnostic>();
 }
 
@@ -336,12 +257,12 @@ public sealed class PresetEntry
     public string Name { get; init; } = "";
     public string Description { get; init; } = "";
     public IReadOnlyList<string> Tags { get; init; } = Array.Empty<string>();
-    public PresetRuntime Runtime { get; init; }
     public PresetSource Source { get; init; }
     public string FolderPath { get; init; } = "";
     public int SchemaVersion { get; init; }
     public string? ShadowedBy { get; init; }
     public bool IsBroken { get; init; }
+    public bool IsLegacyV1 { get; init; }
     public IReadOnlyList<PresetDiagnostic> Diagnostics { get; init; } = Array.Empty<PresetDiagnostic>();
 
     [JsonIgnore]
@@ -353,9 +274,10 @@ public sealed class PresetLoadResult
 {
     public PresetEntry Entry { get; init; } = new();
     public PresetManifest? Manifest { get; init; }
+    public IReadOnlyList<PresetLayerEntry> Layers { get; init; } = Array.Empty<PresetLayerEntry>();
     public IReadOnlyList<PresetDiagnostic> Diagnostics { get; init; } = Array.Empty<PresetDiagnostic>();
 
-    /// <summary>Schema is newer than this build supports: the preset opens read-only.</summary>
+    /// <summary>Schema is newer than this build supports or the preset is v1: opens read-only.</summary>
     public bool ReadOnly { get; init; }
 
     public bool Ok => Manifest != null && !Diagnostics.Any(d => d.Severity == PresetSeverity.Error);

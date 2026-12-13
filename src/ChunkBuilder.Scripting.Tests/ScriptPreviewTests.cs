@@ -53,15 +53,20 @@ public class ScriptPreviewTests
     public void Preview_RecordsWaterLevelAndTopBlock()
     {
         using var fixture = new PresetFixture();
-        string folder = fixture.WritePreset("p",
-            PresetTestData.Manifest("p",
-                layers: PresetTestData.ScriptLayer(script: "scripts/вода.cubic", generator: "вода", parameters: "{}")),
-            scriptName: "scripts/вода.cubic",
-            script: "@генератор(\"вода\")\n" +
-                    "функция вода(чанк):\n" +
-                    "    чанк.поставить(\"water\", 5, 10, 5)\n");
+        string folder = Path.Combine(fixture.PresetsRoot, "p");
+        Directory.CreateDirectory(Path.Combine(folder, "layers", "01-слой", "scripts"));
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
+            PresetTestData.Manifest("p", "П", "\"layers/01-слой\""));
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"l\", \"name\": \"L\", \"steps\": [ "
+            + "{ \"id\": \"s\", \"script\": \"scripts/вода.cubic\", \"generator\": \"вода\" } ] }");
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", "scripts", "вода.cubic"),
+            "@генератор(\"вода\")\n"
+            + "функция вода(чанк):\n"
+            + "    чанк.поставить(\"water\", 5, 10, 5)\n");
 
-        Heightmap map = Preview(fixture, folder, new ChunkSpan(0, 0, 0, 0, 0, 0), token: TestContext.Current.CancellationToken);
+        Heightmap map = Preview(fixture, folder, new ChunkSpan(0, 0, 0, 0, 0, 0),
+            token: TestContext.Current.CancellationToken);
 
         Assert.Equal(10, map.WaterLevel);
         Assert.False(map.WaterLevelTint);
@@ -73,14 +78,18 @@ public class ScriptPreviewTests
     public void Preview_IgnoresNeighbourWritesOutsideTheRunSpan()
     {
         using var fixture = new PresetFixture();
-        string folder = fixture.WritePreset("p",
-            PresetTestData.Manifest("p",
-                layers: PresetTestData.ScriptLayer(script: "scripts/сосед.cubic", generator: "сосед", parameters: "{}")),
-            scriptName: "scripts/сосед.cubic",
-            script: "@генератор(\"сосед\", радиус=1)\n" +
-                    "функция сосед(чанк):\n" +
-                    "    чанк.поставить(\"stone\", 0, 0, 0)\n" +
-                    "    чанк.поставить(\"gold\", 0, 32, 0)\n");
+        string folder = Path.Combine(fixture.PresetsRoot, "p");
+        Directory.CreateDirectory(Path.Combine(folder, "layers", "01-слой", "scripts"));
+        File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
+            PresetTestData.Manifest("p", "П", "\"layers/01-слой\""));
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", PresetLayerFile.FileName),
+            "{ \"schemaVersion\": 1, \"id\": \"l\", \"name\": \"L\", \"steps\": [ "
+            + "{ \"id\": \"s\", \"script\": \"scripts/сосед.cubic\", \"generator\": \"сосед\" } ] }");
+        File.WriteAllText(Path.Combine(folder, "layers", "01-слой", "scripts", "сосед.cubic"),
+            "@генератор(\"сосед\", радиус=1)\n"
+            + "функция сосед(чанк):\n"
+            + "    чанк.поставить(\"stone\", 0, 0, 0)\n"
+            + "    чанк.поставить(\"gold\", 0, 32, 0)\n");
 
         Heightmap map = Preview(fixture, folder, new ChunkSpan(0, 0, 0, 0, 0, 0),
             token: TestContext.Current.CancellationToken);
@@ -125,36 +134,5 @@ public class ScriptPreviewTests
 
         Assert.Throws<OperationCanceledException>(() =>
             Preview(fixture, folder, new ChunkSpan(0, 0, 0, 0, 0, 0), token: cancellation.Token));
-    }
-
-    [Fact]
-    public void TerrainPreview_MatchesTheGeneratorHeightmap()
-    {
-        using var fixture = new PresetFixture();
-        string folder = Path.Combine(fixture.PresetsRoot, "terrain");
-        Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, PresetJson.FileName),
-            "{ \"schemaVersion\": 1, \"id\": \"terrain\", \"name\": \"Рельеф\", \"runtime\": \"terrain\", "
-            + "\"terrain\": { \"mode\": \"beautiful\", \"seed\": 9, \"baseHeight\": 30, \"amplitude\": 55, "
-            + "\"frequency\": 0.04, \"fadeWidth\": 10, \"flatHeight\": 0, \"waterLevel\": 0, "
-            + "\"riverDepth\": 5, \"coalPercent\": 1, \"ironPercent\": 1, \"goldPercent\": 1, "
-            + "\"waterfalls\": true, \"sunLevel\": 1 } }");
-        PresetLoadResult load = Load(fixture, folder);
-        var span = new ChunkSpan(0, 0, 0, 1, 0, 1);
-
-        Heightmap preset = PresetPreview.Run(new PresetPreviewOptions
-        {
-            PresetRoot = folder,
-            Manifest = load.Manifest!,
-            Span = span,
-            Seed = 9,
-            Step = 3
-        });
-        GenerationRequest request = load.Manifest!.Terrain!.ToRequest(span, 9, 1);
-        Heightmap direct = WorldGenerator.SampleHeightmap(request, 3, TestContext.Current.CancellationToken);
-
-        Assert.Equal(direct.SurfaceY, preset.SurfaceY);
-        Assert.Equal(direct.TopBlockId, preset.TopBlockId);
-        Assert.Equal((direct.Width, direct.Depth, direct.Step), (preset.Width, preset.Depth, preset.Step));
     }
 }
