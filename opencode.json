@@ -1,0 +1,13 @@
+{
+  // Точные ключи permission проверь по docs/permissions для своей версии OpenCode.
+  // Смысл: FormsOldChunkBuilder — только чтение.
+  "permission": {
+    "edit": {
+      "**/FormsOldChunkBuilder/**": "deny",
+      "**/GeneratorNeiroPromtv3.md": "deny"
+    }
+  },
+  "instructions": [
+    // CONTRACT больше не нужен как всегда-загружаемый: он разложен по skills.
+  ]
+}

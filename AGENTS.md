@@ -1,4 +1,6 @@
-# AGENTS.md - ChunkBuilder Project Rules
+# ChunkBuilder — правила проекта
+
+Рефакторинг скриптовой системы остановлен на SF2 (Coder), SF2 сделан только частично.
 
 Два агента: `coder` (backend: ChunkBuilder.Core + ChunkBuilder.Scripting + ChunkBuilder.Cli), `designer` (Avalonia UI).
 UI-проекты coder не создаёт и не правит. Бизнес-логику designer не дублирует.
@@ -19,9 +21,8 @@ UI-проекты coder не создаёт и не правит. Бизнес-�
 - world-files → stage07, stage08, stage09
 - chunk-generator → stage13, «Миры»/CLI generate и значения cubic-шаблонов (рельеф, свет, heightmap)
 - generation-presets → раздел «Генерация» (этапы SF1..SF6), script-first пресет,
-  слои-папки, `shared/`, редактор мастер-деталь, несколько черновиков `.draft/<id>/`,
-  предпросмотр `.bsbuild`, превью 2..32 чанков с шагом, план и запуск. Грузить при
-  работе над «Генерацией», пресетами и интеграцией с cubic script.
+  слои-папки, `shared/`, редактор мастер-деталь, черновики, превью с областью и шагом,
+  многопоточность. Грузить при работе над разделом «Генерация», пресетами и cubic script.
 - ui-contracts → stage10, stage12, вся работа designer (включая раздел «Генерация»)
 Грузить только нужный. Не цитировать skill целиком в отчёте.
 
@@ -51,7 +52,7 @@ dummy-touch перед записью в существующий регион �
 
 ## Каталоги программы
 Встроенные `Presets` и `Template` — в папке программы (read-only поставка).
-Пользовательские `Presets`/`Template`, черновики `.draft/<id>/`, бэкапы, журнал, locks,
+Пользовательские `Presets`/`Template`, черновики `.draft/<id>`, бэкапы, журнал, locks,
 `Cut`, `Export` — в каталоге данных. Настройки, тема, UI-preferences — в каталоге
 config. Пользовательский `Template` сливается со встроенным по имени (пользователь
 побеждает). Подробности: skill `generation-presets`.
@@ -135,6 +136,20 @@ legacy; скрипты используют FNV-1a64+xorshift64* и `шум`.
 - Не ломать пройденные проверки SelfTest. Не выходить за scope этапа.
 - Русские строки из MainForm.cs сохранять дословно (будущий UI).
 
+## Решение
+ChunkBuilder/: src/ChunkBuilder.Core (net8.0, BCL, без UI), src/ChunkBuilder.Scripting
+(язык cubic script, хост, пресеты; BCL), src/ChunkBuilder.Cli.
+Namespace ChunkBuilder (из ChunkEditor — механический rename, логику не менять).
+Inbound-триггер: env CHUNK_EDITOR_SELFTEST=1 → SelfTest.Run() → stdout, exit 0 при "ok" иначе 1.
+Числа/JSON: CultureInfo.InvariantCulture.
+
+## Доступ к игре
+Игры у агента нет. Запрещено писать «проверено в игре», «работает» про игровое поведение.
+Приёмка агента = dotnet build + selftest + байтовые ассерты на синтетике (TestWorld).
+Round-trip на файле, собранном своим же билдером, доказывает только внутреннюю согласованность.
+Формат менять только по байтовому отчёту пользователя (offset + windowHex ≤64 байта).
+Статус этапа: ready-for-game-test | blocked. «done» ставит пользователь после игры.
+
 ## Определение готовности
 dotnet build без ошибок; selftest «ok»; все headless-критерии этапа выполнены;
 игровой чеклист выдан (CLI-команды для копипаста) или «игровых проверок нет».
@@ -146,7 +161,5 @@ dotnet build без ошибок; selftest «ok»; все headless-критер�
 2. что НЕ сделано (отложено)
 3. статус этапа
 
-## Android сборки
+## Anroid сборки
 Андроид сборки делать Universal-версии (armeabi-v7a и arm64-v8a)
-
-Today's date: Wed Dec 09 2026
